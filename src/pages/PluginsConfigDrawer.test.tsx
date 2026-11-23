@@ -26,7 +26,13 @@ vi.mock('../context/ProjectContext', () => ({
 // issue, untouched by W5); stub the heavy form/history children so this test
 // covers the drawer-embed wiring, not the form library.
 vi.mock('../components/plugin/PluginConfigForm', () => ({
-    default: ({ pluginPID }: { pluginPID: string }) => <div>config form for {pluginPID}</div>,
+    default: ({ pluginPID, config, onSubmit }: { pluginPID: string; config?: object; onSubmit?: (data: object, selections: object[]) => void }) => (
+        <div>
+            config form for {pluginPID}
+            <output data-testid="form-config">{JSON.stringify(config)}</output>
+            <button data-testid="form-submit" onClick={() => onSubmit?.({}, [])}>form save</button>
+        </div>
+    ),
 }));
 vi.mock('../components/plugin/ConfigHistory', () => ({
     default: () => <div />,
@@ -41,22 +47,27 @@ const project = {
 
 const configState = {
     plugin_config_id: 'cfg1',
+    name: 'Demo config',
     description: 'Demo plugin config',
     formSchema: { type: 'object', properties: {} },
     uiSchema: {},
-    config: {},
+    config: { test: 'conversations', repetitions: 3 },
     project_config_definitions: [],
     project_configs: [],
     project_config_selections: [],
 };
 
+let calls: [string, RequestInit | undefined][];
+
 let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+    calls = [];
     vi.stubGlobal(
         'fetch',
-        vi.fn().mockImplementation((url: string) => {
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+            calls.push([url, init]);
             if (url.endsWith('/projects/p1')) {
                 return Promise.resolve({ ok: true, status: 200, json: async () => project });
             }
@@ -65,6 +76,9 @@ beforeEach(() => {
             }
             if (url.includes('/plugins/plg1/feature_flags')) {
                 return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+            }
+            if (url.includes('/plugins/plg1/config') && init?.method === 'POST') {
+                return Promise.resolve({ ok: true, status: 200, json: async () => ({ name: 'Renamed config' }) });
             }
             throw new Error(`unexpected fetch: ${url}`);
         }),
@@ -109,5 +123,32 @@ describe('PluginConfig in SideDrawer (W5)', () => {
         expect(text).toContain('Configure — demo-plugin');
         expect(text).toContain('Demo');
         expect(text).toContain('Configuration');
+    });
+
+    it('prepopulates the form with the current (newest) configuration values', async () => {
+        await renderDrawer();
+        const shown = JSON.parse(document.querySelector('[data-testid="form-config"]')!.textContent ?? '{}');
+        expect(shown).toEqual({ test: 'conversations', repetitions: 3 });
+    });
+
+    it('offers the current configuration name and sends it when saved', async () => {
+        await renderDrawer();
+        const input = document.querySelector<HTMLInputElement>('input[name="configuration-name"]')!;
+        expect(input.value).toBe('Demo config');
+
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        await act(async () => {
+            setter.call(input, 'Renamed config');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => {
+            (document.querySelector('[data-testid="form-submit"]') as HTMLElement).click();
+        });
+
+        const post = calls.find(
+            ([url, init]) => url.includes('/plugins/plg1/config') && init?.method === 'POST',
+        );
+        expect(post).toBeTruthy();
+        expect(JSON.parse(String(post![1]!.body)).name).toBe('Renamed config');
     });
 });

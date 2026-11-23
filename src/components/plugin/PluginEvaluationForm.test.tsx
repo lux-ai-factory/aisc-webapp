@@ -37,7 +37,11 @@ const plugin: Plugin = {
     status: 'ok',
 };
 
+// the plugin's saved configurations, as GET /plugins/{pid}/configs answers them
+let savedConfigs: object[] = [];
+
 beforeEach(() => {
+    savedConfigs = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/display_icon')) {
@@ -53,7 +57,7 @@ beforeEach(() => {
             } as Response;
         }
         if (url.includes('/configs')) {
-            return { ok: true, json: async () => [] } as Response;
+            return { ok: true, json: async () => savedConfigs } as Response;
         }
         if (url.includes('/evaluation-inputs-template')) {
             return {
@@ -118,5 +122,61 @@ it('leaves selection dropdowns empty on activation (no auto-prefill)', async () 
     expect(container.textContent).not.toContain('Dataset A');
     expect(container.textContent).not.toContain('Model A');
 
+    container.remove();
+});
+
+it('defaults the run form to the configuration the plugin last ran with, shown by name', async () => {
+    savedConfigs = [
+        { id: 2, name: '', config: {}, created_at: '2026-10-28T16:03:01Z', last_used_at: null },
+        { id: 3, name: 'debts pilot, 3 reps', config: {}, created_at: '2026-11-02T15:06:36Z', last_used_at: null },
+        { id: 4, name: 'older run', config: {}, created_at: '2026-11-01T15:06:36Z', last_used_at: '2026-11-05T10:00:00Z' },
+    ];
+    const container = createContainer();
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
+                                          onToggle={() => {}} onSelectionChange={vi.fn()} />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    for (let i = 0; i < 40 && !/older run/.test(container.textContent ?? ''); i++) {
+        await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    }
+    // the last-used config (id 4) wins over the newest (id 3), and is shown by its name
+    expect(container.textContent).toContain('older run');
+    expect(container.textContent).not.toContain('debts pilot, 3 reps');
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('defaults the run form to the newest configuration when none has been used', async () => {
+    savedConfigs = [
+        { id: 2, name: 'first', config: {}, created_at: '2026-10-28T16:03:01Z', last_used_at: null },
+        { id: 3, name: 'newest', config: {}, created_at: '2026-11-02T15:06:36Z', last_used_at: null },
+    ];
+    const container = createContainer();
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
+                                          onToggle={() => {}} onSelectionChange={vi.fn()} />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    for (let i = 0; i < 40 && !/newest/.test(container.textContent ?? ''); i++) {
+        await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    }
+    expect(container.textContent).toContain('newest');
+    expect(container.textContent).not.toContain('first');
+    act(() => root.unmount());
     container.remove();
 });

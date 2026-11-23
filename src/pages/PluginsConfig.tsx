@@ -3,11 +3,11 @@ import {API_VERSION_PREFIX} from "../config.tsx";
 import {useProject} from '../context/ProjectContext';
 import {useParams} from "react-router-dom";
 import PluginConfigForm from "../components/plugin/PluginConfigForm.tsx";
-import {forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState} from "react";
+import {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from "react";
 import {AIComponent, ProjectPluginConfigState} from "../models/models.tsx";
 import toast from 'react-hot-toast';
 import {getPluginFeatureFlags, getProject} from "../api/api.tsx";
-import {InputLabel, MenuItem, Select, SelectChangeEvent, Typography, Box, Button, Icon, Tooltip} from "@mui/material";
+import {InputLabel, MenuItem, Select, SelectChangeEvent, TextField, Typography, Box, Button, Icon, Tooltip} from "@mui/material";
 import InfoBanner from "../components/InfoBanner.tsx";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -18,12 +18,13 @@ import '../styles/common.css';
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 
 
-const postPluginConfig = async (plugin_pid: string, formData: object, projectSettingSelections: object[]) => {
+const postPluginConfig = async (plugin_pid: string, formData: object, projectSettingSelections: object[], name: string) => {
     if (!plugin_pid) throw new Error("Plugin name is required");
 
     const data = {
         config: formData,
         project_config_selections: projectSettingSelections,
+        name,
     }
     const response = await fetch(`${API_URL}/plugins/${plugin_pid}/config`, {
         method: 'POST',
@@ -93,6 +94,8 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
     const queryClient = useQueryClient();
 
     const [configOverride, setConfigOverride] = useState<ProjectPluginConfigState | null>(null);
+    // the name the next Save gives the configuration: the current one's, until its author changes it
+    const [configName, setConfigName] = useState('');
     const [selectedDataset, setSelectedDataset] = useState('');
     const lastDatasetPluginPid = useRef<string | undefined>();
 
@@ -108,10 +111,9 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
 
     const {data: projectPluginConfigState, isPending: isProjectPluginConfigStatePending, error} = useQuery({
         queryKey: ['projectPluginConfig', projectUUID, plugin_pid],
-        queryFn: async () => {
-            const state = await getProjectPluginConfigState(plugin_pid!!);
-            return { ...state, config: {} };
-        },
+        // the form opens on the plugin's current (newest) configuration: an empty
+        // form would show the schema defaults, and Save would store them as if chosen
+        queryFn: () => getProjectPluginConfigState(plugin_pid!!),
         enabled: !!projectUUID && !!plugin_pid,
     })
 
@@ -122,6 +124,12 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
     })
 
     const configState = configOverride ?? projectPluginConfigState;
+
+    // a saved or restored configuration becomes current: its name is offered again
+    const currentConfigId = projectPluginConfigState?.plugin_config_id;
+    useEffect(() => {
+        setConfigName(projectPluginConfigState?.name ?? '');
+    }, [currentConfigId, projectPluginConfigState?.name]);
 
     useLayoutEffect(() => {
         if (lastDatasetPluginPid.current && lastDatasetPluginPid.current !== plugin_pid) {
@@ -164,7 +172,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
     };
 
     const onSubmit = async (data: object, projectSettingSelections: object[]) => {
-        await postPluginConfig(plugin_pid ?? "", data, projectSettingSelections);
+        await postPluginConfig(plugin_pid ?? "", data, projectSettingSelections, configName.trim());
 
         // Refresh config history
         await queryClient.invalidateQueries({ queryKey: ['pluginConfigHistory', plugin_pid] });
@@ -236,6 +244,19 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
                 )}
                 </Box>
                 )}
+
+            {/* the config history lives in the drawer header; the name typed here is saved with it */}
+            <TextField
+                name="configuration-name"
+                label="Configuration name"
+                helperText="Saved with the configuration when you press Save; the run form and Config History show it."
+                value={configName}
+                onChange={(e) => setConfigName(e.target.value)}
+                inputProps={{ maxLength: 255 }}
+                fullWidth
+                size="small"
+                sx={{ mt: 2, mb: 3 }}
+            />
 
             {configState?.description && (
                 <Box

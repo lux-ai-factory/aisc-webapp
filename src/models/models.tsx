@@ -56,6 +56,8 @@ export interface Plugin {
     config: object
     display_icon: string;
     plugin_config?: PluginConfig | null;
+    /** the plugin's current configuration, when it has one */
+    plugin_config_id?: number | null;
     package_name: string;
     version: string;
     display_name: string;
@@ -71,6 +73,8 @@ export interface TaskProgress {
 
 export interface ProjectPluginConfigState {
     plugin_config_id?: number | null;
+    /** the name its author gave the current configuration ("" for none) */
+    name?: string;
     config?: object | null;
     formSchema: object;
     uiSchema: object
@@ -117,6 +121,10 @@ export interface ValidationReport {
 
 export interface PluginConfig {
     id: number;
+    /** the name its author gave it at save time ("" for none) */
+    name?: string;
+    /** when a run last used this configuration (ISO), or null if never */
+    last_used_at?: string | null;
     config: object;
     created_at: string;
 }

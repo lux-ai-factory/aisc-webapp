@@ -140,7 +140,14 @@ export default function PluginEvaluationForm({
         : [];
     const configLocalIndex = new Map(sortedConfigs.map((cfg, i) => [cfg.id, i + 1]));
     const latestConfig = sortedConfigs.length > 0 ? sortedConfigs[sortedConfigs.length - 1] : null;
-    const configValue = selectedConfig ?? latestConfig?.id ?? '';
+    // the run form opens on the configuration the plugin last ran with; with none used, the newest
+    const usedConfigs = sortedConfigs.filter(cfg => cfg.last_used_at);
+    const lastUsedConfig = usedConfigs.length > 0
+        ? usedConfigs.reduce((a, b) =>
+            new Date(a.last_used_at!).getTime() >= new Date(b.last_used_at!).getTime() ? a : b)
+        : null;
+    const lastUsedOrNewest = lastUsedConfig ?? latestConfig;
+    const configValue = selectedConfig ?? lastUsedOrNewest?.id ?? '';
 
     const allMandatoryFilled = !!inputDefinitions && inputDefinitions.every(
         def => !def.required || selections.some(s => s.name === def.name)
@@ -421,7 +428,7 @@ export default function PluginEvaluationForm({
                                         if (!selected) {
                                             return 'Config';
                                         }
-                                        return `Config #${configLocalIndex.get(selected.id) ?? selected.id} (${new Date(selected.created_at).toLocaleDateString()})`;
+                                        return `${selected.name || `Config #${configLocalIndex.get(selected.id) ?? selected.id}`} (${new Date(selected.created_at).toLocaleDateString()})`;
                                     }}
                                     onChange={(e) => {
                                         const next = e.target.value ? Number(e.target.value) : null;
@@ -431,7 +438,7 @@ export default function PluginEvaluationForm({
                                 >
                                     {configs.map((cfg: PluginConfig) => (
                                         <MenuItem key={cfg.id} value={cfg.id}>
-                                            Config #{configLocalIndex.get(cfg.id) ?? cfg.id} ({new Date(cfg.created_at).toLocaleDateString()})
+                                            {cfg.name || `Config #${configLocalIndex.get(cfg.id) ?? cfg.id}`} ({new Date(cfg.created_at).toLocaleDateString()})
                                         </MenuItem>
                                     ))}
                                 </Select>

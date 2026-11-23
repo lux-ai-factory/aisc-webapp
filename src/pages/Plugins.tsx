@@ -312,6 +312,7 @@ function Plugins() {
                     configPlugin?.pid ? (
                         <ConfigHistory
                             pluginPID={configPlugin.pid}
+                            plugin_config_id={configPlugin.plugin_config_id ?? null}
                             onRestore={() => void configRef.current?.reloadState()}
                         />
                     ) : undefined

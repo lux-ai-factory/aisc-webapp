@@ -25,11 +25,13 @@ const restoreConfig = async (plugin_pid: string, config_id: number) => {
 
 interface ConfigHistoryProps {
     pluginPID: string;
+    /** the plugin's current config, marked "(Current)" in the menu */
+    plugin_config_id?: number | null;
     /** reload the form after the picked config is restored */
     onRestore: () => void;
 }
 
-export default function ConfigHistory({ pluginPID, onRestore }: ConfigHistoryProps) {
+export default function ConfigHistory({ pluginPID, plugin_config_id, onRestore }: ConfigHistoryProps) {
     const queryClient = useQueryClient();
 
     const { data: history } = useQuery({
@@ -53,12 +55,15 @@ export default function ConfigHistory({ pluginPID, onRestore }: ConfigHistoryPro
     if (!history) return null;
 
     const empty = history.length === 0;
+    const selectedConfig = history.find((c) => c.id === plugin_config_id);
+    const label = (c: PluginConfig) =>
+        `${c.name ? c.name + ' · ' : ''}${new Date(c.created_at).toLocaleString()}`;
 
     return (
         <Select
             size="small"
             displayEmpty
-            value=""
+            value={plugin_config_id ?? ''}
             className='plugin-config-select'
             sx={{ minWidth: 170 }}
             // the history icon leads the dropdown's "Config history" label
@@ -68,7 +73,7 @@ export default function ConfigHistory({ pluginPID, onRestore }: ConfigHistoryPro
                     className: 'plugin-config-menu',
                 },
             }}
-            renderValue={() => 'Config history'}
+            renderValue={() => selectedConfig ? label(selectedConfig) : 'Config history'}
             onChange={(e) => restoreMutation.mutate(Number(e.target.value))}
         >
             {empty ? (
@@ -78,7 +83,7 @@ export default function ConfigHistory({ pluginPID, onRestore }: ConfigHistoryPro
             ) : (
                 history.map((c) => (
                     <MenuItem key={c.id} value={c.id}>
-                        {new Date(c.created_at).toLocaleString()}
+                        {label(c)}{c.id === plugin_config_id ? ' (Current)' : ''}
                     </MenuItem>
                 ))
             )}
