@@ -329,6 +329,7 @@ export default function PluginStartEvaluation({ onCreated }: { onCreated?: () =>
                                 onConfigChange={(configId) =>
                                     setSelectedConfigs(prev => ({ ...prev, [projectPlugin.name]: configId }))
                                 }
+                                selectedConfigId={selectedConfigs[projectPlugin.name] ?? null}
                                 onValidationChange={(valid) => setValidPlugins(prev => ({ ...prev, [projectPlugin.name]: valid }))}
                             />
                         </Grid>

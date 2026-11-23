@@ -21,6 +21,8 @@ interface PluginEvaluationFormProps {
     onSelectionChange: (item: PluginInputValue | null, inputName: string) => void;
     onConfigChange?: (configId: number | null) => void;
     onValidationChange?: (valid: boolean) => void;
+    /** the config id the page already holds for this plugin (null on first visit) */
+    selectedConfigId?: number | null;
 }
 
 interface ModelSelectProps {
@@ -82,9 +84,10 @@ export default function PluginEvaluationForm({
     onSelectionChange,
     onConfigChange,
     onValidationChange,
+    selectedConfigId,
 }: PluginEvaluationFormProps) {
     const { projectUUID } = useProject();
-    const [selectedConfig, setSelectedConfig] = useState<number | null>(null);
+    const [selectedConfig, setSelectedConfig] = useState<number | null>(selectedConfigId ?? null);
 
     const { data: displayIcon } = useQuery({
         queryKey: ['pluginDisplayIcon', plugin.pid],
@@ -148,6 +151,16 @@ export default function PluginEvaluationForm({
         : null;
     const lastUsedOrNewest = lastUsedConfig ?? latestConfig;
     const configValue = selectedConfig ?? lastUsedOrNewest?.id ?? '';
+    const defaultConfigId = lastUsedOrNewest?.id ?? null;
+
+    // The run form opens on the config the plugin last ran with (else the newest)
+    // and tells the page, so an untouched form still runs that config instead of
+    // falling back to the plugin's current config.
+    useEffect(() => {
+        if (!isActive || selectedConfig != null || defaultConfigId == null) return;
+        setSelectedConfig(defaultConfigId);
+        onConfigChange?.(defaultConfigId);
+    }, [isActive, selectedConfig, defaultConfigId, onConfigChange]);
 
     const allMandatoryFilled = !!inputDefinitions && inputDefinitions.every(
         def => !def.required || selections.some(s => s.name === def.name)

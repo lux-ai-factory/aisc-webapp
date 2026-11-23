@@ -133,13 +133,15 @@ it('defaults the run form to the configuration the plugin last ran with, shown b
     ];
     const container = createContainer();
     const root = createRoot(container);
+    const onConfigChange = vi.fn();
     await act(async () => {
         root.render(
             <QueryClientProvider client={qc()}>
                 <ProjectProvider>
                     <ProjectUUIDSetter uuid="proj-1" />
                     <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
-                                          onToggle={() => {}} onSelectionChange={vi.fn()} />
+                                          onToggle={() => {}} onSelectionChange={vi.fn()}
+                                          onConfigChange={onConfigChange} />
                 </ProjectProvider>
             </QueryClientProvider>,
         );
@@ -150,6 +152,8 @@ it('defaults the run form to the configuration the plugin last ran with, shown b
     // the last-used config (id 4) wins over the newest (id 3), and is shown by its name
     expect(container.textContent).toContain('older run');
     expect(container.textContent).not.toContain('debts pilot, 3 reps');
+    // and the default is propagated, so an untouched form runs that config
+    expect(onConfigChange).toHaveBeenCalledWith(4);
     act(() => root.unmount());
     container.remove();
 });
@@ -161,13 +165,15 @@ it('defaults the run form to the newest configuration when none has been used', 
     ];
     const container = createContainer();
     const root = createRoot(container);
+    const onConfigChange = vi.fn();
     await act(async () => {
         root.render(
             <QueryClientProvider client={qc()}>
                 <ProjectProvider>
                     <ProjectUUIDSetter uuid="proj-1" />
                     <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
-                                          onToggle={() => {}} onSelectionChange={vi.fn()} />
+                                          onToggle={() => {}} onSelectionChange={vi.fn()}
+                                          onConfigChange={onConfigChange} />
                 </ProjectProvider>
             </QueryClientProvider>,
         );
@@ -177,6 +183,7 @@ it('defaults the run form to the newest configuration when none has been used', 
     }
     expect(container.textContent).toContain('newest');
     expect(container.textContent).not.toContain('first');
+    expect(onConfigChange).toHaveBeenCalledWith(3);
     act(() => root.unmount());
     container.remove();
 });
