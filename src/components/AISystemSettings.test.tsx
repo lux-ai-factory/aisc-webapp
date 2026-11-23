@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
 import AISystemSettings from './AISystemSettings';
+import type { ProjectConfig } from '../models/models';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,32 +31,82 @@ const components = [
     },
 ];
 
-let container: HTMLElement;
-let root: Root;
+const secretRow = (overrides: Partial<ProjectConfig> = {}): ProjectConfig => ({
+    pid: 's1',
+    category: 'secrets',
+    key: 'openai_key',
+    name: 'OpenAI key',
+    masked_value: '••••',
+    json_value: {},
+    created_at: '',
+    updated_at: '',
+    ...overrides,
+});
 
-function mockFetch(deleted: { value: boolean }) {
+interface MockOptions {
+    deleted?: { value: boolean };
+    secrets?: ProjectConfig[];
+    listing?: { models: string[]; error: string | null };
+}
+
+function json(body: unknown, status = 200) {
+    return Promise.resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+    });
+}
+
+function mockFetch(options: MockOptions = {}) {
+    const deleted = options.deleted ?? { value: false };
+    const secrets = options.secrets ?? [];
+    const listing = options.listing ?? { models: ['gpt-4o-mini', 'gpt-4o'], error: null };
     return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('/components/list-models')) {
+            return json(listing);
+        }
+        if (url.includes('/project/settings/')) {
+            if (init?.method === 'POST') {
+                const body = JSON.parse(String(init.body)) as Record<string, string>;
+                const created = secretRow({
+                    pid: 's-new',
+                    category: 'secrets',
+                    key: body.key,
+                    name: body.name,
+                    masked_value: '••••',
+                });
+                secrets.push(created);
+                return json(created);
+            }
+            return json(secrets);
+        }
+        if (url.includes('/components') && init?.method === 'POST') {
+            const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+            return json({ pid: 'c-new', name: body.name, ...body, component_type: 'endpoint' });
+        }
         if (init?.method === 'DELETE') {
             deleted.value = true;
             return Promise.resolve({ ok: true, status: 204, json: async () => undefined });
         }
         if (url.includes('/aisystem')) {
-            return Promise.resolve({
-                ok: true,
-                status: 200,
-                json: async () => ({
-                    pid: 's1',
-                    name: 'System',
-                    components: deleted.value ? [] : components,
-                }),
+            return json({
+                pid: 's1',
+                name: 'System',
+                components: deleted.value ? [] : components,
             });
         }
-        return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+        if (url.includes('/adapters')) {
+            return json({ packages: {} });
+        }
+        return json([]);
     });
 }
 
+let container: HTMLElement;
+let root: Root;
+
 beforeEach(() => {
-    vi.stubGlobal('fetch', mockFetch({ value: false }));
+    vi.stubGlobal('fetch', mockFetch());
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -75,10 +126,76 @@ async function renderSettings() {
     await act(async () => {});
 }
 
+function buttonByText(text: string): HTMLButtonElement {
+    const button = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => (b.textContent ?? '').trim() === text,
+    );
+    if (!button) throw new Error(`button not found: ${text}`);
+    return button as HTMLButtonElement;
+}
+
+function comboboxByLabel(label: string): HTMLElement {
+    const combo = Array.from(document.body.querySelectorAll<HTMLElement>('[role="combobox"]')).find(
+        (el) => (el.closest('.MuiFormControl-root')?.textContent ?? '').includes(label),
+    );
+    if (!combo) throw new Error(`combobox not found: ${label}`);
+    return combo;
+}
+
+function optionByText(text: string): HTMLElement {
+    const option = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]')).find(
+        (el) => (el.textContent ?? '').trim() === text,
+    );
+    if (!option) throw new Error(`option not found: ${text}`);
+    return option;
+}
+
+function openCombobox(label: string) {
+    const combo = comboboxByLabel(label);
+    combo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+function inputByLabel(label: string): HTMLInputElement {
+    const labelEl = Array.from(document.body.querySelectorAll('label')).find(
+        (el) => (el.textContent ?? '').replace(/\s*\*$/, '').trim() === label,
+    );
+    const id = labelEl?.getAttribute('for');
+    const input = id ? document.getElementById(id) : null;
+    if (!(input instanceof HTMLInputElement)) throw new Error(`input not found: ${label}`);
+    return input;
+}
+
+function setInputValue(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function passwordInput(): HTMLInputElement {
+    const input = document.body.querySelector('input[type="password"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error('password input not found');
+    return input;
+}
+
+async function openLlmDialog() {
+    await act(async () => {
+        buttonByText('Add component').click();
+    });
+    await act(async () => {});
+    await act(async () => {
+        openCombobox('Type');
+    });
+    await act(async () => {});
+    await act(async () => {
+        optionByText('LLM (OpenAI-compatible)').click();
+    });
+    await act(async () => {});
+}
+
 describe('AISystemSettings component cards', () => {
     it('deletes a component only after confirmation', async () => {
         const deleted = { value: false };
-        const fetch = mockFetch(deleted);
+        const fetch = mockFetch({ deleted });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
 
@@ -107,5 +224,188 @@ describe('AISystemSettings component cards', () => {
         );
         expect(call?.[0]).toContain('/components/c1');
         expect(document.body.textContent ?? '').not.toContain('Model A');
+    });
+});
+
+describe('AISystemSettings LLM endpoint form', () => {
+    it('keeps "Save as project secret" disabled until the name and key are set', async () => {
+        await renderSettings();
+        await openLlmDialog();
+
+        const save = buttonByText('Save as project secret');
+        expect(save.disabled).toBe(true);
+
+        await act(async () => {
+            setInputValue(inputByLabel('Name'), 'My LLM');
+        });
+        expect(buttonByText('Save as project secret').disabled).toBe(true);
+
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        expect(buttonByText('Save as project secret').disabled).toBe(false);
+    });
+
+    it('lists models with a stored secret key after selecting a secret', async () => {
+        const fetch = mockFetch({
+            secrets: [secretRow()],
+            listing: { models: ['gpt-4o-mini', 'gpt-4o'], error: null },
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            openCombobox('API key');
+        });
+        await act(async () => {});
+        await act(async () => {
+            optionByText('OpenAI key').click();
+        });
+        await act(async () => {});
+        await act(async () => {
+            buttonByText('Refresh models').click();
+        });
+        await act(async () => {});
+
+        const calls = (fetch.mock.calls as [string, RequestInit?][]).filter(
+            ([url]) => url.includes('/components/list-models'),
+        );
+        expect(calls.length).toBeGreaterThan(0);
+        const bodies = calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, string>);
+        expect(bodies.some((body) => body.secret_key === 'openai_key' && !body.secret)).toBe(true);
+        expect(document.body.textContent ?? '').toContain('2 models loaded');
+    });
+
+    it('lists models with a typed key', async () => {
+        const fetch = mockFetch({ listing: { models: ['gpt-4o-mini'], error: null } });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            buttonByText('Refresh models').click();
+        });
+        await act(async () => {});
+
+        const calls = (fetch.mock.calls as [string, RequestInit?][]).filter(
+            ([url]) => url.includes('/components/list-models'),
+        );
+        const bodies = calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, string>);
+        expect(bodies.some((body) => body.secret === 'sk-test' && !body.secret_key)).toBe(true);
+        expect(document.body.textContent ?? '').toContain('1 model loaded');
+    });
+
+    it('auto-loads models when the key field loses focus', async () => {
+        const fetch = mockFetch({ listing: { models: ['gpt-4o-mini'], error: null } });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            const key = passwordInput();
+            key.focus();
+            key.blur();
+        });
+        await act(async () => {});
+
+        const calls = (fetch.mock.calls as [string, RequestInit?][]).filter(
+            ([url]) => url.includes('/components/list-models'),
+        );
+        expect(calls.length).toBeGreaterThan(0);
+        const bodies = calls.map(([, init]) => JSON.parse(String(init?.body)));
+        expect(bodies.some((body) => body.secret === 'sk-test')).toBe(true);
+    });
+
+    it('leaves a usable free-text model field when listing fails', async () => {
+        const fetch = mockFetch({
+            listing: { models: [], error: 'Blocked host' },
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Name'), 'Error LLM');
+        });
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            buttonByText('Refresh models').click();
+        });
+        await act(async () => {});
+
+        expect(document.body.textContent ?? '').toContain('Blocked host');
+        const modelInput = inputByLabel('Model');
+        expect(modelInput).toBeTruthy();
+        await act(async () => {
+            setInputValue(modelInput, 'custom-model');
+        });
+        await act(async () => {
+            buttonByText('Add').click();
+        });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as {
+            preset?: string;
+            fields?: { model?: string };
+        };
+        expect(body.preset).toBe('llm');
+        expect(body.fields?.model).toBe('custom-model');
+    });
+
+    it('saves a typed key as a project secret and selects it', async () => {
+        const secrets: ProjectConfig[] = [];
+        const fetch = mockFetch({ secrets });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Name'), 'My LLM');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            buttonByText('Save as project secret').click();
+        });
+        await act(async () => {});
+
+        const createCall = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.includes('/project/settings/p1') && init?.method === 'POST',
+        );
+        expect(createCall).toBeTruthy();
+        const body = JSON.parse(String(createCall?.[1]?.body)) as Record<string, string>;
+        expect(body.category).toBe('secrets');
+        expect(body.name).toBe('My LLM');
+        expect(body.key).toBe('my_llm');
+        expect(body.value).toBe('sk-test');
+        expect(secrets).toHaveLength(1);
+        // The typed key is replaced by the saved secret's key.
+        expect(comboboxByLabel('API key').textContent ?? '').toContain('My LLM');
     });
 });

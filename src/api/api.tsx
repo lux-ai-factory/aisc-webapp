@@ -74,7 +74,15 @@ export const getProjectEndpoints = async (projectPid: string): Promise<AICompone
 
 export const createProjectConfig = async (projectPid: string, data: object): Promise<ProjectConfig> => {
     const res = await fetch(`${API_URL}/project/settings/${projectPid}`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data) });
-    if (!res.ok) throw new Error('Failed to create project setting');
+    if (!res.ok) {
+        const error = new Error(
+            res.status === 409
+                ? 'A secret with this key already exists'
+                : 'Failed to create project setting',
+        ) as Error & { status?: number };
+        error.status = res.status;
+        throw error;
+    }
     return await res.json();
 };
 
