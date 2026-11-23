@@ -33,9 +33,10 @@
   color: #d32f2f;
 }
 
+/* Below the fixed TopBar, which is --brand-header-height tall (89px). */
 .celery-drawer-paper {
-  top: 64px !important;
-  height: calc(100% - 64px) !important;
+  top: var(--brand-header-height) !important;
+  height: calc(100% - var(--brand-header-height)) !important;
 
   min-width: 40vw !important;
   max-width: 80vw !important;

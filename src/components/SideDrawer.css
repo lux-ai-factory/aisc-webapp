@@ -1,7 +1,8 @@
-/* SideDrawer paper: below the fixed TopBar, like the tasks drawer. */
+/* SideDrawer paper: below the fixed TopBar, like the tasks drawer. The brand
+   top bar is --brand-header-height tall (89px), not the MUI default 64px. */
 .side-drawer-paper {
-  top: 64px !important;
-  height: calc(100% - 64px) !important;
+  top: var(--brand-header-height) !important;
+  height: calc(100% - var(--brand-header-height)) !important;
 
   min-width: 40vw !important;
   max-width: 80vw !important;
