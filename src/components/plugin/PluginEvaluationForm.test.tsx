@@ -234,3 +234,34 @@ it('defaults the run form to the newest configuration when none has been used', 
     act(() => root.unmount());
     container.remove();
 });
+
+it('prefers a configuration created after the plugin last ran', async () => {
+    savedConfigs = [
+        { id: 4, name: 'last run', config: {}, created_at: '2026-11-01T15:06:36Z', last_used_at: '2026-11-05T10:00:00Z' },
+        { id: 5, name: 'brand new', config: {}, created_at: '2026-11-06T09:00:00Z', last_used_at: null },
+    ];
+    const container = createContainer();
+    const root = createRoot(container);
+    const onConfigChange = vi.fn();
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
+                                          onToggle={() => {}} onSelectionChange={vi.fn()}
+                                          onConfigChange={onConfigChange} />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    for (let i = 0; i < 40 && !/brand new/.test(container.textContent ?? ''); i++) {
+        await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    }
+    // a config created after the last run (id 5, 2026-11-06) beats the last-used one (id 4)
+    expect(container.textContent).toContain('brand new');
+    expect(container.textContent).not.toContain('last run');
+    expect(onConfigChange).toHaveBeenCalledWith(5);
+    act(() => root.unmount());
+    container.remove();
+});

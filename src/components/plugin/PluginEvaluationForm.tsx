@@ -241,13 +241,21 @@ export default function PluginEvaluationForm({
         : [];
     const configLocalIndex = new Map(sortedConfigs.map((cfg, i) => [cfg.id, i + 1]));
     const latestConfig = sortedConfigs.length > 0 ? sortedConfigs[sortedConfigs.length - 1] : null;
-    // the run form opens on the configuration the plugin last ran with; with none used, the newest
+    // The run form opens on the configuration the plugin last ran with; with
+    // none used, the newest. But if a configuration was created *after* that
+    // last run, it is newer than what the run used, so prefer the newest.
     const usedConfigs = sortedConfigs.filter(cfg => cfg.last_used_at);
     const lastUsedConfig = usedConfigs.length > 0
         ? usedConfigs.reduce((a, b) =>
             new Date(a.last_used_at!).getTime() >= new Date(b.last_used_at!).getTime() ? a : b)
         : null;
-    const lastUsedOrNewest = lastUsedConfig ?? latestConfig;
+    const lastRunAt = lastUsedConfig?.last_used_at
+        ? new Date(lastUsedConfig.last_used_at).getTime()
+        : null;
+    const newerThanLastRun = lastRunAt != null && sortedConfigs.some(
+        cfg => new Date(cfg.created_at).getTime() > lastRunAt,
+    );
+    const lastUsedOrNewest = (newerThanLastRun ? latestConfig : null) ?? lastUsedConfig ?? latestConfig;
     const configValue = selectedConfig ?? lastUsedOrNewest?.id ?? '';
     const defaultConfigId = lastUsedOrNewest?.id ?? null;
 
