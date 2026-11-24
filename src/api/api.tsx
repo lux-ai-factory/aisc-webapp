@@ -84,6 +84,46 @@ export const getAdapters = async (): Promise<AdapterOption[]> => {
     return adaptersFromCatalogue(await res.json());
 };
 
+/** One adapter's manifest from the catalogue (GET /adapters). */
+export interface AdapterManifest {
+    id: string;
+    class?: string;
+    module?: string;
+    label?: string;
+    kind: 'data' | 'endpoint';
+    version?: string;
+    package?: string;
+    package_version?: string;
+    source?: string;
+    // data adapters
+    reads?: string[];
+    produces?: string[];
+    // endpoint adapters
+    speaks?: string;
+    serves?: string[];
+    passthrough?: boolean;
+    capabilities?: Record<string, boolean>;
+    config_schema?: Record<string, unknown>;
+}
+
+export interface AdapterCatalogueEntry {
+    source?: string;
+    adapters?: AdapterManifest[];
+    presets?: unknown[];
+}
+
+export interface AdapterCatalogue {
+    abi_version?: string;
+    packages: Record<string, Record<string, AdapterCatalogueEntry>>;
+}
+
+/** The whole adapter catalogue (built-in + plugin-shipped), unflattened. */
+export const getAdapterCatalogue = async (): Promise<AdapterCatalogue> => {
+    const res = await fetch(`${API_URL}/adapters`);
+    if (!res.ok) throw new Error('Failed to fetch adapters');
+    return await res.json() as AdapterCatalogue;
+};
+
 export const getEvaluationInputsTemplate = async (
     project_pid: string,
 ): Promise<Record<string, Record<string, { component_pid: string; value?: Record<string, unknown> }>>> => {

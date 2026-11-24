@@ -20,6 +20,7 @@ import AppCard from "../components/AppCard.tsx";
 import CatalogueExploreDialog from "../components/CatalogueExploreDialog.tsx";
 import PluginConfig, {PluginConfigHandle} from "./PluginsConfig.tsx";
 import ConfigHistory from "../components/plugin/ConfigHistory.tsx";
+import PluginInputsSummary from "../components/plugin/PluginInputsSummary.tsx";
 import { useCatalogue } from "../lib/cache.ts";
 import "./Plugins.css";
 
@@ -273,7 +274,9 @@ function Plugins() {
                                         )}
                                     </>
                                 }
-                            />
+                            >
+                                {plugin.pid && <PluginInputsSummary pluginPid={plugin.pid} />}
+                            </AppCard>
                         </Grid>
                     ))}
                 </Grid>

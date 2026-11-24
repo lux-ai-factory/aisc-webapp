@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { API_VERSION_PREFIX } from "../config";
 import { useProject } from "../context/ProjectContext";
 import AISystemSettings from '../components/AISystemSettings';
+import AdaptersSection from '../components/AdaptersSection';
 import AssistantModelsSection from '../components/AssistantModelsSection';
 import AllowedHostsSection from '../components/AllowedHostsSection';
 import AppDialog from '../components/AppDialog';
@@ -457,6 +458,8 @@ export default function SettingsPage() {
             <ProjectDetailsSection />
 
             <AISystemSettings />
+
+            <AdaptersSection />
 
             <AssistantModelsSection />
 
