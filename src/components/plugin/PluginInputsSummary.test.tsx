@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The plugin card shows the inputs the plugin expects, one chip per slot.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Adapters section lists the whole catalogue (standard + plugin packages),
 // distinguished by source, with each adapter's details.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
