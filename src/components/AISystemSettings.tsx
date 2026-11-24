@@ -337,7 +337,8 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                     <Box>
                         <Stack direction="row" spacing={1} alignItems="flex-start">
                             {listedModels.length > 0 && !modelsError && !draft.modelCustom ? (
-                                <TextField select label="Model" value={draft.model}
+                                <TextField select label="Default model" value={draft.model}
+                                    helperText="Optional — pre-selected at Start Evaluation; overridable per run."
                                     onChange={(e) => {
                                         if (e.target.value === "__custom__") {
                                             onChange({ model: "", modelCustom: true });
@@ -353,7 +354,8 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                                     <MenuItem value="__custom__">Other (enter manually)</MenuItem>
                                 </TextField>
                             ) : (
-                                <TextField label="Model" value={draft.model}
+                                <TextField label="Default model" value={draft.model}
+                                    helperText="Optional — pre-selected at Start Evaluation; overridable per run."
                                     onChange={(e) => onChange({ model: e.target.value })}
                                     placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
                             )}

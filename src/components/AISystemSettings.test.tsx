@@ -355,7 +355,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await act(async () => {});
 
         expect(document.body.textContent ?? '').toContain('Blocked host');
-        const modelInput = inputByLabel('Model');
+        const modelInput = inputByLabel('Default model');
         expect(modelInput).toBeTruthy();
         await act(async () => {
             setInputValue(modelInput, 'custom-model');
