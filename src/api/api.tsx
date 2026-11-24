@@ -52,12 +52,14 @@ export const getComponentModels = async (component_pid: string): Promise<{ model
 };
 
 /** One endpoint adapter from the catalogue (ADR 0009): its id, the target
- *  protocol it speaks, and the face protocols it serves. */
+ *  protocol it speaks, the face protocols it serves, and the JSON schema of the
+ *  config it accepts (``Config.model_json_schema()``). */
 export interface AdapterOption {
     id: string;
     label: string;
     speaks: string;
     serves: string[];
+    config_schema?: Record<string, unknown>;
 }
 
 /** Flatten the adapter catalogue (GET /adapters) to its endpoint adapters. */
@@ -67,9 +69,18 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
     for (const versions of Object.values(packages)) {
         for (const entry of Object.values(versions)) {
             for (const raw of entry.adapters ?? []) {
-                const a = raw as { id?: string; kind?: string; label?: string; speaks?: string; serves?: string[] };
+                const a = raw as {
+                    id?: string; kind?: string; label?: string; speaks?: string; serves?: string[];
+                    config_schema?: Record<string, unknown>;
+                };
                 if (a.kind === "endpoint" && a.id) {
-                    out.push({ id: a.id, label: a.label || a.id, speaks: a.speaks || "", serves: a.serves || [] });
+                    out.push({
+                        id: a.id,
+                        label: a.label || a.id,
+                        speaks: a.speaks || "",
+                        serves: a.serves || [],
+                        config_schema: a.config_schema,
+                    });
                 }
             }
         }

@@ -178,7 +178,7 @@ function passwordInput(): HTMLInputElement {
     return input;
 }
 
-async function openLlmDialog() {
+async function openEndpointDialog(typeLabel: string) {
     await act(async () => {
         buttonByText('Add component').click();
     });
@@ -188,9 +188,13 @@ async function openLlmDialog() {
     });
     await act(async () => {});
     await act(async () => {
-        optionByText('LLM (OpenAI-compatible)').click();
+        optionByText(typeLabel).click();
     });
     await act(async () => {});
+}
+
+async function openLlmDialog() {
+    await openEndpointDialog('LLM (OpenAI-compatible)');
 }
 
 describe('AISystemSettings component cards', () => {
@@ -439,5 +443,125 @@ describe('AISystemSettings LLM endpoint form', () => {
         expect(secrets).toHaveLength(1);
         // The typed key is replaced by the saved secret's key.
         expect(comboboxByLabel('API key').textContent ?? '').toContain('My LLM');
+    });
+});
+
+describe('AISystemSettings shared endpoint secret picker', () => {
+    it('offers the picker for a non-LLM kind and sends the stored secret key', async () => {
+        const secrets: ProjectConfig[] = [];
+        const fetch = mockFetch({ secrets });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openEndpointDialog('Agent (A2A)');
+
+        // The picker (not just a bare password box) is present for the agent kind.
+        expect(comboboxByLabel('API key')).toBeTruthy();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Name'), 'My Agent');
+        });
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://agent.test');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-agent');
+        });
+        await act(async () => {
+            buttonByText('Save as project secret').click();
+        });
+        await act(async () => {});
+
+        const createCall = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.includes('/project/settings/p1') && init?.method === 'POST',
+        );
+        expect(createCall).toBeTruthy();
+        const created = JSON.parse(String(createCall?.[1]?.body)) as Record<string, string>;
+        expect(created.key).toBe('my_agent');
+        expect(created.value).toBe('sk-agent');
+        expect(secrets).toHaveLength(1);
+
+        // Adding the component references the saved secret by key.
+        await act(async () => {
+            buttonByText('Add').click();
+        });
+        await act(async () => {});
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.preset).toBe('agent');
+        expect(body.secret_key).toBe('my_agent');
+    });
+});
+
+describe('AISystemSettings custom endpoint adapter config', () => {
+    const catalogue = {
+        packages: {
+            'bespoke-pkg': {
+                '0.2.0': {
+                    adapters: [
+                        {
+                            id: 'website-chat',
+                            kind: 'endpoint',
+                            label: 'Website chat',
+                            speaks: 'website',
+                            serves: ['openai-chat'],
+                            config_schema: {
+                                type: 'object',
+                                title: 'Website chat config',
+                                properties: {
+                                    path: { type: 'string', title: 'JSON-RPC path' },
+                                },
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+    };
+
+    it('renders fields from the selected adapter config_schema', async () => {
+        vi.stubGlobal('fetch', mockFetch({ catalogue }));
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+
+        expect(inputByLabel('JSON-RPC path')).toBeTruthy();
+    });
+
+    it('submits adapter_config as an object shaped by the form', async () => {
+        const fetch = mockFetch({ catalogue });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('JSON-RPC path'), '/rpc'); });
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as { adapter_config?: unknown };
+        expect(body.adapter_config).toEqual({ path: '/rpc' });
+    });
+
+    it('shows a message when the adapter takes no configuration', async () => {
+        vi.stubGlobal('fetch', mockFetch({ catalogue: { packages: {} } }));
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        expect(document.body.textContent ?? '').toContain('This adapter takes no configuration.');
     });
 });

@@ -8,6 +8,8 @@ import Grid from "@mui/material/Grid2";
 import AddIcon from "@mui/icons-material/Add";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import LinkIcon from "@mui/icons-material/Link";
+import validator from "@rjsf/validator-ajv8";
+import type { IChangeEvent } from "@rjsf/core";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
@@ -18,6 +20,7 @@ import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
 import { AIComponent, AIComponentType, ProjectConfig } from "../models/models";
 import AppDialog from "./AppDialog";
+import Form from "./plugin/CustomFormTemplates";
 import "../styles/common.css";
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
@@ -97,12 +100,13 @@ interface EndpointDraft {
     modelCustom: boolean;
     protocol: string;
     adapter: string;
-    adapterConfig: string;
+    /** The selected adapter's config, shaped by its `config_schema`. */
+    adapterConfig: Record<string, unknown>;
 }
 
 const EMPTY_ENDPOINT: EndpointDraft = {
     url: "", secret: "", secretKey: "", model: "", modelCustom: false,
-    protocol: "rest", adapter: "", adapterConfig: "{}",
+    protocol: "rest", adapter: "", adapterConfig: {},
 };
 
 interface ModelListing {
@@ -124,42 +128,38 @@ function secretKeyFor(name: string): string {
     return key;
 }
 
+/** The secret part shared by every endpoint kind (ADR 0009).
+ *
+ * A stored secret is referenced by key; a typed key is stored on the component.
+ * The top-level `secret` is what the backend's secret store reads, while
+ * `fields.secret` keeps the preset form's value. Clearing `secret_key` when a
+ * key is typed keeps a shared project secret from being overwritten by the
+ * component's own key.
+ */
+function endpointSecretPayload(draft: EndpointDraft): Record<string, unknown> {
+    const payload: Record<string, unknown> = {};
+    if (draft.secretKey) payload.secret_key = draft.secretKey;
+    else if (draft.secret) payload.secret_key = "";
+    if (draft.secret) payload.secret = draft.secret;
+    return payload;
+}
+
 function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<string, unknown> {
-    if (kind === "llm") {
+    const secret = endpointSecretPayload(draft);
+    if (kind === "llm" || kind === "agent" || kind === "model-api") {
         const fields: Record<string, unknown> = { url: draft.url.trim() };
         if (draft.secret) fields.secret = draft.secret;
         if (draft.model.trim()) fields.model = draft.model.trim();
-        const payload: Record<string, unknown> = { preset: PRESET_OF[kind], fields };
-        // A stored secret is referenced by key; a typed key is stored on the
-        // component. The top-level `secret` is what the backend's secret store
-        // reads, while `fields.secret` keeps the preset form's value. Clearing
-        // `secret_key` when a key is typed keeps a shared project secret from
-        // being overwritten by the component's own key.
-        if (draft.secretKey) payload.secret_key = draft.secretKey;
-        else if (draft.secret) payload.secret_key = "";
-        if (draft.secret) payload.secret = draft.secret;
-        return payload;
+        return { preset: PRESET_OF[kind], fields, ...secret };
     }
-    const secret = draft.secret ? { secret: draft.secret } : {};
-    if (kind === "endpoint") {
-        let config: Record<string, unknown> = {};
-        try {
-            config = draft.adapterConfig.trim() ? JSON.parse(draft.adapterConfig) : {};
-        } catch {
-            throw new Error("The adapter config is not valid JSON");
-        }
-        return {
-            component_type: "endpoint",
-            url: draft.url.trim(),
-            protocol: draft.protocol.trim(),
-            adapter: draft.adapter.trim(),
-            adapter_config: config,
-            ...secret,
-        };
-    }
-    const fields: Record<string, unknown> = { url: draft.url.trim(), ...secret };
-    if (draft.model.trim()) fields.model = draft.model.trim();
-    return { preset: PRESET_OF[kind], fields };
+    return {
+        component_type: "endpoint",
+        url: draft.url.trim(),
+        protocol: draft.protocol.trim(),
+        adapter: draft.adapter.trim(),
+        adapter_config: draft.adapterConfig,
+        ...secret,
+    };
 }
 
 async function listEndpointModels(
@@ -286,6 +286,10 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
     const canList = Boolean(draft.url.trim() && hasKey);
     const knownSecret = Boolean(draft.secretKey) && !secretRows.some((s) => s.key === draft.secretKey);
+    // The selected adapter's `config_schema` drives the config form (ADR 0009).
+    const configSchema = (adapters.find(a => a.id === draft.adapter)?.config_schema ?? {}) as Record<string, unknown>;
+    const configProperties = (configSchema.properties ?? {}) as Record<string, unknown>;
+    const hasConfigFields = Object.keys(configProperties).length > 0;
     const refreshOnBlur = () => {
         if (canList) onRefreshModels?.();
     };
@@ -294,82 +298,76 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
             <TextField label="Endpoint URL" value={draft.url} onChange={(e) => onChange({ url: e.target.value })}
                 onBlur={refreshOnBlur}
                 placeholder="https://api.openai.com/v1" required />
-            {isLlm ? (
-                <>
-                    <TextField select label="API key" value={draft.secretKey}
-                        onChange={(e) => onChange({ secretKey: e.target.value, secret: "" })}
-                        onBlur={refreshOnBlur}>
-                        <MenuItem value="">Enter a new key</MenuItem>
-                        {secretRows.map((s) => (
-                            <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
-                        ))}
-                        {knownSecret && <MenuItem value={draft.secretKey}>{draft.secretKey} (current)</MenuItem>}
-                    </TextField>
-                    {!draft.secretKey && (
-                        <Stack direction="row" spacing={1} alignItems="flex-start">
-                            <TextField label="API key" type="password" value={draft.secret}
-                                onChange={(e) => onChange({ secret: e.target.value })}
-                                onBlur={refreshOnBlur} sx={{ flexGrow: 1 }} />
-                            <Button variant="outlined" onClick={onSaveSecret}
-                                disabled={Boolean(savingSecret) || !(componentName ?? "").trim() || !draft.secret.trim()}
-                                sx={{ whiteSpace: "nowrap", height: 56 }}>
-                                {savingSecret ? "Saving..." : "Save as project secret"}
-                            </Button>
-                        </Stack>
-                    )}
-                    <Box>
-                        <Stack direction="row" spacing={1} alignItems="flex-start">
-                            {listedModels.length > 0 && !modelsError && !draft.modelCustom ? (
-                                <TextField select label="Default model" value={draft.model}
-                                    helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                                    onChange={(e) => {
-                                        if (e.target.value === "__custom__") {
-                                            onChange({ model: "", modelCustom: true });
-                                        } else {
-                                            onChange({ model: e.target.value, modelCustom: false });
-                                        }
-                                    }}
-                                    sx={{ flexGrow: 1 }}>
-                                    {draft.model && !listedModels.includes(draft.model) && (
-                                        <MenuItem value={draft.model}>{draft.model} (current)</MenuItem>
-                                    )}
-                                    {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
-                                    <MenuItem value="__custom__">Other (enter manually)</MenuItem>
-                                </TextField>
-                            ) : (
-                                <TextField label="Default model" value={draft.model}
-                                    helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                                    onChange={(e) => onChange({ model: e.target.value })}
-                                    placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
-                            )}
-                            <Button variant="outlined" onClick={onRefreshModels}
-                                disabled={Boolean(modelsLoading) || !canList}
-                                sx={{ whiteSpace: "nowrap", height: 56 }}>
-                                {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
-                            </Button>
-                        </Stack>
-                        <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
-                            sx={{ display: "block", mt: 0.5 }}>
-                            {modelsLoading
-                                ? "Loading models..."
-                                : modelsError
-                                    ? modelsError
-                                    : modelsLoaded
-                                        ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                        : "Refresh to load models from the endpoint."}
-                        </Typography>
-                    </Box>
-                </>
-            ) : (
-                <>
-                    {showModel && (
-                        <TextField label="Model" value={draft.model} onChange={(e) => onChange({ model: e.target.value })}
-                            placeholder={kind === "model-api" ? "required" : "e.g. gpt-4o-mini"} />
-                    )}
-                    <TextField label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password"
-                        value={draft.secret} onChange={(e) => onChange({ secret: e.target.value })} />
-                </>
+            {/* One secret picker for every endpoint kind: choose a stored
+                project secret, or type a new key and save it as one. */}
+            <TextField select label="API key" value={draft.secretKey}
+                onChange={(e) => onChange({ secretKey: e.target.value, secret: "" })}
+                onBlur={refreshOnBlur}>
+                <MenuItem value="">Enter a new key</MenuItem>
+                {secretRows.map((s) => (
+                    <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
+                ))}
+                {knownSecret && <MenuItem value={draft.secretKey}>{draft.secretKey} (current)</MenuItem>}
+            </TextField>
+            {!draft.secretKey && (
+                <Stack direction="row" spacing={1} alignItems="flex-start">
+                    <TextField label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password" value={draft.secret}
+                        onChange={(e) => onChange({ secret: e.target.value })}
+                        onBlur={refreshOnBlur} sx={{ flexGrow: 1 }} />
+                    <Button variant="outlined" onClick={onSaveSecret}
+                        disabled={Boolean(savingSecret) || !(componentName ?? "").trim() || !draft.secret.trim()}
+                        sx={{ whiteSpace: "nowrap", height: 56 }}>
+                        {savingSecret ? "Saving..." : "Save as project secret"}
+                    </Button>
+                </Stack>
             )}
+            {isLlm ? (
+                <Box>
+                    <Stack direction="row" spacing={1} alignItems="flex-start">
+                        {listedModels.length > 0 && !modelsError && !draft.modelCustom ? (
+                            <TextField select label="Default model" value={draft.model}
+                                helperText="Optional — pre-selected at Start Evaluation; overridable per run."
+                                onChange={(e) => {
+                                    if (e.target.value === "__custom__") {
+                                        onChange({ model: "", modelCustom: true });
+                                    } else {
+                                        onChange({ model: e.target.value, modelCustom: false });
+                                    }
+                                }}
+                                sx={{ flexGrow: 1 }}>
+                                {draft.model && !listedModels.includes(draft.model) && (
+                                    <MenuItem value={draft.model}>{draft.model} (current)</MenuItem>
+                                )}
+                                {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+                                <MenuItem value="__custom__">Other (enter manually)</MenuItem>
+                            </TextField>
+                        ) : (
+                            <TextField label="Default model" value={draft.model}
+                                helperText="Optional — pre-selected at Start Evaluation; overridable per run."
+                                onChange={(e) => onChange({ model: e.target.value })}
+                                placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
+                        )}
+                        <Button variant="outlined" onClick={onRefreshModels}
+                            disabled={Boolean(modelsLoading) || !canList}
+                            sx={{ whiteSpace: "nowrap", height: 56 }}>
+                            {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
+                        </Button>
+                    </Stack>
+                    <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
+                        sx={{ display: "block", mt: 0.5 }}>
+                        {modelsLoading
+                            ? "Loading models..."
+                            : modelsError
+                                ? modelsError
+                                : modelsLoaded
+                                    ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                    : "Refresh to load models from the endpoint."}
+                    </Typography>
+                </Box>
+            ) : showModel ? (
+                <TextField label="Model" value={draft.model} onChange={(e) => onChange({ model: e.target.value })}
+                    placeholder={kind === "model-api" ? "required" : "e.g. gpt-4o-mini"} />
+            ) : null}
             {isCustom && (
                 <>
                     <Stack direction="row" spacing={2}>
@@ -386,8 +384,19 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                             {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                         </TextField>
                     </Stack>
-                    <TextField label="Adapter config (JSON)" value={draft.adapterConfig} onChange={(e) => onChange({ adapterConfig: e.target.value })}
-                        multiline minRows={3} />
+                    {hasConfigFields ? (
+                        <Form
+                            key={draft.adapter}
+                            schema={configSchema}
+                            validator={validator}
+                            formData={draft.adapterConfig}
+                            onChange={(e: IChangeEvent) => onChange({ adapterConfig: (e.formData ?? {}) as Record<string, unknown> })}
+                        />
+                    ) : (
+                        <Typography variant="body2" color="text.secondary">
+                            This adapter takes no configuration.
+                        </Typography>
+                    )}
                 </>
             )}
         </>
@@ -632,12 +641,7 @@ export default function AISystemSettings() {
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
             if (isEndpoint) {
-                try {
-                    payload = { ...payload, ...endpointPayload(type, addEndpoint) };
-                } catch (err) {
-                    toast.error((err as Error).message, { position: "bottom-right" });
-                    return;
-                }
+                payload = { ...payload, ...endpointPayload(type, addEndpoint) };
             } else {
                 payload.component_type = type;
                 if (type === "resource") {
@@ -716,7 +720,7 @@ export default function AISystemSettings() {
             modelCustom: false,
             protocol: c.protocol || "rest",
             adapter: c.adapter ?? "",
-            adapterConfig: JSON.stringify(c.adapter_config ?? {}, null, 2),
+            adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
         setEditModels(EMPTY_MODEL_LISTING);
         setEditResourceValue(
@@ -736,12 +740,7 @@ export default function AISystemSettings() {
             let payload: Record<string, unknown> = { name: editName.trim() };
             if (editTarget.component_type === "endpoint") {
                 const kind = (editTarget.preset || "endpoint") as ComponentKind;
-                try {
-                    payload = { ...payload, ...endpointPayload(kind, editEndpoint) };
-                } catch (err) {
-                    toast.error((err as Error).message, { position: "bottom-right" });
-                    return;
-                }
+                payload = { ...payload, ...endpointPayload(kind, editEndpoint) };
             } else if (editTarget.component_type === "resource") {
                 payload.json_value = { value: editResourceValue };
             } else if (editTarget.component_type === "datashape") {
