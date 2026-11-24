@@ -56,7 +56,7 @@ it('flattens the catalogue with the standard adapters first', () => {
     const rows = adapterRows(CATALOGUE as never);
     expect(rows.map(r => r.adapter.id)).toEqual(['csv', 'openai', 'website-chat']);
     expect(rows[0].source).toBe('builtin');
-    expect(rows[2].sourceLabel).toBe('Plugin (local)');
+    expect(rows[2].sourceLabel).toBe('Local package');
 });
 
 it('renders standard and plugin adapters, distinguished and with details', async () => {
@@ -75,7 +75,7 @@ it('renders standard and plugin adapters, distinguished and with details', async
     expect(text).toContain('OpenAI-compatible');
     expect(text).toContain('Website chat');
     expect(text).toContain('Standard (plugin-interface)');
-    expect(text).toContain('Plugin (local)');
+    expect(text).toContain('Local package');
     expect(text).toContain('reads');
     expect(text).toContain('speaks');
     expect(text).toContain('ABI 1');

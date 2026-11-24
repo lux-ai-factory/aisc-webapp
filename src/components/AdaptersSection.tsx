@@ -25,8 +25,8 @@ export interface AdapterRow {
 function sourceLabelFor(source: string): string {
     switch (source) {
         case 'builtin': return 'Standard (plugin-interface)';
-        case 'local': return 'Plugin (local)';
-        case 'registry': return 'Plugin (registry)';
+        case 'local': return 'Local package';
+        case 'registry': return 'Registry package';
         default: return source || 'Unknown';
     }
 }
@@ -176,10 +176,10 @@ export default function AdaptersSection() {
                     </Box>
                     <Box>
                         <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 0.5 }}>
-                            Plugin packages ({plugins.length})
+                            Packages ({plugins.length})
                         </Typography>
                         {plugins.length === 0 ? (
-                            <Typography color="text.secondary">No plugin ships an adapter.</Typography>
+                            <Typography color="text.secondary">No package ships an adapter.</Typography>
                         ) : (
                             <Card variant="outlined" className="gradient-card">
                                 <CardContent sx={{ py: 1 }}>
