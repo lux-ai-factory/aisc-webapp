@@ -51,6 +51,22 @@ function mockFetch() {
         if (url.includes('/display_icon')) {
             return { ok: true, json: async () => 'extension' } as Response;
         }
+        if (url.includes('/adapters')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    packages: {
+                        'aisc-plugin-interface': {
+                            '1': {
+                                adapters: [
+                                    { id: 'openai', kind: 'endpoint', label: 'OpenAI', speaks: 'openai-chat', serves: ['openai-chat'] },
+                                ],
+                            },
+                        },
+                    },
+                }),
+            } as Response;
+        }
         if (url.includes('/input_definitions')) {
             return {
                 ok: true,

@@ -47,6 +47,9 @@ beforeEach(() => {
         if (url.includes('/display_icon')) {
             return { ok: true, json: async () => 'extension' } as Response;
         }
+        if (url.includes('/adapters')) {
+            return { ok: true, json: async () => ({ packages: {} }) } as Response;
+        }
         if (url.includes('/input_definitions')) {
             return {
                 ok: true,

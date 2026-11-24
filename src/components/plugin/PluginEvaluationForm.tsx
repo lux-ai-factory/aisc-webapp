@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
+import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue } from "../../models/models.tsx";
 import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -10,12 +10,29 @@ import './PluginEvaluationForm.css';
 
 const API_URL = import.meta.env.VITE_API_URL + '/api/v1';
 
-// Which components may fill a slot (ADR 0009): an `llm` slot takes an `endpoint`
-// that speaks `openai-chat`; a model/dataset slot takes its own kind with data.
+// Which components may fill a slot (ADR 0009), by the one compatibility rule:
+// an adapter fits an endpoint component to a slot when the adapter speaks the
+// component's protocol (or the component leaves it open) and serves a face the
+// slot accepts. For an `llm` slot the face is `openai-chat`, so a bespoke
+// `website` endpoint whose `website-chat` adapter serves `openai-chat` fits,
+// while a plain `protocol === 'openai-chat'` check would wrongly reject it.
 // Kept module-level so the prefill effect can reuse it before the early return.
-function matchesSlot(def: PluginInputDefinition, c: AIComponent): boolean {
+function endpointFitsSlot(c: AIComponent, accepts: string[], adapters: AdapterOption[]): boolean {
+    if (c.component_type !== 'endpoint') return false;
+    // A component that names an adapter is judged only by that adapter; one
+    // that names none may be served by any installed endpoint adapter.
+    const pool = c.adapter ? adapters.filter(a => a.id === c.adapter) : adapters;
+    return pool.some(a =>
+        a.serves.some(s => accepts.includes(s)) &&
+        (!c.protocol || c.protocol === a.speaks),
+    );
+}
+
+function matchesSlot(def: PluginInputDefinition, c: AIComponent, adapters: AdapterOption[]): boolean {
     if (def.input_type === 'llm') {
-        return c.component_type === 'endpoint' && (!c.protocol || c.protocol === 'openai-chat');
+        // Older serialised slots omit `accepts`; an LLM slot is openai-chat.
+        const accepts = def.accepts && def.accepts.length > 0 ? def.accepts : ['openai-chat'];
+        return endpointFitsSlot(c, accepts, adapters);
     }
     if (def.input_type === 'model' || def.input_type === 'dataset') {
         return c.component_type === def.input_type && Boolean(c.data);
@@ -129,6 +146,14 @@ export default function PluginEvaluationForm({
         enabled: !!projectUUID
     });
 
+    // The adapter catalogue: what a bespoke endpoint's adapter speaks/serves,
+    // so a slot offers it on the compatibility rule rather than the raw protocol.
+    const { data: adapters } = useQuery({
+        queryKey: ['adapters'],
+        queryFn: getAdapters,
+        enabled: !!plugin.pid,
+    });
+
     const { data: configs } = useQuery({
         queryKey: ['pluginConfigHistory', plugin.pid],
         queryFn: () => fetch(`${API_URL}/plugins/${plugin.pid}/configs`).then(r => r.json()) as Promise<PluginConfig[]>,
@@ -176,7 +201,7 @@ export default function PluginEvaluationForm({
             if (!entry) continue;
             if (selections.some(s => s.name === def.name)) continue;
             const component = project.components.find(
-                c => c.pid === entry.component_pid && matchesSlot(def, c),
+                c => c.pid === entry.component_pid && matchesSlot(def, c, adapters ?? []),
             );
             if (!component) continue;
             onSelectionChange({
@@ -186,7 +211,7 @@ export default function PluginEvaluationForm({
                 value: entry.value ?? {},
             }, def.name);
         }
-    }, [isActive, inputsTemplate, inputDefinitions, project, plugin.name, selections, onSelectionChange]);
+    }, [isActive, inputsTemplate, inputDefinitions, project, adapters, plugin.name, selections, onSelectionChange]);
 
     // Give an `llm` slot with no model a sensible default: the endpoint's
     // configured default model, else its single listed model. A remembered or
@@ -255,10 +280,11 @@ export default function PluginEvaluationForm({
     if (isDefinitionsPending || isProjectPending) return <span>Loading...</span>;
 
     // Which components may fill a slot (ADR 0009): an `llm` slot takes an
-    // `endpoint` that speaks `openai-chat`; a file slot takes its own kind, with
-    // an uploaded file. The adapter itself is defaulted server-side.
+    // `endpoint` whose adapter serves `openai-chat` (a bespoke protocol counts,
+    // if its adapter converts to that face); a file slot takes its own kind,
+    // with an uploaded file. The adapter itself is defaulted server-side.
     const componentOptions = (def: PluginInputDefinition) =>
-        (project?.components ?? []).filter(c => matchesSlot(def, c));
+        (project?.components ?? []).filter(c => matchesSlot(def, c, adapters ?? []));
 
     const findLabel = (def: PluginInputDefinition): string => {
         const sel = selections.find(s => s.name === def.name);

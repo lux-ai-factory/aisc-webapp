@@ -47,6 +47,7 @@ interface MockOptions {
     deleted?: { value: boolean };
     secrets?: ProjectConfig[];
     listing?: { models: string[]; error: string | null };
+    catalogue?: unknown;
 }
 
 function json(body: unknown, status = 200) {
@@ -96,7 +97,7 @@ function mockFetch(options: MockOptions = {}) {
             });
         }
         if (url.includes('/adapters')) {
-            return json({ packages: {} });
+            return json(options.catalogue ?? { packages: {} });
         }
         return json([]);
     });
@@ -375,6 +376,37 @@ describe('AISystemSettings LLM endpoint form', () => {
         };
         expect(body.preset).toBe('llm');
         expect(body.fields?.model).toBe('custom-model');
+    });
+
+    it('defaults the custom endpoint protocol to the chosen adapter\'s "speaks"', async () => {
+        const fetch = mockFetch({
+            catalogue: {
+                packages: {
+                    'bespoke-pkg': {
+                        '0.2.0': {
+                            adapters: [
+                                { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'] },
+                            ],
+                        },
+                    },
+                },
+            },
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Type'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Custom endpoint').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+
+        expect(inputByLabel('Protocol').value).toBe('website');
     });
 
     it('saves a typed key as a project secret and selects it', async () => {

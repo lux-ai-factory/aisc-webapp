@@ -11,7 +11,8 @@ import LinkIcon from "@mui/icons-material/Link";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
-    createProjectConfig, deriveFeaturesFromDataset, getProjectConfigs,
+    AdapterOption, adaptersFromCatalogue, createProjectConfig,
+    deriveFeaturesFromDataset, getProjectConfigs,
 } from "../api/api";
 import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
@@ -190,24 +191,6 @@ function endpointLabel(component: AIComponent): string {
     if (component.preset === "model-api") return "Model API";
     if (component.protocol === "rest") return "REST";
     return "Custom";
-}
-
-interface AdapterOption { id: string; label: string; speaks: string; serves: string[] }
-
-function adaptersFromCatalogue(body: unknown): AdapterOption[] {
-    const packages = (body as { packages?: Record<string, Record<string, { adapters?: unknown[] }>> })?.packages ?? {};
-    const out: AdapterOption[] = [];
-    for (const versions of Object.values(packages)) {
-        for (const entry of Object.values(versions)) {
-            for (const raw of entry.adapters ?? []) {
-                const a = raw as { id?: string; kind?: string; label?: string; speaks?: string; serves?: string[] };
-                if (a.kind === "endpoint" && a.id) {
-                    out.push({ id: a.id, label: a.label || a.id, speaks: a.speaks || "", serves: a.serves || [] });
-                }
-            }
-        }
-    }
-    return out;
 }
 
 const SEMANTIC_TYPES = ["numeric", "categorical", "datetime", "text", "boolean"];
@@ -391,7 +374,14 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                 <>
                     <Stack direction="row" spacing={2}>
                         <TextField label="Protocol" value={draft.protocol} onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
-                        <TextField select label="Adapter" value={draft.adapter} onChange={(e) => onChange({ adapter: e.target.value })} sx={{ flexGrow: 1 }}>
+                        <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
+                            // Picking an adapter defaults the target protocol to the
+                            // one it speaks (ADR 0009); the field stays editable.
+                            const picked = adapters.find(a => a.id === e.target.value);
+                            onChange(picked && picked.speaks
+                                ? { adapter: e.target.value, protocol: picked.speaks }
+                                : { adapter: e.target.value });
+                        }} sx={{ flexGrow: 1 }}>
                             <MenuItem value="">default for the protocol</MenuItem>
                             {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                         </TextField>

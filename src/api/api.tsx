@@ -51,6 +51,39 @@ export const getComponentModels = async (component_pid: string): Promise<{ model
     return await res.json();
 };
 
+/** One endpoint adapter from the catalogue (ADR 0009): its id, the target
+ *  protocol it speaks, and the face protocols it serves. */
+export interface AdapterOption {
+    id: string;
+    label: string;
+    speaks: string;
+    serves: string[];
+}
+
+/** Flatten the adapter catalogue (GET /adapters) to its endpoint adapters. */
+export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
+    const packages = (body as { packages?: Record<string, Record<string, { adapters?: unknown[] }>> })?.packages ?? {};
+    const out: AdapterOption[] = [];
+    for (const versions of Object.values(packages)) {
+        for (const entry of Object.values(versions)) {
+            for (const raw of entry.adapters ?? []) {
+                const a = raw as { id?: string; kind?: string; label?: string; speaks?: string; serves?: string[] };
+                if (a.kind === "endpoint" && a.id) {
+                    out.push({ id: a.id, label: a.label || a.id, speaks: a.speaks || "", serves: a.serves || [] });
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/** The endpoint adapters the platform can run (ADR 0009). */
+export const getAdapters = async (): Promise<AdapterOption[]> => {
+    const res = await fetch(`${API_URL}/adapters`);
+    if (!res.ok) throw new Error('Failed to fetch adapters');
+    return adaptersFromCatalogue(await res.json());
+};
+
 export const getEvaluationInputsTemplate = async (
     project_pid: string,
 ): Promise<Record<string, Record<string, { component_pid: string; value?: Record<string, unknown> }>>> => {

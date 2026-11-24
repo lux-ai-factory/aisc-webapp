@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+import { it, expect, vi, beforeEach } from 'vitest';
+import { useEffect } from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import PluginEvaluationForm from './PluginEvaluationForm';
+import { ProjectProvider, useProject } from '../../context/ProjectContext';
+import { AIComponent, Plugin } from '../../models/models';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+function ProjectUUIDSetter({ uuid }: { uuid: string }) {
+    const { setProjectUUID } = useProject();
+    useEffect(() => { setProjectUUID(uuid); }, [uuid, setProjectUUID]);
+    return null;
+}
+
+const qc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const plugin: Plugin = {
+    pid: 'plg-1',
+    name: 'LLMPlugin',
+    config: {},
+    display_icon: 'extension',
+    package_name: 'llm-pkg',
+    version: '0.1.0',
+    display_name: 'LLM',
+    plugin_pid: 'plg-1',
+    enabled: true,
+    status: 'ok',
+};
+
+const endpoint = (overrides: Partial<AIComponent>): AIComponent => ({
+    pid: 'ep',
+    name: 'Endpoint',
+    description: '',
+    component_type: 'endpoint',
+    data: '',
+    file_size: null,
+    ...overrides,
+});
+
+// A bespoke `website` target whose adapter converts to the plugin's face; an
+// OpenAI target; a target whose adapter is not installed; and one that leaves
+// protocol/adapter open so any endpoint adapter may serve it.
+const components: AIComponent[] = [
+    endpoint({ pid: 'ep-website', name: 'Website Endpoint', protocol: 'website', adapter: 'website-chat' }),
+    endpoint({ pid: 'ep-openai', name: 'OpenAI Endpoint', protocol: 'openai-chat', adapter: 'openai' }),
+    endpoint({ pid: 'ep-nofit', name: 'No Fit Endpoint', protocol: 'website', adapter: 'other' }),
+    endpoint({ pid: 'ep-any', name: 'Any Endpoint', protocol: '', adapter: '' }),
+];
+
+function mockFetch() {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/display_icon')) {
+            return { ok: true, json: async () => 'extension' } as Response;
+        }
+        if (url.includes('/adapters')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    packages: {
+                        'aisc-plugin-interface': {
+                            '1': {
+                                adapters: [
+                                    { id: 'openai', kind: 'endpoint', label: 'OpenAI', speaks: 'openai-chat', serves: ['openai-chat'] },
+                                    { id: 'csv', kind: 'data', label: 'CSV', reads: ['csv'], produces: ['records'] },
+                                ],
+                            },
+                        },
+                        'bespoke-pkg': {
+                            '0.2.0': {
+                                adapters: [
+                                    { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'] },
+                                ],
+                            },
+                        },
+                    },
+                }),
+            } as Response;
+        }
+        if (url.includes('/input_definitions')) {
+            return {
+                ok: true,
+                json: async () => [
+                    { name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'] },
+                ],
+            } as Response;
+        }
+        if (url.includes('/configs')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
+        if (url.includes('/evaluation-inputs-template')) {
+            return { ok: true, json: async () => ({}) } as Response;
+        }
+        if (url.includes('/components/') && url.includes('/models')) {
+            return { ok: true, json: async () => ({ models: [], error: null }) } as Response;
+        }
+        if (url.includes('/projects/')) {
+            return {
+                ok: true,
+                json: async () => ({ pid: 'proj-1', name: 'P', plugins: [plugin], components }),
+            } as Response;
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+    });
+}
+
+beforeEach(() => {
+    mockFetch();
+});
+
+async function renderForm() {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm
+                        plugin={plugin}
+                        isConfigured
+                        isActive
+                        selections={[]}
+                        onToggle={() => {}}
+                        onSelectionChange={vi.fn()}
+                    />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+    return { container, root };
+}
+
+function openSlotSelect() {
+    const combo = document.body.querySelector<HTMLElement>('[role="combobox"]');
+    if (!combo) throw new Error('slot combobox not found');
+    combo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+function optionNames(): string[] {
+    return Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
+        .map(el => (el.textContent ?? '').trim());
+}
+
+it('offers a bespoke-protocol endpoint whose adapter serves openai-chat to an LLM slot', async () => {
+    const { root, container } = await renderForm();
+
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionNames();
+
+    // The website-chat endpoint is offered by the compatibility rule, not by
+    // its raw protocol; so are the openai endpoint and the open one.
+    expect(names).toContain('Website Endpoint');
+    expect(names).toContain('OpenAI Endpoint');
+    expect(names).toContain('Any Endpoint');
+    // An endpoint whose named adapter is not installed does not fit.
+    expect(names).not.toContain('No Fit Endpoint');
+
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('does not offer an endpoint whose adapter does not serve the slot face', async () => {
+    const { root, container } = await renderForm();
+
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionNames();
+
+    expect(names).not.toContain('No Fit Endpoint');
+    expect(names).not.toContain('No Fit');
+
+    act(() => root.unmount());
+    container.remove();
+});

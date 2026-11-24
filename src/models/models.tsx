@@ -140,6 +140,9 @@ export interface PluginInputDefinition {
     label: string;
     input_type: string;
     required: boolean;
+    /** The value types (data) or face protocols (endpoint) the slot accepts
+     *  (ADR 0009). Older serialised definitions omit it. */
+    accepts?: string[];
 }
 
 export interface PluginInputValue {
