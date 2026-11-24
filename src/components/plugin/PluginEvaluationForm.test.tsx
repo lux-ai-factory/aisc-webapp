@@ -78,8 +78,8 @@ beforeEach(() => {
                     name: 'P',
                     plugins: [plugin],
                     components: [
-                        { pid: 'comp-dataset', name: 'Dataset A', component_type: 'dataset' },
-                        { pid: 'comp-model', name: 'Model A', component_type: 'model' },
+                        { pid: 'comp-dataset', name: 'Dataset A', component_type: 'dataset', data: {} },
+                        { pid: 'comp-model', name: 'Model A', component_type: 'model', data: {} },
                     ],
                 }),
             } as Response;
@@ -88,7 +88,7 @@ beforeEach(() => {
     });
 });
 
-it('leaves selection dropdowns empty on activation (no auto-prefill)', async () => {
+it('prefills empty slots from the last run (component and remembered model)', async () => {
     const container = createContainer();
     const onSelectionChange = vi.fn();
     const root = createRoot(container);
@@ -116,11 +116,55 @@ it('leaves selection dropdowns empty on activation (no auto-prefill)', async () 
         await new Promise(r => setTimeout(r, 400));
     });
 
-    // The template endpoint is not used for prefill anymore: dropdowns must
-    // stay empty until the user explicitly picks a value.
-    expect(onSelectionChange).not.toHaveBeenCalled();
-    expect(container.textContent).not.toContain('Dataset A');
-    expect(container.textContent).not.toContain('Model A');
+    // The last run's dataset and model come back, with the remembered model.
+    expect(onSelectionChange).toHaveBeenCalledWith(
+        { pid: 'comp-dataset', name: 'dataset', input_type: 'dataset', value: {} },
+        'dataset',
+    );
+    expect(onSelectionChange).toHaveBeenCalledWith(
+        { pid: 'comp-model', name: 'model', input_type: 'model', value: {} },
+        'model',
+    );
+
+    container.remove();
+});
+
+it('does not prefill a slot the user has already filled this session', async () => {
+    const container = createContainer();
+    const onSelectionChange = vi.fn();
+    const root = createRoot(container);
+
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm
+                        plugin={plugin}
+                        isConfigured
+                        isActive
+                        selections={[{ pid: 'comp-dataset', name: 'dataset', input_type: 'dataset', value: { chosen: true } }]}
+                        onToggle={() => {}}
+                        onSelectionChange={onSelectionChange}
+                    />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+
+    await act(async () => {
+        await new Promise(r => setTimeout(r, 400));
+    });
+
+    // The filled slot is left alone; the empty one is still prefilled.
+    expect(onSelectionChange).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'dataset' }),
+        'dataset',
+    );
+    expect(onSelectionChange).toHaveBeenCalledWith(
+        { pid: 'comp-model', name: 'model', input_type: 'model', value: {} },
+        'model',
+    );
 
     container.remove();
 });

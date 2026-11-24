@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getPluginInputDefinitions, getProject, getComponentModels } from "../../api/api.tsx";
+import { getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue } from "../../models/models.tsx";
 import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -9,6 +9,28 @@ import { useState, useEffect, useRef } from "react";
 import './PluginEvaluationForm.css';
 
 const API_URL = import.meta.env.VITE_API_URL + '/api/v1';
+
+// Which components may fill a slot (ADR 0009): an `llm` slot takes an `endpoint`
+// that speaks `openai-chat`; a model/dataset slot takes its own kind with data.
+// Kept module-level so the prefill effect can reuse it before the early return.
+function matchesSlot(def: PluginInputDefinition, c: AIComponent): boolean {
+    if (def.input_type === 'llm') {
+        return c.component_type === 'endpoint' && (!c.protocol || c.protocol === 'openai-chat');
+    }
+    if (def.input_type === 'model' || def.input_type === 'dataset') {
+        return c.component_type === def.input_type && Boolean(c.data);
+    }
+    return c.component_type === def.input_type;
+}
+
+// The model an `llm` slot should start on: the endpoint's configured default
+// (`adapter_config.model`) wins; failing that, a single listed model is used.
+function defaultModelFor(component: AIComponent, models: string[]): string {
+    const configured = component.adapter_config?.model;
+    if (typeof configured === 'string' && configured !== '') return configured;
+    if (models.length === 1) return models[0];
+    return '';
+}
 
 interface PluginEvaluationFormProps {
     plugin: Plugin;
@@ -113,6 +135,12 @@ export default function PluginEvaluationForm({
         enabled: !!plugin.pid && isActive,
     });
 
+    const { data: inputsTemplate } = useQuery({
+        queryKey: ['evaluationInputsTemplate', projectUUID],
+        queryFn: () => getEvaluationInputsTemplate(projectUUID!!),
+        enabled: !!projectUUID && isActive,
+    });
+
     const [modelsByComponent, setModelsByComponent] = useState<Record<string, string[]>>({});
     const [modelsError, setModelsError] = useState<Record<string, string>>({});
 
@@ -134,6 +162,51 @@ export default function PluginEvaluationForm({
                 });
         }
     }, [isActive, inputDefinitions, selections, modelsByComponent]);
+
+    // Prefill an empty slot from the last evaluation's inputs for this plugin,
+    // so the model (and any other input) starts where the last run left it.
+    // Only empty slots are filled and only when the referenced component is
+    // still offered for the slot; a choice made this session is never overridden.
+    useEffect(() => {
+        if (!isActive || !inputsTemplate || !inputDefinitions || !project) return;
+        const template = inputsTemplate[plugin.name];
+        if (!template) return;
+        for (const def of inputDefinitions) {
+            const entry = template[def.name];
+            if (!entry) continue;
+            if (selections.some(s => s.name === def.name)) continue;
+            const component = project.components.find(
+                c => c.pid === entry.component_pid && matchesSlot(def, c),
+            );
+            if (!component) continue;
+            onSelectionChange({
+                pid: component.pid,
+                name: def.name,
+                input_type: def.input_type,
+                value: entry.value ?? {},
+            }, def.name);
+        }
+    }, [isActive, inputsTemplate, inputDefinitions, project, plugin.name, selections, onSelectionChange]);
+
+    // Give an `llm` slot with no model a sensible default: the endpoint's
+    // configured default model, else its single listed model. A remembered or
+    // user-chosen model is left untouched.
+    useEffect(() => {
+        if (!isActive || !inputDefinitions || !project) return;
+        for (const def of inputDefinitions) {
+            if (def.input_type !== 'llm') continue;
+            const sel = selections.find(s => s.name === def.name);
+            if (!sel?.pid) continue;
+            if (typeof sel.value?.model === 'string' && sel.value.model !== '') continue;
+            const component = project.components.find(c => c.pid === sel.pid);
+            if (!component) continue;
+            const models = modelsByComponent[sel.pid];
+            if (models === undefined) continue; // still listing the endpoint's models
+            const model = defaultModelFor(component, models);
+            if (!model) continue;
+            onSelectionChange({ ...sel, value: { ...(sel.value ?? {}), model } }, def.name);
+        }
+    }, [isActive, inputDefinitions, selections, modelsByComponent, project, onSelectionChange]);
 
 
     const sortedConfigs = configs
@@ -184,18 +257,8 @@ export default function PluginEvaluationForm({
     // Which components may fill a slot (ADR 0009): an `llm` slot takes an
     // `endpoint` that speaks `openai-chat`; a file slot takes its own kind, with
     // an uploaded file. The adapter itself is defaulted server-side.
-    const componentOptions = (def: PluginInputDefinition) => {
-        const matches = (c: AIComponent): boolean => {
-            if (def.input_type === 'llm') {
-                return c.component_type === 'endpoint' && (!c.protocol || c.protocol === 'openai-chat');
-            }
-            if (def.input_type === 'model' || def.input_type === 'dataset') {
-                return c.component_type === def.input_type && Boolean(c.data);
-            }
-            return c.component_type === def.input_type;
-        };
-        return (project?.components ?? []).filter(matches);
-    };
+    const componentOptions = (def: PluginInputDefinition) =>
+        (project?.components ?? []).filter(c => matchesSlot(def, c));
 
     const findLabel = (def: PluginInputDefinition): string => {
         const sel = selections.find(s => s.name === def.name);
@@ -367,11 +430,16 @@ export default function PluginEvaluationForm({
                                                 } else {
                                                     const selectedObj = options?.find((o: AIComponent) => o.pid === val);
                                                     if (selectedObj) {
+                                                        // Seed the endpoint's default model so the
+                                                        // submitted run carries a model without a pick.
+                                                        const seed = isLLM
+                                                            ? defaultModelFor(selectedObj, modelsByComponent[selectedObj.pid] ?? [])
+                                                            : '';
                                                         onSelectionChange({
                                                             pid: selectedObj.pid,
                                                             name: def.name,
                                                             input_type: def.input_type,
-                                                            value: {},
+                                                            value: seed ? { model: seed } : {},
                                                         }, def.name);
                                                     }
                                                 }
