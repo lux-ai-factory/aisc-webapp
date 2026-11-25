@@ -494,6 +494,86 @@ describe('AISystemSettings shared endpoint secret picker', () => {
     });
 });
 
+describe('AISystemSettings reference model sources', () => {
+    it('creates a Hugging Face reference with a project-secret token', async () => {
+        const fetch = mockFetch({ secrets: [secretRow()] });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Type'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Model (file or reference)').click(); });
+        await act(async () => {});
+
+        await act(async () => { setInputValue(inputByLabel('Name'), 'HF model'); });
+        await act(async () => { openCombobox('Source'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Hugging Face').click(); });
+        await act(async () => {});
+
+        await act(async () => { setInputValue(inputByLabel('Repository id'), 'acme/onnx'); });
+        await act(async () => { setInputValue(inputByLabel('Filename'), 'model.onnx'); });
+        await act(async () => { openCombobox('Access token (optional)'); });
+        await act(async () => {});
+        await act(async () => { optionByText('OpenAI key').click(); });
+        await act(async () => {});
+
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.component_type).toBe('model');
+        expect(body.format).toBe('hf');
+        expect(body.data).toBe('');
+        expect(body.json_value).toEqual({
+            repo_id: 'acme/onnx',
+            filename: 'model.onnx',
+            token_env: 'openai_key',
+        });
+        // no file upload is attempted for a reference
+        expect((fetch.mock.calls as [string, RequestInit?][]).some(
+            ([url]) => url.includes('/data'),
+        )).toBe(false);
+    });
+
+    it('creates a download-URL reference', async () => {
+        const fetch = mockFetch();
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Type'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Model (file or reference)').click(); });
+        await act(async () => {});
+
+        await act(async () => { setInputValue(inputByLabel('Name'), 'URL model'); });
+        await act(async () => { openCombobox('Source'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Download URL').click(); });
+        await act(async () => {});
+
+        await act(async () => { setInputValue(inputByLabel('Download URL'), 'https://example.test/model.onnx'); });
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.format).toBe('url');
+        expect(body.data).toBe('');
+        expect(body.json_value).toEqual({ url: 'https://example.test/model.onnx' });
+    });
+});
+
 describe('AISystemSettings custom endpoint adapter config', () => {
     const catalogue = {
         packages: {

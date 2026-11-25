@@ -18,7 +18,7 @@ import {
 } from "../api/api";
 import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
-import { AIComponent, AIComponentType, ProjectConfig } from "../models/models";
+import { AIComponent, AIComponentType, ProjectConfig, isReferenceComponent } from "../models/models";
 import AppDialog from "./AppDialog";
 import Form from "./plugin/CustomFormTemplates";
 import "../styles/common.css";
@@ -74,7 +74,7 @@ type ComponentKind =
     | "llm" | "agent" | "model-api" | "endpoint";
 
 const COMPONENT_TYPES: { value: ComponentKind; label: string }[] = [
-    { value: "model", label: "Model (file upload)" },
+    { value: "model", label: "Model (file or reference)" },
     { value: "dataset", label: "Dataset (file upload)" },
     { value: "datashape", label: "DataShape (from dataset)" },
     { value: "resource", label: "Resource (generic reference)" },
@@ -159,6 +159,42 @@ function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<stri
         adapter: draft.adapter.trim(),
         adapter_config: draft.adapterConfig,
         ...secret,
+    };
+}
+
+/** Where a model component's bytes come from (ADR 0009). A reference (Hugging
+ * Face or a download URL) carries a descriptor instead of a stored file. */
+type ReferenceSource = "file" | "hf" | "url";
+
+interface ReferenceDraft {
+    source: ReferenceSource;
+    repoId: string;
+    filename: string;
+    url: string;
+    /** A stored project secret's key, exported to the run as AISC_SECRET_<KEY>. */
+    tokenKey: string;
+}
+
+const EMPTY_REFERENCE: ReferenceDraft = {
+    source: "file", repoId: "", filename: "", url: "", tokenKey: "",
+};
+
+/** The create payload for a reference model: no file, a format and a descriptor.
+ *
+ * The optional token names a project secret (its `key`), which the worker exports
+ * to the plugin as ``AISC_SECRET_<KEY>`` — the plugin reads it via
+ * ``get_secret(token_env)``.
+ */
+function referencePayload(draft: ReferenceDraft): Record<string, unknown> {
+    const json: Record<string, unknown> = draft.source === "hf"
+        ? { repo_id: draft.repoId.trim(), filename: draft.filename.trim() }
+        : { url: draft.url.trim() };
+    if (draft.tokenKey) json.token_env = draft.tokenKey;
+    return {
+        component_type: "model",
+        format: draft.source === "hf" ? "hf" : "url",
+        json_value: json,
+        data: "",
     };
 }
 
@@ -470,6 +506,7 @@ export default function AISystemSettings() {
     const [type, setType] = useState<ComponentKind>("model");
     const [file, setFile] = useState<File | undefined>();
     const [addEndpoint, setAddEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
+    const [addReference, setAddReference] = useState<ReferenceDraft>(EMPTY_REFERENCE);
     const [addModels, setAddModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
     const [secrets, setSecrets] = useState<ProjectConfig[]>([]);
     const [savingSecret, setSavingSecret] = useState(false);
@@ -655,6 +692,7 @@ export default function AISystemSettings() {
         setType("model");
         setFile(undefined);
         setAddEndpoint(EMPTY_ENDPOINT);
+        setAddReference(EMPTY_REFERENCE);
         setAddModels(EMPTY_MODEL_LISTING);
         setAddResourceValue("");
         setSourceDatasetPid("");
@@ -691,15 +729,22 @@ export default function AISystemSettings() {
     const addComponent = async () => {
         if (!projectUUID || name.trim().length < 1) return;
         const isEndpoint = ENDPOINT_KINDS.includes(type);
+        const isReferenceModel = type === "model" && addReference.source !== "file";
+        const needsFile = type === "dataset" || (type === "model" && addReference.source === "file");
         if (isEndpoint && !addEndpoint.url.trim()) return;
         if (type === "resource" && !addResourceValue.trim()) return;
         if (type === "datashape" && !sourceDatasetPid) return;
-        if ((type === "model" || type === "dataset") && !file) return;
+        if (needsFile && !file) return;
+        if (type === "model" && addReference.source === "hf"
+            && !(addReference.repoId.trim() && addReference.filename.trim())) return;
+        if (type === "model" && addReference.source === "url" && !addReference.url.trim()) return;
         setSaving(true);
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
             if (isEndpoint) {
                 payload = { ...payload, ...endpointPayload(type, addEndpoint) };
+            } else if (isReferenceModel) {
+                payload = { ...payload, ...referencePayload(addReference) };
             } else {
                 payload.component_type = type;
                 if (type === "resource") {
@@ -725,7 +770,7 @@ export default function AISystemSettings() {
             // file uploads in the background.
             setOpen(false);
             refresh();
-            if ((type === "model" || type === "dataset") && file) {
+            if (needsFile && file) {
                 const formData = new FormData();
                 formData.append("file", file);
                 addFileUploadingPid(created.pid);
@@ -850,9 +895,10 @@ export default function AISystemSettings() {
         const json = (c.json_value ?? {}) as Record<string, unknown>;
         switch (c.component_type) {
             case "model": case "dataset":
-                return c.data
-                    ? `file: ${c.data}`
-                    : "no file";
+                if (c.data) return `file: ${c.data}`;
+                if (json.repo_id) return `Hugging Face: ${String(json.repo_id)}`;
+                if (json.url) return `URL: ${String(json.url)}`;
+                return "no file";
             case "endpoint":
                 return `${c.url || "no endpoint"} · ${c.adapter || "no adapter"}${c.has_secret ? " · key set" : " · no key"}`;
             case "resource":
@@ -904,7 +950,11 @@ export default function AISystemSettings() {
     };
 
     const canAdd = name.trim().length > 0
-        && !((type === "model" || type === "dataset") && !file)
+        && !(type === "dataset" && !file)
+        && !(type === "model" && addReference.source === "file" && !file)
+        && !(type === "model" && addReference.source === "hf"
+            && !(addReference.repoId.trim() && addReference.filename.trim()))
+        && !(type === "model" && addReference.source === "url" && !addReference.url.trim())
         && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
         && !(type === "resource" && !addResourceValue.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
@@ -942,6 +992,7 @@ export default function AISystemSettings() {
                         const uploaded = Boolean(c.data);
                         const uploading = fileUploadingPids.has(c.pid);
                         const isFileComponent = c.component_type === "model" || c.component_type === "dataset";
+                        const reference = isReferenceComponent(c);
                         const progress = uploadProgress[c.pid];
                         return (
                             <Grid key={c.pid} size={{ xs: 12, md: 6, lg: 4 }}>
@@ -979,10 +1030,10 @@ export default function AISystemSettings() {
                                             />
                                             {isFileComponent && (
                                                 <Chip
-                                                    label={uploading ? 'Uploading' : uploaded ? 'Uploaded' : 'Not uploaded'}
+                                                    label={reference ? 'Reference' : uploading ? 'Uploading' : uploaded ? 'Uploaded' : 'Not uploaded'}
                                                     size="small"
-                                                    color={uploading ? 'warning' : uploaded ? 'success' : 'default'}
-                                                    variant={uploaded || uploading ? 'filled' : 'outlined'}
+                                                    color={reference ? 'info' : uploading ? 'warning' : uploaded ? 'success' : 'default'}
+                                                    variant={reference || uploaded || uploading ? 'filled' : 'outlined'}
                                                     sx={{ height: 22, fontWeight: 600 }}
                                                 />
                                             )}
@@ -1032,10 +1083,52 @@ export default function AISystemSettings() {
                                 {COMPONENT_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
                             </TextField>
                         </Stack>
-                        {(type === "model" || type === "dataset") && (
+                        {type === "model" && (
+                            <TextField select label="Source" value={addReference.source}
+                                onChange={(e) => setAddReference(prev => ({ ...prev, source: e.target.value as ReferenceSource }))}
+                                helperText="Upload a file, or point at a Hugging Face repo or a download URL.">
+                                <MenuItem value="file">Upload file</MenuItem>
+                                <MenuItem value="hf">Hugging Face</MenuItem>
+                                <MenuItem value="url">Download URL</MenuItem>
+                            </TextField>
+                        )}
+                        {((type === "model" && addReference.source === "file") || type === "dataset") && (
                             <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => fileInputRef.current?.click()}>
                                 {file ? file.name : "Choose file"}
                             </Button>
+                        )}
+                        {type === "model" && addReference.source === "hf" && (
+                            <Stack spacing={2}>
+                                <TextField label="Repository id" value={addReference.repoId}
+                                    onChange={(e) => setAddReference(prev => ({ ...prev, repoId: e.target.value }))}
+                                    placeholder="e.g. onnx-community/model" required />
+                                <TextField label="Filename" value={addReference.filename}
+                                    onChange={(e) => setAddReference(prev => ({ ...prev, filename: e.target.value }))}
+                                    placeholder="e.g. model.onnx" required />
+                                <TextField select label="Access token (optional)" value={addReference.tokenKey}
+                                    onChange={(e) => setAddReference(prev => ({ ...prev, tokenKey: e.target.value }))}
+                                    helperText="A project secret, exported to the run as AISC_SECRET_<KEY>.">
+                                    <MenuItem value="">None</MenuItem>
+                                    {secrets.map((s) => (
+                                        <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
+                                    ))}
+                                </TextField>
+                            </Stack>
+                        )}
+                        {type === "model" && addReference.source === "url" && (
+                            <Stack spacing={2}>
+                                <TextField label="Download URL" value={addReference.url}
+                                    onChange={(e) => setAddReference(prev => ({ ...prev, url: e.target.value }))}
+                                    placeholder="https://example.com/model.onnx" required />
+                                <TextField select label="Access token (optional)" value={addReference.tokenKey}
+                                    onChange={(e) => setAddReference(prev => ({ ...prev, tokenKey: e.target.value }))}
+                                    helperText="A project secret, exported to the run as AISC_SECRET_<KEY>.">
+                                    <MenuItem value="">None</MenuItem>
+                                    {secrets.map((s) => (
+                                        <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
+                                    ))}
+                                </TextField>
+                            </Stack>
                         )}
                         {ENDPOINT_KINDS.includes(type) && (
                             <EndpointFields

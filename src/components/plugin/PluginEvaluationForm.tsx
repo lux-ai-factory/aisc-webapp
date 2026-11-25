@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
-import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue } from "../../models/models.tsx";
+import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
@@ -28,6 +28,10 @@ function endpointFitsSlot(c: AIComponent, accepts: string[], adapters: AdapterOp
     );
 }
 
+// A model/dataset component that points at a source (a Hugging Face repo or a
+// download URL) instead of carrying an uploaded file: see `isReferenceComponent`.
+
+
 function matchesSlot(def: PluginInputDefinition, c: AIComponent, adapters: AdapterOption[]): boolean {
     if (def.input_type === 'llm') {
         // Older serialised slots omit `accepts`; an LLM slot is openai-chat.
@@ -35,7 +39,10 @@ function matchesSlot(def: PluginInputDefinition, c: AIComponent, adapters: Adapt
         return endpointFitsSlot(c, accepts, adapters);
     }
     if (def.input_type === 'model' || def.input_type === 'dataset') {
-        return c.component_type === def.input_type && Boolean(c.data);
+        // A file-backed component carries `data`; a reference (a Hugging Face or
+        // download-URL model) carries its descriptor in `json_value` and has no
+        // file, so either counts as filling the slot (ADR 0009).
+        return c.component_type === def.input_type && (Boolean(c.data) || isReferenceComponent(c));
     }
     return c.component_type === def.input_type;
 }

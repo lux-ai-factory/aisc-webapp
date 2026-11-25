@@ -132,6 +132,88 @@ it('prefills empty slots from the last run (component and remembered model)', as
     container.remove();
 });
 
+it('offers a reference model (no file) for a model slot', async () => {
+    // A reference model has no uploaded file: its descriptor is in `json_value`.
+    // It must still be offered for (and prefilled into) a model slot (ADR 0009).
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/display_icon')) {
+            return { ok: true, json: async () => 'extension' } as Response;
+        }
+        if (url.includes('/adapters')) {
+            return { ok: true, json: async () => ({ packages: {} }) } as Response;
+        }
+        if (url.includes('/input_definitions')) {
+            return {
+                ok: true,
+                json: async () => [
+                    { name: 'model', label: 'Model', input_type: 'model', required: true },
+                ],
+            } as Response;
+        }
+        if (url.includes('/configs')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
+        if (url.includes('/evaluation-inputs-template')) {
+            return {
+                ok: true,
+                json: async () => ({ DemoPlugin: { model: { component_pid: 'comp-ref', value: {} } } }),
+            } as Response;
+        }
+        if (url.includes('/projects/')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    pid: 'proj-1',
+                    name: 'P',
+                    plugins: [plugin],
+                    components: [
+                        {
+                            pid: 'comp-ref',
+                            name: 'HF model',
+                            component_type: 'model',
+                            data: '',
+                            json_value: { repo_id: 'acme/onnx', filename: 'model.onnx' },
+                        },
+                    ],
+                }),
+            } as Response;
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const container = createContainer();
+    const onSelectionChange = vi.fn();
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm
+                        plugin={plugin}
+                        isConfigured
+                        isActive
+                        selections={[]}
+                        onToggle={() => {}}
+                        onSelectionChange={onSelectionChange}
+                    />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    await act(async () => {
+        await new Promise(r => setTimeout(r, 400));
+    });
+
+    expect(onSelectionChange).toHaveBeenCalledWith(
+        { pid: 'comp-ref', name: 'model', input_type: 'model', value: {} },
+        'model',
+    );
+    act(() => root.unmount());
+    container.remove();
+});
+
 it('does not prefill a slot the user has already filled this session', async () => {
     const container = createContainer();
     const onSelectionChange = vi.fn();
