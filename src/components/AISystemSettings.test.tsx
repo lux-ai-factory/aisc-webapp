@@ -564,4 +564,33 @@ describe('AISystemSettings custom endpoint adapter config', () => {
 
         expect(document.body.textContent ?? '').toContain('This adapter takes no configuration.');
     });
+
+    it('refreshes models through the selected adapter and shows the list', async () => {
+        const fetch = mockFetch({
+            catalogue: { packages: { 'bespoke-pkg': { '0.2.0': { adapters: [
+                { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'] },
+            ] } } } },
+            listing: { models: ['alpha', 'beta'], error: null },
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://bespoke.test'); });
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+        // A static-model adapter lists with no key.
+        await act(async () => { buttonByText('Refresh models').click(); });
+        await act(async () => {});
+
+        const calls = (fetch.mock.calls as [string, RequestInit?][]).filter(
+            ([url]) => url.includes('/components/list-models'),
+        );
+        expect(calls.length).toBeGreaterThan(0);
+        const bodies = calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+        expect(bodies.some((body) => body.adapter === 'website-chat')).toBe(true);
+        expect(document.body.textContent ?? '').toContain('2 models loaded');
+    });
 });

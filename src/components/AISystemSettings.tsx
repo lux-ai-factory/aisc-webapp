@@ -167,10 +167,18 @@ async function listEndpointModels(
     url: string,
     secret: string,
     secretKey: string,
+    adapter?: string,
+    adapterConfig?: Record<string, unknown>,
 ): Promise<{ models: string[]; error: string | null }> {
-    const body: Record<string, string> = { url };
+    const body: Record<string, unknown> = { url };
     if (secret) body.secret = secret;
     else if (secretKey) body.secret_key = secretKey;
+    // A chosen adapter resolves the models server-side: a bespoke adapter returns
+    // its static models with no key, a standard one discovers them (ADR 0009).
+    if (adapter) {
+        body.adapter = adapter;
+        body.adapter_config = adapterConfig ?? {};
+    }
     const res = await fetch(`${API_URL}/projects/${projectUUID}/components/list-models`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -284,12 +292,24 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     const secretRows = secrets ?? [];
     const listedModels = models ?? [];
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
-    const canList = Boolean(draft.url.trim() && hasKey);
+    // A custom adapter may declare its models in code and need no key, so it can
+    // list as soon as a URL and an adapter are chosen (ADR 0009).
+    const canList = Boolean(draft.url.trim() && (hasKey || (isCustom && draft.adapter.trim())));
     const knownSecret = Boolean(draft.secretKey) && !secretRows.some((s) => s.key === draft.secretKey);
     // The selected adapter's `config_schema` drives the config form (ADR 0009).
     const configSchema = (adapters.find(a => a.id === draft.adapter)?.config_schema ?? {}) as Record<string, unknown>;
     const configProperties = (configSchema.properties ?? {}) as Record<string, unknown>;
     const hasConfigFields = Object.keys(configProperties).length > 0;
+    // The model lives in the adapter config when it declares a `model` field;
+    // otherwise it is the free-text draft value (not submitted for custom).
+    const hasModelConfig = Boolean(configProperties.model);
+    const customModelValue = hasModelConfig
+        ? String((draft.adapterConfig.model as string | undefined) ?? "")
+        : draft.model;
+    const setCustomModel = (value: string) => {
+        if (hasModelConfig) onChange({ adapterConfig: { ...draft.adapterConfig, model: value } });
+        else onChange({ model: value });
+    };
     const refreshOnBlur = () => {
         if (canList) onRefreshModels?.();
     };
@@ -396,6 +416,40 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                         <Typography variant="body2" color="text.secondary">
                             This adapter takes no configuration.
                         </Typography>
+                    )}
+                    {draft.adapter && (
+                        <Box>
+                            <Stack direction="row" spacing={1} alignItems="flex-start">
+                                {listedModels.length > 0 && !modelsError ? (
+                                    <TextField select label="Model" value={customModelValue}
+                                        onChange={(e) => setCustomModel(e.target.value)} sx={{ flexGrow: 1 }}>
+                                        {customModelValue && !listedModels.includes(customModelValue) && (
+                                            <MenuItem value={customModelValue}>{customModelValue} (current)</MenuItem>
+                                        )}
+                                        {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+                                    </TextField>
+                                ) : (
+                                    <TextField label="Model" value={customModelValue}
+                                        onChange={(e) => setCustomModel(e.target.value)}
+                                        placeholder="e.g. model-name" sx={{ flexGrow: 1 }} />
+                                )}
+                                <Button variant="outlined" onClick={onRefreshModels}
+                                    disabled={Boolean(modelsLoading) || !canList}
+                                    sx={{ whiteSpace: "nowrap", height: 56 }}>
+                                    {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
+                                </Button>
+                            </Stack>
+                            <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
+                                sx={{ display: "block", mt: 0.5 }}>
+                                {modelsLoading
+                                    ? "Loading models..."
+                                    : modelsError
+                                        ? modelsError
+                                        : modelsLoaded
+                                            ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                            : "Refresh to load models from the endpoint."}
+                            </Typography>
+                        </Box>
                     )}
                 </>
             )}
@@ -536,10 +590,14 @@ export default function AISystemSettings() {
         const url = draft.url.trim();
         const secret = draft.secret.trim();
         const secretKey = draft.secretKey;
-        if (!projectUUID || !url || (!secret && !secretKey)) return;
+        const adapter = draft.adapter.trim();
+        // A static-model adapter lists without a key; a standard one needs one.
+        if (!projectUUID || !url || (!secret && !secretKey && !adapter)) return;
         setListing({ models: [], error: null, loading: true, loaded: false });
         try {
-            const result = await listEndpointModels(projectUUID, url, secret, secretKey);
+            const result = await listEndpointModels(
+                projectUUID, url, secret, secretKey, adapter, draft.adapterConfig,
+            );
             setListing({ models: result.models, error: result.error, loading: false, loaded: true });
         } catch (error) {
             setListing({
