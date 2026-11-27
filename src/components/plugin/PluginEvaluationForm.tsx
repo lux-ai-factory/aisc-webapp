@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from "react-hot-toast";
 import { getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { getHelperModels, getProjectHelpers, lastRunHelper } from "../../api/projectHelpers.ts";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue } from "../../models/models.tsx";
@@ -177,7 +178,7 @@ export default function PluginEvaluationForm({
     blockedReason,
 }: PluginEvaluationFormProps) {
     const { projectUUID } = useProject();
-    const [selectedConfig, setSelectedConfig] = useState<number | null>(null);
+    const queryClient = useQueryClient();
 
     const { data: displayIcon } = useQuery({
         queryKey: ['pluginDisplayIcon', plugin.pid],
@@ -201,6 +202,29 @@ export default function PluginEvaluationForm({
         queryKey: ['pluginConfigHistory', plugin.pid],
         queryFn: () => fetch(`${API_URL}/plugins/${plugin.pid}/configs`).then(r => r.json()) as Promise<PluginConfig[]>,
         enabled: !!plugin.pid && isActive,
+    });
+
+    // the configuration runs use: a run always takes the plugin's current one, so the card shows that one
+    const { data: configState } = useQuery({
+        queryKey: ['projectPluginConfig', projectUUID, plugin.pid],
+        queryFn: () => fetch(`${API_URL}/plugins/${plugin.pid}/config/state`)
+            .then(r => r.ok ? r.json() : null) as Promise<{ plugin_config_id?: number | null } | null>,
+        enabled: !!plugin.pid && isActive,
+    });
+
+    // choosing another configuration makes it the current one, as Config History does
+    const makeCurrent = useMutation({
+        mutationFn: async (configId: number) => {
+            const res = await fetch(`${API_URL}/plugins/${plugin.pid}/configs/${configId}/restore`, { method: 'POST' });
+            if (!res.ok) throw new Error('Failed to restore config');
+        },
+        onSuccess: async () => {
+            toast.success('Config restored', { position: 'bottom-right' });
+            await queryClient.invalidateQueries({ queryKey: ['projectPluginConfig'] });
+        },
+        onError: () => {
+            toast.error('Failed to restore config', { position: 'bottom-right' });
+        },
     });
 
     const { data: inputsTemplate } = useQuery({
@@ -231,6 +255,9 @@ export default function PluginEvaluationForm({
                 });
         }
     }, [isActive, inputDefinitions, selections, modelsByComponent]);
+
+    // helper inputs whose last-run helper is being looked up, so a re-render does not look it up twice
+    const helpersRestoring = useRef(new Set<string>());
 
     useEffect(() => {
         if (!isActive || !inputsTemplate || !inputDefinitions) return;
@@ -270,7 +297,9 @@ export default function PluginEvaluationForm({
         : [];
     const configLocalIndex = new Map(sortedConfigs.map((cfg, i) => [cfg.id, i + 1]));
     const latestConfig = sortedConfigs.length > 0 ? sortedConfigs[sortedConfigs.length - 1] : null;
-    const configValue = selectedConfig ?? latestConfig?.id ?? '';
+    const currentConfigId = configState?.plugin_config_id ?? null;
+    const shownConfigId = makeCurrent.isPending ? makeCurrent.variables : currentConfigId;
+    const configValue = (shownConfigId && configs?.some(cfg => cfg.id === shownConfigId) ? shownConfigId : latestConfig?.id) ?? '';
 
     // a helper model's input is filled once it names the model the helper runs
     const isFilled = (def: PluginInputDefinition) => selections.some(s => s.name === def.name
@@ -283,9 +312,6 @@ export default function PluginEvaluationForm({
     );
     const onValidationChangeRef = useRef(onValidationChange);
     onValidationChangeRef.current = onValidationChange;
-
-    // helper inputs whose last-run helper is being looked up, so a re-render does not look it up twice
-    const helpersRestoring = useRef(new Set<string>());
 
     useEffect(() => {
         onValidationChangeRef.current?.(allMandatoryFilled);
@@ -572,7 +598,10 @@ export default function PluginEvaluationForm({
                                         }
                                         return `${selected.name || `Config #${configLocalIndex.get(selected.id) ?? selected.id}`} (${new Date(selected.created_at).toLocaleDateString()})`;
                                     }}
-                                    onChange={(e) => setSelectedConfig(e.target.value ? Number(e.target.value) : null)}
+                                    onChange={(e) => {
+                                        const chosen = Number(e.target.value);
+                                        if (chosen && chosen !== currentConfigId) makeCurrent.mutate(chosen);
+                                    }}
                                 >
                                     {configs.map((cfg: PluginConfig) => (
                                         <MenuItem key={cfg.id} value={cfg.id}>

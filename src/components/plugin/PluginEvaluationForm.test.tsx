@@ -40,11 +40,22 @@ const plugin: Plugin = {
 
 // the plugin's saved configurations, as GET /plugins/{pid}/configs answers them
 let savedConfigs: object[] = [];
+// the configuration runs use now, as GET /plugins/{pid}/config/state names it (null: none known)
+let currentConfigId: number | null = null;
 
 beforeEach(() => {
     savedConfigs = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    currentConfigId = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const restored = url.match(/\/configs\/(\d+)\/restore$/);
+        if (restored && init?.method === 'POST') {
+            currentConfigId = Number(restored[1]);
+            return { ok: true, json: async () => plugin } as Response;
+        }
+        if (url.endsWith('/config/state')) {
+            return { ok: true, json: async () => ({ plugin_config_id: currentConfigId, formSchema: {}, uiSchema: {} }) } as Response;
+        }
         if (url.includes('/display_icon')) {
             return { ok: true, json: async () => 'extension' } as Response;
         }
@@ -387,6 +398,71 @@ it('names the configuration a run will use by the name its author gave it', asyn
     // the latest is chosen: shown by its name, not by its number
     expect(container.textContent).toContain('debts pilot, 3 reps');
     expect(container.textContent).not.toContain('Config #2');
+    act(() => root.unmount());
+    container.remove();
+});
+
+
+// ---- the Config list on a launch card: what it shows is what the run uses ----
+
+const handicapAndAge = [
+    { id: 25, name: 'handicap', config: {}, created_at: '2026-11-06T10:27:00Z' },
+    { id: 26, name: 'age', config: {}, created_at: '2026-11-06T10:28:00Z' },
+];
+
+async function renderLaunchCard() {
+    const container = createContainer();
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm plugin={plugin} isConfigured isActive selections={[]}
+                                          onToggle={() => {}} onSelectionChange={vi.fn()} />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    for (let i = 0; i < 40 && !/\(\d+\/\d+\/\d+\)/.test(container.textContent ?? ''); i++) {
+        await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+    return { container, root };
+}
+
+const configBox = (container: HTMLElement) =>
+    [...container.querySelectorAll('[role="combobox"]')].find(b => /\(\d+\/\d+\/\d+\)/.test(b.textContent ?? '')) as HTMLElement;
+
+it('shows the configuration a run will use, not the newest saved one', async () => {
+    savedConfigs = handicapAndAge;
+    currentConfigId = 25;
+    const { container, root } = await renderLaunchCard();
+    expect(configBox(container).textContent).toContain('handicap');
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('makes the configuration chosen on the card the one runs use', async () => {
+    savedConfigs = handicapAndAge;
+    currentConfigId = 26;
+    const { container, root } = await renderLaunchCard();
+    expect(configBox(container).textContent).toContain('age');
+
+    await act(async () => {
+        configBox(container).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    await act(async () => {
+        (([...document.querySelectorAll('[role="option"]')].find(o => o.textContent?.startsWith('handicap'))) as HTMLElement).click();
+    });
+    for (let i = 0; i < 40 && currentConfigId !== 25; i++) {
+        await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.some(c => String(c[0]).endsWith('/plugins/plg-1/configs/25/restore') && c[1]?.method === 'POST')).toBe(true);
+    for (let i = 0; i < 40 && !configBox(container).textContent?.includes('handicap'); i++) {
+        await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+    expect(configBox(container).textContent).toContain('handicap');
     act(() => root.unmount());
     container.remove();
 });
