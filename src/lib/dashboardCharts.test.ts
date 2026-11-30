@@ -260,6 +260,17 @@ describe('splitFacetWidgets', () => {
         expect(out.find((w) => w.title === 'fold: b · bleu')?.labelOrder).toEqual(['x']);
     });
 
+    it('carries per-facet y-axis bounds onto each split widget', () => {
+        const out = splitFacetWidgets(fields({ facetYMin: { a: 0 }, facetYMax: { b: 1 } }));
+        const a = out.find((w) => w.filters?.fold?.[0] === 'a')!;
+        const b = out.find((w) => w.filters?.fold?.[0] === 'b')!;
+        expect(a.yMin).toBe(0);
+        expect(a.yMax).toBeUndefined();
+        // a split key without an override stays auto
+        expect(b.yMin).toBeUndefined();
+        expect(b.yMax).toBe(1);
+    });
+
     it('facets apply to every chart type', () => {
         expect(splitFacetWidgets(fields({ chartType: 'line' }))).toHaveLength(2);
         expect(splitFacetWidgets(fields({ chartType: 'table' }))[0]).toMatchObject({ chartType: 'table' });

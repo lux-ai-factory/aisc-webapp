@@ -155,6 +155,9 @@ export interface MetricVisualization {
      *  ("iterate" a dimension); within each plot, group_by_dimensions remain
      *  the series. */
     facet_by_dimension?: string[] | null;
+    /** Optional pinned y-axis bounds; undefined = fit to the data. */
+    y_min?: number | null;
+    y_max?: number | null;
 }
 
 export interface ZippedFile {

@@ -21,6 +21,8 @@ export function chartWidgetToViz(widget: GridWidget): MetricVisualization {
         metric_label_dimension: widget.labelDim || undefined,
         group_by_dimensions: widget.groupBy && widget.groupBy.length ? widget.groupBy : undefined,
         facet_by_dimension: widget.facetDim ? [widget.facetDim] : undefined,
+        y_min: widget.yMin ?? undefined,
+        y_max: widget.yMax ?? undefined,
     };
 }
 
@@ -78,7 +80,7 @@ export function renderVisualization(
     const facet = viz.facet_by_dimension?.[0];
     const title = viz.title || undefined;
     const description = viz.description || undefined;
-    const chartProps = { title, description, metricLabelDimension: labelDim, groupByDimensions: groupBy };
+    const chartProps = { title, description, metricLabelDimension: labelDim, groupByDimensions: groupBy, yMin: viz.y_min ?? undefined, yMax: viz.y_max ?? undefined };
 
     const renderOne = (d: Measurement[]): ReactNode => {
         switch (viz.chart_type) {

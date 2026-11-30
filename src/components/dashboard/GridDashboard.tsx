@@ -485,6 +485,8 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
             delete editable.facetComments;
             delete editable.facetLabelOverrides;
             delete editable.facetLabelOrder;
+            delete editable.facetYMin;
+            delete editable.facetYMax;
             setWidgets((prev) =>
                 prev.map((w) =>
                     w.key === editingKey ? { ...w, kind: 'chart', ...editable, plugin: fields.plugin } : w,
@@ -504,6 +506,8 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
                 delete single.facetComments;
                 delete single.facetLabelOverrides;
                 delete single.facetLabelOrder;
+                delete single.facetYMin;
+                delete single.facetYMax;
                 addWidget({ kind: 'chart', ...single }, DEFAULT_CHART_SIZE);
             }
         }

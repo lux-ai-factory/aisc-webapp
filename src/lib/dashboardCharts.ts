@@ -205,6 +205,9 @@ export interface GridWidget {
     labelOverrides?: Record<string, string>;
     /** Legend label display order (original labels). */
     labelOrder?: string[];
+    /** Optional pinned y-axis bounds (undefined = fit to data). */
+    yMin?: number;
+    yMax?: number;
     text?: string;
 }
 
@@ -312,6 +315,12 @@ export interface ChartFields {
     labelOverrides?: Record<string, string>;
     /** Legend label display order (original labels). */
     labelOrder?: string[];
+    /** Optional pinned y-axis bounds for the (single) chart. */
+    yMin?: number;
+    yMax?: number;
+    /** Optional per-facet y-axis bounds when facets are split into separate widgets. */
+    facetYMin?: Record<string, number>;
+    facetYMax?: Record<string, number>;
 }
 
 /** Map a plugin's default chart (metric visualization) onto chart-builder fields,
@@ -324,6 +333,8 @@ export const vizToChartFields = (viz: MetricVisualization): Partial<ChartFields>
     labelDim: viz.metric_label_dimension ?? '',
     facetDim: viz.facet_by_dimension?.[0] ?? '',
     title: viz.title ?? '',
+    yMin: viz.y_min ?? undefined,
+    yMax: viz.y_max ?? undefined,
 });
 
 /** Turn a plugin's metric visualization into a standalone chart widget. */
@@ -339,6 +350,8 @@ export function widgetConfigFromVisualization(plugin: string, viz: MetricVisuali
         groupBy: viz.group_by_dimensions ?? [],
         labelDim: viz.metric_label_dimension ?? '',
         facetDim: viz.facet_by_dimension?.[0] ?? '',
+        yMin: viz.y_min ?? undefined,
+        yMax: viz.y_max ?? undefined,
     };
 }
 
@@ -371,6 +384,8 @@ export function splitFacetWidgets(fields: ChartFields): GridWidget[] {
                 groupBy: fields.groupBy,
                 labelDim: fields.labelDim,
                 facetDim: '',
+                yMin: fields.facetYMin?.[blockKey],
+                yMax: fields.facetYMax?.[blockKey],
                 labelOverrides: fields.facetLabelOverrides?.[blockKey],
                 labelOrder: fields.facetLabelOrder?.[blockKey],
             });

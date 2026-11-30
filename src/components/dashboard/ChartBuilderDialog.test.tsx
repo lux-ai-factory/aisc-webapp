@@ -25,6 +25,11 @@ describe('vizToChartFields', () => {
         });
     });
 
+    it('maps pinned y-axis bounds onto builder fields', () => {
+        expect(vizToChartFields({ chart_type: 'line', metrics: [], y_min: 0, y_max: 1 }))
+            .toMatchObject({ chartType: 'line', yMin: 0, yMax: 1 });
+    });
+
     it('defaults cleanly when optional fields are missing', () => {
         expect(vizToChartFields({ chart_type: 'line', metrics: [] })).toEqual({
             chartType: 'line',
