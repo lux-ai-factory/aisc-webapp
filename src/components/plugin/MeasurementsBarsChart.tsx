@@ -32,11 +32,14 @@ interface MeasurementsBarChartProps {
     labelOverrides?: Record<string, string>;
     /** Display series in this order (list of original group labels). */
     seriesOrder?: string[];
+    /** Optional pinned y-axis bounds; undefined = fit to the visible data. */
+    yMin?: number;
+    yMax?: number;
 }
 
 /** One bar chart: metric labels on the X axis, one series per group. */
 function BarChartBody({
-    title, description, data, metricLabelDimension, groupByDimensions, stacked = false, fallbackSeriesLabel, height, compact, labelOverrides, seriesOrder,
+    title, description, data, metricLabelDimension, groupByDimensions, stacked = false, fallbackSeriesLabel, height, compact, labelOverrides, seriesOrder, yMin: pinnedMin, yMax: pinnedMax,
 }: Omit<MeasurementsBarChartProps, "facetByDimension"> & { fallbackSeriesLabel?: string }) {
     const [hidden, setHidden] = useState<string[]>([]);
 
@@ -71,10 +74,12 @@ function BarChartBody({
         () => applyHiddenToSeries(baseSeries, hidden),
         [baseSeries, hidden],
     );
-    const { yMin, yMax } = useMemo(
+    const { yMin: autoYMin, yMax: autoYMax } = useMemo(
         () => computeYDomainFromVisible(baseSeries, hidden),
         [baseSeries, hidden]
     );
+    const yMin = pinnedMin ?? autoYMin;
+    const yMax = pinnedMax ?? autoYMax;
 
     const xAxisTick: any = {
         angle: -60,

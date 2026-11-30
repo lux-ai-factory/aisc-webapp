@@ -26,9 +26,12 @@ interface MeasurementsLineChartProps {
     labelOverrides?: Record<string, string>;
     /** Display series in this order (list of original legend labels). */
     seriesOrder?: string[];
+    /** Optional pinned y-axis bounds; undefined = fit to the visible data. */
+    yMin?: number;
+    yMax?: number;
 }
 
-export const MeasurementsLineChart = ({ title, description, data, metricLabelDimension, groupByDimensions, height, labelOverrides, seriesOrder }: MeasurementsLineChartProps) => {
+export const MeasurementsLineChart = ({ title, description, data, metricLabelDimension, groupByDimensions, height, labelOverrides, seriesOrder, yMin: pinnedMin, yMax: pinnedMax }: MeasurementsLineChartProps) => {
     // Fixed x-domain
     const times = useMemo(() => buildDistinctTimes(data), [data]);
     // Distinct series keys: (metric name, display label, group label)
@@ -82,11 +85,14 @@ export const MeasurementsLineChart = ({ title, description, data, metricLabelDim
         [orderedSeries, hidden],
     );
 
-    // Only Y-axis rescales (x-axis stays fixed)
-    const { yMin, yMax } = useMemo(
+    // Only Y-axis rescales (x-axis stays fixed). A pinned bound wins over the
+    // auto-fit so legend clicks on one series don't fight a manual range.
+    const { yMin: autoYMin, yMax: autoYMax } = useMemo(
         () => computeYDomainFromVisible(orderedSeries, hidden),
         [orderedSeries, hidden],
     );
+    const yMin = pinnedMin ?? autoYMin;
+    const yMax = pinnedMax ?? autoYMax;
 
     return (
         <Box>
