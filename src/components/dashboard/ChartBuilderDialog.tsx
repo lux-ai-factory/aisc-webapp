@@ -23,7 +23,7 @@ import type { Measurement, MetricVisualization } from '../../models/models';
 import { evalTitle } from '../../lib/sandbox';
 import { EVAL_DIM_KEY, availableDimensionKeys, availableMetrics, selectMeasurements, vizToChartFields, type ChartFields, type DashboardEval, type GridWidget } from '../../lib/dashboardCharts';
 import { renderVisualization } from './dashboardPlot';
-import { buildDistinctSeriesKeys, getGroupLabel, getMetricLabel, labelFromSeriesKey } from '../plugin/ChartUtils';
+import { buildDistinctSeriesKeys, computeYDomainFromVisible, getGroupLabel, getMetricLabel, labelFromSeriesKey } from '../plugin/ChartUtils';
 
 const CHART_TYPES = ['line', 'bars', 'scatter', 'kde', 'radar', 'pie', 'table'] as const;
 
@@ -66,6 +66,11 @@ export default function ChartBuilderDialog({
     const [filters, setFilters] = useState<Record<string, string[]>>({});
     const [title, setTitle] = useState('');
     const [comment, setComment] = useState('');
+    // Pinned y-axis bounds, empty string = auto-fit (shows the computed domain).
+    const [yMin, setYMin] = useState('');
+    const [yMax, setYMax] = useState('');
+    const [facetYMin, setFacetYMin] = useState<Record<string, string>>({});
+    const [facetYMax, setFacetYMax] = useState<Record<string, string>>({});
     const [labelOverrides, setLabelOverrides] = useState<Record<string, string>>({});
     const [labelOrder, setLabelOrder] = useState<string[]>([]);
     const [importIdx, setImportIdx] = useState('');
@@ -99,6 +104,10 @@ export default function ChartBuilderDialog({
         setFilters(initial?.filters ?? {});
         setTitle(initial?.title ?? '');
         setComment(initial?.comment ?? '');
+        setYMin(initial?.yMin != null ? String(initial.yMin) : '');
+        setYMax(initial?.yMax != null ? String(initial.yMax) : '');
+        setFacetYMin({});
+        setFacetYMax({});
         setLabelOverrides(initial?.labelOverrides ?? {});
         setLabelOrder(initial?.labelOrder ?? []);
         setImportIdx('');
@@ -206,6 +215,10 @@ export default function ChartBuilderDialog({
         setTitle(fields.title ?? '');
         setLabelOverrides({});
         setLabelOrder([]);
+        setYMin('');
+        setYMax('');
+        setFacetYMin({});
+        setFacetYMax({});
     };
     /** Restore the form to its state before the last import (selecting "(None)"). */
     const undoImport = () => {
@@ -222,6 +235,10 @@ export default function ChartBuilderDialog({
         setTitle(p.title ?? '');
         setLabelOverrides({});
         setLabelOrder([]);
+        setYMin('');
+        setYMax('');
+        setFacetYMin({});
+        setFacetYMax({});
     };
 
     const handleAddFilter = () => {
@@ -236,6 +253,12 @@ export default function ChartBuilderDialog({
         setGroupByInput('');
     };
 
+    /** Parse an entered axis bound; blank/invalid input means auto-fit. */
+    const toBound = (entered: string): number | undefined => {
+        const n = Number(entered);
+        return entered.trim() !== '' && Number.isFinite(n) ? n : undefined;
+    };
+
     const viz: MetricVisualization = {
         chart_type: chartType,
         metrics,
@@ -243,6 +266,8 @@ export default function ChartBuilderDialog({
         metric_label_dimension: labelDim || undefined,
         group_by_dimensions: groupBy.length ? groupBy : undefined,
         facet_by_dimension: facetDim ? [facetDim] : undefined,
+        y_min: toBound(yMin),
+        y_max: toBound(yMax),
     };
 
     // Data scoped to the chosen facet charts (default all): the live preview and the
@@ -343,6 +368,29 @@ export default function ChartBuilderDialog({
         return Math.max(180, Math.min(360, 90 + categories * 26));
     };
 
+    // Only line and bars expose a numeric y-axis worth pinning.
+    const yAxisEnabled = chartType === 'line' || chartType === 'bars';
+    /** Auto-fitted y-domain (same padding as the charts) for a data set. */
+    const domainOf = (measurements: Measurement[]): { yMin?: number; yMax?: number } => {
+        const hits = selectMeasurements(measurements, metrics, filters);
+        if (hits.length === 0) return {};
+        return computeYDomainFromVisible(
+            [{ id: '__preview__', label: '__preview__', data: hits.map((m) => m.score) }],
+            [],
+        );
+    };
+    // Prefill with the computed domain (rounded); the chart keeps auto-fitting
+    // until the user actually edits a bound (empty input = auto).
+    const shownBound = (entered: string, computed?: number): string =>
+        entered !== '' ? entered : computed == null ? '' : String(Math.round(computed * 1e4) / 1e4);
+    const boundMap = (rec: Record<string, string>): Record<string, number> =>
+        Object.fromEntries(
+            Object.entries(rec).flatMap(([key, v]) => {
+                const n = toBound(v);
+                return n === undefined ? [] : [[key, n]];
+            }),
+        );
+
     return (
         <AppDialog
             open={open}
@@ -378,6 +426,10 @@ export default function ChartBuilderDialog({
                                 facetLabelOrder: facetOrder,
                                 title: title || defaultTitle,
                                 comment,
+                                yMin: toBound(yMin),
+                                yMax: toBound(yMax),
+                                facetYMin: boundMap(facetYMin),
+                                facetYMax: boundMap(facetYMax),
                                 labelOverrides,
                                 labelOrder: displayedLabels,
                             });
@@ -636,7 +688,11 @@ export default function ChartBuilderDialog({
                                             {hasSelection ? (
                                                 renderVisualization(
                                                     unitData(value, metric),
-                                                    singleViz,
+                                                    {
+                                                        ...singleViz,
+                                                        y_min: toBound(facetYMin[key] ?? ''),
+                                                        y_max: toBound(facetYMax[key] ?? ''),
+                                                    },
                                                     facetOverrides[key],
                                                     orderedFacetLabels(value, metric),
                                                     facetChartHeight(value, metric),
@@ -665,6 +721,35 @@ export default function ChartBuilderDialog({
                                                     setFacetComments((prev) => ({ ...prev, [key]: e.target.value }))
                                                 }
                                             />
+                                            {yAxisEnabled && (() => {
+                                                const d = domainOf(unitData(value, metric));
+                                                return (
+                                                    <Box sx={{ display: 'flex', gap: 1 }}>
+                                                        <TextField
+                                                            size="small"
+                                                            type="number"
+                                                            inputProps={{ step: 'any' }}
+                                                            fullWidth
+                                                            label="Y min (auto)"
+                                                            value={shownBound(facetYMin[key] ?? '', d.yMin)}
+                                                            onChange={(e) =>
+                                                                setFacetYMin((prev) => ({ ...prev, [key]: e.target.value }))
+                                                            }
+                                                        />
+                                                        <TextField
+                                                            size="small"
+                                                            type="number"
+                                                            inputProps={{ step: 'any' }}
+                                                            fullWidth
+                                                            label="Y max (auto)"
+                                                            value={shownBound(facetYMax[key] ?? '', d.yMax)}
+                                                            onChange={(e) =>
+                                                                setFacetYMax((prev) => ({ ...prev, [key]: e.target.value }))
+                                                            }
+                                                        />
+                                                    </Box>
+                                                );
+                                            })()}
                                             <LegendLabelsEditor
                                                 overrides={facetOverrides[key] ?? {}}
                                                 order={orderedFacetLabels(value, metric)}
@@ -705,6 +790,32 @@ export default function ChartBuilderDialog({
                                     value={comment}
                                     onChange={(e) => setComment(e.target.value)}
                                 />
+
+                                {yAxisEnabled && (() => {
+                                    const d = domainOf(scopedData);
+                                    return (
+                                        <Box sx={{ display: 'flex', gap: 1 }}>
+                                            <TextField
+                                                size="small"
+                                                type="number"
+                                                inputProps={{ step: 'any' }}
+                                                fullWidth
+                                                label="Y min (auto)"
+                                                value={shownBound(yMin, d.yMin)}
+                                                onChange={(e) => setYMin(e.target.value)}
+                                            />
+                                            <TextField
+                                                size="small"
+                                                type="number"
+                                                inputProps={{ step: 'any' }}
+                                                fullWidth
+                                                label="Y max (auto)"
+                                                value={shownBound(yMax, d.yMax)}
+                                                onChange={(e) => setYMax(e.target.value)}
+                                            />
+                                        </Box>
+                                    );
+                                })()}
 
                                 <LegendLabelsEditor
                                     overrides={labelOverrides}
