@@ -143,7 +143,10 @@ export default function PluginEvaluationForm({
     const configValue = selectedConfig ?? latestConfig?.id ?? '';
 
     const allMandatoryFilled = !!inputDefinitions && inputDefinitions.every(
-        def => !def.required || selections.some(s => s.name === def.name)
+        def => !def.required || selections.some(s =>
+            s.name === def.name &&
+            (def.input_type !== 'llm' || typeof s.value?.model === 'string' && s.value.model.length > 0)
+        )
     );
     const onValidationChangeRef = useRef(onValidationChange);
     onValidationChangeRef.current = onValidationChange;
