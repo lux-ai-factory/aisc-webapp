@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getPluginInputDefinitions, getProject, getComponentModels } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue } from "../../models/models.tsx";
-import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
+import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Autocomplete, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
 import { useProject } from "../../context/ProjectContext.tsx";
@@ -25,48 +25,50 @@ interface PluginEvaluationFormProps {
 
 interface ModelSelectProps {
     def: PluginInputDefinition;
-    component: AIComponent;
     value: string;
     models: string[];
     error: string;
-    selectMenuProps: object;
     onChange: (model: string) => void;
 }
 
-function ModelSelect({ def, value, models, error, selectMenuProps, onChange }: ModelSelectProps) {
-    const options = [...new Set([...(value ? [value] : []), ...models])];
-    if (models.length > 0 || value) {
-        return (
-            <FormControl fullWidth size="small" sx={{ mt: 1 }}>
-                <InputLabel>Model</InputLabel>
-                <Select
-                    label="Model"
-                    value={value}
-                    MenuProps={selectMenuProps}
-                    onChange={(e) => onChange(e.target.value)}
-                >
-                    {options.map(m => (
-                        <MenuItem key={m} value={m}>{m}</MenuItem>
-                    ))}
-                </Select>
-                {error && (
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                        {error}
-                    </Typography>
-                )}
-            </FormControl>
-        );
-    }
+function ModelSelect({ def, value, models, error, onChange }: ModelSelectProps) {
+    const [draft, setDraft] = useState(value);
+    useEffect(() => { setDraft(value); }, [value]);
+
     return (
-        <TextField
+        <Autocomplete
+            freeSolo
             fullWidth
             size="small"
-            label="Model"
+            options={models}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={def.label || def.name}
-            helperText={error || 'Endpoint did not list any models — type a model name'}
-            sx={{ mt: 1 }}
+            inputValue={draft}
+            onInputChange={(_, input) => setDraft(input)}
+            onChange={(_, model) => onChange(typeof model === 'string' ? model : '')}
+            renderInput={(params) => (
+                <TextField
+                    {...params}
+                    className="plugin-evaluation-form__form-control"
+                    inputProps={{
+                        ...params.inputProps,
+                        onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+                            params.inputProps.onBlur?.(e);
+                            // Leaving the field confirms the typed name.
+                            if (draft !== value) onChange(draft);
+                        },
+                        onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+                            if (e.key !== 'Enter') return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onChange(draft);
+                        },
+                    }}
+                    label={def.label || def.name}
+                    placeholder={def.label || def.name}
+                    helperText={error || (models.length === 0 ? 'Endpoint did not list any models — type a model name' : '')}
+                    sx={{ mt: 1 }}
+                />
+            )}
         />
     );
 }
@@ -367,12 +369,11 @@ export default function PluginEvaluationForm({
 
                                     {isLLM && selectedComponent && (
                                         <ModelSelect
+                                            key={selectedComponent.pid}
                                             def={def}
-                                            component={selectedComponent}
                                             value={modelValue}
                                             models={modelsByComponent[selectedComponent.pid] ?? []}
                                             error={modelsError[selectedComponent.pid] ?? ''}
-                                            selectMenuProps={selectMenuProps}
                                             onChange={(model) =>
                                                 onSelectionChange({
                                                     ...currentSelection!,
