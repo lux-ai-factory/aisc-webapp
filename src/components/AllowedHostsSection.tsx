@@ -102,7 +102,10 @@ const AllowedHostsSection = ({ projectPid }: { projectPid: string }) => {
                 <Typography variant="body2" sx={{ marginBottom: 2 }}>
                     {data?.rule ??
                         'A connection may call any public address. An internal one is refused ' +
-                            'unless it is listed here, as a host or host:port.'}
+                            'unless it is listed here, as a host or host:port. The URL is opened ' +
+                            "from the run's worker, so another container (its service name, e.g. " +
+                            'dev-targets) or a service on the host machine (host.docker.internal) ' +
+                            'is internal and must be listed.'}
                 </Typography>
                 <Table size="small">
                     <TableHead>

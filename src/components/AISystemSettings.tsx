@@ -353,7 +353,8 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
         <>
             <TextField label="Endpoint URL" value={draft.url} onChange={(e) => onChange({ url: e.target.value })}
                 onBlur={refreshOnBlur}
-                placeholder="https://api.openai.com/v1" required />
+                placeholder="https://api.openai.com/v1" required
+                helperText="Opened from the run's worker, not your browser. Another container → its service name (e.g. http://dev-targets:8090); a service on the host → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)." />
             {/* One secret picker for every endpoint kind: choose a stored
                 project secret, or type a new key and save it as one. */}
             <TextField select label="API key" value={draft.secretKey}
