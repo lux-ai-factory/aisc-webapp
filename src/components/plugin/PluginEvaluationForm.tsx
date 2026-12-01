@@ -125,9 +125,9 @@ export default function PluginEvaluationForm({
                     setModelsByComponent(prev => ({ ...prev, [sel.pid]: res.models }));
                     setModelsError(prev => ({ ...prev, [sel.pid]: res.error ?? '' }));
                 })
-                .catch(() => {
+                .catch((err) => {
                     setModelsByComponent(prev => ({ ...prev, [sel.pid]: [] }));
-                    setModelsError(prev => ({ ...prev, [sel.pid]: 'Failed to list models' }));
+                    setModelsError(prev => ({ ...prev, [sel.pid]: err instanceof Error && err.message ? err.message : 'Failed to list models' }));
                 });
         }
     }, [isActive, inputDefinitions, selections, modelsByComponent]);

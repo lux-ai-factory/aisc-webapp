@@ -46,7 +46,10 @@ export const getPluginProjectConfigDefinitions = async (plugin_pid: string) => {
 
 export const getComponentModels = async (component_pid: string): Promise<{ models: string[]; error: string | null }> => {
     const res = await fetch(`${API_URL}/components/${component_pid}/models`);
-    if (!res.ok) throw new Error('Failed to fetch component models');
+    if (!res.ok) {
+        const detail = (await res.json().catch(() => null))?.detail;
+        throw new Error(typeof detail === 'string' && detail ? detail : 'Model listing failed');
+    }
     return await res.json();
 };
 
