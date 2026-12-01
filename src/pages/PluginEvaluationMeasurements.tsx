@@ -28,6 +28,36 @@ import GenericCsvDataGrid from "../components/GenericCsvDataGrid.tsx";
 import GenericTextDataGrid from "../components/GenericTextDataGrid.tsx";
 import {Plugin} from "../models/models.tsx";
 
+/** A monospaced, scrollable text block for log/JSON/YAML-style artifacts. */
+function MonospaceBlock({text}: {text: string}) {
+    return (
+        <Paper variant="outlined" sx={{p: 2, backgroundColor: '#f5f5f5', maxHeight: '500px', overflow: 'auto'}}>
+            <Typography component="pre" variant="body2"
+                        sx={{fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0}}>
+                {text}
+            </Typography>
+        </Paper>
+    );
+}
+
+/** Pretty-print JSON text; fall back to the raw text when it does not parse. */
+function prettyJson(text: string): string {
+    try {
+        return JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+        return text;
+    }
+}
+
+/** Pretty-print JSON Lines (one JSON value per line); keep lines that do not parse. */
+function prettyJsonl(text: string): string {
+    return text.split('\n').map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        try { return JSON.stringify(JSON.parse(trimmed)); } catch { return line; }
+    }).join('\n');
+}
+
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 
 const DIMENSION_PALETTE = [
@@ -366,13 +396,14 @@ function PluginEvaluationMeasurements() {
             case '.md':
                 return <GenericTextDataGrid fileUrl={`${API_URL}/files/artifact/${artifact.data}`} />;
             case '.log':
-                return (
-                    <Paper variant="outlined" sx={{p: 2, backgroundColor: '#f5f5f5', maxHeight: '500px', overflow: 'auto'}}>
-                        <Typography component="pre" variant="body2" sx={{fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all'}}>
-                            {artifact.preview.data}
-                        </Typography>
-                    </Paper>
-                );
+                return <MonospaceBlock text={artifact.preview.data}/>;
+            case '.json':
+                return <MonospaceBlock text={prettyJson(artifact.preview.data ?? '')}/>;
+            case '.jsonl':
+                return <MonospaceBlock text={prettyJsonl(artifact.preview.data ?? '')}/>;
+            case '.yaml':
+            case '.yml':
+                return <MonospaceBlock text={artifact.preview.data ?? ''}/>;
             case '.png':
                 return (
                     <Paper sx={{width: 'fit-content', margin: 'auto'}}>
