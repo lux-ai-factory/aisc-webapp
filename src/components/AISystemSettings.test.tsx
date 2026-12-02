@@ -337,6 +337,37 @@ describe('AISystemSettings LLM endpoint form', () => {
         expect(bodies.some((body) => body.secret === 'sk-test')).toBe(true);
     });
 
+    it('forces a fresh worker listing on Refresh, but not on auto-load', async () => {
+        const fetch = mockFetch({ listing: { models: ['gpt-4o-mini'], error: null } });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            const key = passwordInput();
+            key.focus();
+            key.blur();
+        });
+        await act(async () => {});
+        await act(async () => {
+            buttonByText('Refresh models').click();
+        });
+        await act(async () => {});
+
+        const bodies = (fetch.mock.calls as [string, RequestInit?][])
+            .filter(([url]) => url.includes('/components/list-models'))
+            .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+        // The automatic (blur) load takes the cache; the button forces a refresh.
+        expect(bodies.some((body) => body.refresh !== true)).toBe(true);
+        expect(bodies.some((body) => body.refresh === true)).toBe(true);
+    });
+
     it('leaves a usable free-text model field when listing fails', async () => {
         const fetch = mockFetch({
             listing: { models: [], error: 'Blocked host' },

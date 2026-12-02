@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
-import { Box, Icon, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
+import { Box, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { useProject } from "../../context/ProjectContext.tsx";
 import { useState, useEffect, useRef } from "react";
 import './PluginEvaluationForm.css';
@@ -79,24 +80,40 @@ interface ModelSelectProps {
     error: string;
     selectMenuProps: object;
     onChange: (model: string) => void;
+    /** Force a fresh worker listing (ADR 0009); the automatic load uses the cache. */
+    onRefresh?: () => void;
+    refreshing?: boolean;
 }
 
-function ModelSelect({ def, value, models, error, selectMenuProps, onChange }: ModelSelectProps) {
+function ModelSelect({ def, value, models, error, selectMenuProps, onChange, onRefresh, refreshing }: ModelSelectProps) {
     const options = [...new Set([...(value ? [value] : []), ...models])];
+    const refreshButton = onRefresh ? (
+        <Tooltip title="Refresh models">
+            <span>
+                <IconButton size="small" onClick={onRefresh} disabled={Boolean(refreshing)}>
+                    {refreshing ? <CircularProgress size={16} /> : <RefreshIcon fontSize="small" />}
+                </IconButton>
+            </span>
+        </Tooltip>
+    ) : null;
     if (models.length > 0 || value) {
         return (
             <FormControl fullWidth size="small" sx={{ mt: 1 }}>
                 <InputLabel>Model</InputLabel>
-                <Select
-                    label="Model"
-                    value={value}
-                    MenuProps={selectMenuProps}
-                    onChange={(e) => onChange(e.target.value)}
-                >
-                    {options.map(m => (
-                        <MenuItem key={m} value={m}>{m}</MenuItem>
-                    ))}
-                </Select>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Select
+                        label="Model"
+                        value={value}
+                        MenuProps={selectMenuProps}
+                        onChange={(e) => onChange(e.target.value)}
+                        sx={{ flexGrow: 1 }}
+                    >
+                        {options.map(m => (
+                            <MenuItem key={m} value={m}>{m}</MenuItem>
+                        ))}
+                    </Select>
+                    {refreshButton}
+                </Box>
                 {error && (
                     <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
                         {error}
@@ -106,16 +123,18 @@ function ModelSelect({ def, value, models, error, selectMenuProps, onChange }: M
         );
     }
     return (
-        <TextField
-            fullWidth
-            size="small"
-            label="Model"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={def.label || def.name}
-            helperText={error || 'Endpoint did not list any models — type a model name'}
-            sx={{ mt: 1 }}
-        />
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 1 }}>
+            <TextField
+                fullWidth
+                size="small"
+                label="Model"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={def.label || def.name}
+                helperText={error || 'Endpoint did not list any models — type a model name'}
+            />
+            {refreshButton}
+        </Box>
     );
 }
 
@@ -175,6 +194,23 @@ export default function PluginEvaluationForm({
 
     const [modelsByComponent, setModelsByComponent] = useState<Record<string, string[]>>({});
     const [modelsError, setModelsError] = useState<Record<string, string>>({});
+    const [refreshingModels, setRefreshingModels] = useState<Record<string, boolean>>({});
+
+    // An explicit "Refresh models" forces a fresh worker listing; the automatic
+    // load above takes the backend's cached answer (ADR 0009).
+    const refreshComponentModels = (pid: string) => {
+        setRefreshingModels(prev => ({ ...prev, [pid]: true }));
+        getComponentModels(pid, true)
+            .then(res => {
+                setModelsByComponent(prev => ({ ...prev, [pid]: res.models }));
+                setModelsError(prev => ({ ...prev, [pid]: res.error ?? '' }));
+            })
+            .catch(() => {
+                setModelsByComponent(prev => ({ ...prev, [pid]: [] }));
+                setModelsError(prev => ({ ...prev, [pid]: 'Failed to list models' }));
+            })
+            .finally(() => setRefreshingModels(prev => ({ ...prev, [pid]: false })));
+    };
 
     useEffect(() => {
         if (!isActive || !inputDefinitions) return;
@@ -512,6 +548,8 @@ export default function PluginEvaluationForm({
                                                     value: { ...(currentSelection!.value ?? {}), model },
                                                 }, def.name)
                                             }
+                                            onRefresh={() => refreshComponentModels(selectedComponent.pid)}
+                                            refreshing={Boolean(refreshingModels[selectedComponent.pid])}
                                         />
                                     )}
                                 </Box>

@@ -45,8 +45,12 @@ export const getPluginProjectConfigDefinitions = async (plugin_pid: string) => {
     return await res.json();
 };
 
-export const getComponentModels = async (component_pid: string): Promise<{ models: string[]; error: string | null }> => {
-    const res = await fetch(`${API_URL}/components/${component_pid}/models`);
+export const getComponentModels = async (
+    component_pid: string,
+    refresh = false,
+): Promise<{ models: string[]; error: string | null }> => {
+    const query = refresh ? "?refresh=true" : "";
+    const res = await fetch(`${API_URL}/components/${component_pid}/models${query}`);
     if (!res.ok) throw new Error('Failed to fetch component models');
     return await res.json();
 };

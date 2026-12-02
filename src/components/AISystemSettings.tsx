@@ -205,6 +205,7 @@ async function listEndpointModels(
     secretKey: string,
     adapter?: string,
     adapterConfig?: Record<string, unknown>,
+    refresh = false,
 ): Promise<{ models: string[]; error: string | null }> {
     const body: Record<string, unknown> = { url };
     if (secret) body.secret = secret;
@@ -215,6 +216,9 @@ async function listEndpointModels(
         body.adapter = adapter;
         body.adapter_config = adapterConfig ?? {};
     }
+    // An explicit "Refresh models" forces a fresh worker listing; an automatic
+    // load takes the backend's cached answer (ADR 0009).
+    if (refresh) body.refresh = true;
     const res = await fetch(`${API_URL}/projects/${projectUUID}/components/list-models`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -320,7 +324,7 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     modelsLoading?: boolean;
     modelsError?: string | null;
     modelsLoaded?: boolean;
-    onRefreshModels?: () => void;
+    onRefreshModels?: (force?: boolean) => void;
 }) {
     const isCustom = kind === "endpoint";
     const isLlm = kind === "llm";
@@ -404,7 +408,7 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                                 onChange={(e) => onChange({ model: e.target.value })}
                                 placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
                         )}
-                        <Button variant="outlined" onClick={onRefreshModels}
+                        <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
                             disabled={Boolean(modelsLoading) || !canList}
                             sx={{ whiteSpace: "nowrap", height: 56 }}>
                             {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
@@ -470,7 +474,7 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                                         onChange={(e) => setCustomModel(e.target.value)}
                                         placeholder="e.g. model-name" sx={{ flexGrow: 1 }} />
                                 )}
-                                <Button variant="outlined" onClick={onRefreshModels}
+                                <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
                                     disabled={Boolean(modelsLoading) || !canList}
                                     sx={{ whiteSpace: "nowrap", height: 56 }}>
                                     {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
@@ -624,6 +628,7 @@ export default function AISystemSettings() {
     const refreshModels = useCallback(async (
         draft: EndpointDraft,
         setListing: (next: ModelListing) => void,
+        force = false,
     ) => {
         const url = draft.url.trim();
         const secret = draft.secret.trim();
@@ -634,7 +639,7 @@ export default function AISystemSettings() {
         setListing({ models: [], error: null, loading: true, loaded: false });
         try {
             const result = await listEndpointModels(
-                projectUUID, url, secret, secretKey, adapter, draft.adapterConfig,
+                projectUUID, url, secret, secretKey, adapter, draft.adapterConfig, force,
             );
             setListing({ models: result.models, error: result.error, loading: false, loaded: true });
         } catch (error) {
@@ -647,12 +652,12 @@ export default function AISystemSettings() {
         }
     }, [projectUUID]);
 
-    const refreshAddModels = useCallback(() => {
-        void refreshModels(addEndpoint, setAddModels);
+    const refreshAddModels = useCallback((force?: boolean) => {
+        void refreshModels(addEndpoint, setAddModels, force);
     }, [refreshModels, addEndpoint]);
 
-    const refreshEditModels = useCallback(() => {
-        void refreshModels(editEndpoint, setEditModels);
+    const refreshEditModels = useCallback((force?: boolean) => {
+        void refreshModels(editEndpoint, setEditModels, force);
     }, [refreshModels, editEndpoint]);
 
     const saveSecret = async (
