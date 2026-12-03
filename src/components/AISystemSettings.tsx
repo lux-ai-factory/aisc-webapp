@@ -79,7 +79,7 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
 
 type ComponentKind =
     | "model" | "dataset" | "datashape" | "resource"
-    | "agent" | "model-api" | "endpoint";
+    | "agent" | "endpoint";
 
 /** The two axes of the type selector: a file/data component, or an endpoint
  *  component. The adapter's own ``kind`` (data vs endpoint) is the authority; the
@@ -96,7 +96,6 @@ const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGr
     // an LLM is an endpoint with the `openai` adapter, so it is created as
     // "Custom endpoint" + that adapter (or by protocol).
     { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
-    { value: "model-api", label: "Model API (OIP)", group: "Endpoint" },
     { value: "endpoint", label: "Custom endpoint", group: "Endpoint" },
 ];
 
@@ -113,15 +112,17 @@ function componentTypeMenu() {
 }
 
 /** A task-shaped preset (ADR 0009 D-10); "Custom" is the advanced payload.
- *  An LLM is no longer a type: it is "Custom endpoint" + the `openai` adapter. */
+ *  An LLM is no longer a type: it is "Custom endpoint" + the `openai` adapter.
+ *  ADR 0011 removed the `model-api` preset (its `oip` adapter is now a custom
+ *  example in aisc-plugin-example). */
 const PRESET_OF: Partial<Record<ComponentKind, string>> = {
-    agent: "agent", "model-api": "model-api",
+    agent: "agent",
 };
 //: Presets are adapter aliases (ADR 0010): the shortcut just picks the adapter.
 const PRESET_ADAPTER: Partial<Record<ComponentKind, string>> = {
-    agent: "a2a", "model-api": "oip",
+    agent: "a2a",
 };
-const ENDPOINT_KINDS: ComponentKind[] = ["agent", "model-api", "endpoint"];
+const ENDPOINT_KINDS: ComponentKind[] = ["agent", "endpoint"];
 
 /** The declared inputs of an adapter, or a schema-derived fallback for an older
  *  catalogue entry that predates `inputs` (ADR 0010). Works for endpoint and
