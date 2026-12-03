@@ -665,6 +665,31 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         },
     };
 
+    const catalogueWithModel = {
+        packages: {
+            'bespoke-pkg': {
+                '0.2.0': {
+                    adapters: [
+                        {
+                            id: 'website-chat',
+                            kind: 'endpoint',
+                            label: 'Website chat',
+                            speaks: 'website',
+                            serves: ['openai-chat'],
+                            config_schema: {
+                                type: 'object',
+                                properties: {
+                                    timeout_ms: { type: 'integer', title: 'Timeout ms' },
+                                    model: { type: 'string', title: 'Model' },
+                                },
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+    };
+
     it('renders fields from the selected adapter config_schema', async () => {
         vi.stubGlobal('fetch', mockFetch({ catalogue }));
         await renderSettings();
@@ -703,30 +728,6 @@ describe('AISystemSettings custom endpoint adapter config', () => {
     });
 
     it('shows a Default model field for a custom adapter that declares model, and submits it', async () => {
-        const catalogueWithModel = {
-            packages: {
-                'bespoke-pkg': {
-                    '0.2.0': {
-                        adapters: [
-                            {
-                                id: 'website-chat',
-                                kind: 'endpoint',
-                                label: 'Website chat',
-                                speaks: 'website',
-                                serves: ['openai-chat'],
-                                config_schema: {
-                                    type: 'object',
-                                    properties: {
-                                        timeout_ms: { type: 'integer', title: 'Timeout ms' },
-                                        model: { type: 'string', title: 'Model' },
-                                    },
-                                },
-                            },
-                        ],
-                    },
-                },
-            },
-        };
         const fetch = mockFetch({ catalogue: catalogueWithModel });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
@@ -750,6 +751,25 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         expect(call).toBeTruthy();
         const body = JSON.parse(String(call?.[1]?.body)) as { adapter_config?: Record<string, unknown> };
         expect(body.adapter_config?.model).toBe('deepseek-v4-flash-vllm');
+    });
+
+    it('renders exactly one Default model control for a custom adapter that declares model', async () => {
+        // Regression: the dedicated field and a legacy custom "Model" block both
+        // wrote adapter_config.model, showing two dropdowns.
+        vi.stubGlobal('fetch', mockFetch({ catalogue: catalogueWithModel }));
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+
+        const labels = Array.from(document.body.querySelectorAll('label'))
+            .map((el) => (el.textContent ?? '').trim());
+        expect(labels.filter((l) => l === 'Default model').length).toBe(1);
+        // `model` is excluded from the generic config form, so no second control.
+        expect(labels.filter((l) => l === 'Model').length).toBe(0);
     });
 
     it('shows a message when the adapter takes no configuration', async () => {

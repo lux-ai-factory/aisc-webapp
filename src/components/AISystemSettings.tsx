@@ -471,7 +471,9 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                     draft.modelCustom,
                     (next) => onChange({ modelCustom: next }),
                 )
-            ) : customModelField ? (
+            ) : isCustom ? (
+                // A custom adapter always gets the model/listing control; when its
+                // schema declares `model` the value persists in adapter_config.
                 renderDefaultModel(
                     customModelValue,
                     setCustomModel,
@@ -510,42 +512,6 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                         <Typography variant="body2" color="text.secondary">
                             This adapter takes no configuration.
                         </Typography>
-                    )}
-                    {draft.adapter && (
-                        <Box>
-                            <Stack direction="row" spacing={1} alignItems="flex-start">
-                                {listedModels.length > 0 && !modelsError ? (
-                                    <TextField select label="Model" value={customModelValue}
-                                        onChange={(e) => setCustomModel(e.target.value)} sx={{ flexGrow: 1 }}>
-                                        {customModelValue && !listedModels.includes(customModelValue) && (
-                                            <MenuItem value={customModelValue}>{customModelValue} (current)</MenuItem>
-                                        )}
-                                        {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
-                                    </TextField>
-                                ) : (
-                                    <TextField label="Model" value={customModelValue}
-                                        onChange={(e) => setCustomModel(e.target.value)}
-                                        placeholder="e.g. model-name" sx={{ flexGrow: 1 }} />
-                                )}
-                                <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
-                                    disabled={Boolean(modelsLoading) || !canList}
-                                    sx={{ whiteSpace: "nowrap", height: 56 }}>
-                                    {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
-                                </Button>
-                            </Stack>
-                            <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
-                                sx={{ display: "block", mt: 0.5 }}>
-                                {modelsWarming
-                                    ? "Preparing the adapter (first time only)…"
-                                    : modelsLoading
-                                        ? "Loading models..."
-                                        : modelsError
-                                            ? modelsError
-                                            : modelsLoaded
-                                                ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                                : "Refresh to load models from the endpoint."}
-                            </Typography>
-                        </Box>
                     )}
                 </>
             )}
