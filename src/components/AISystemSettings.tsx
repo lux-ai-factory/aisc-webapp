@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     Box, Button, Card, CardContent, Chip, CircularProgress,
-    Divider, Icon, IconButton, List,
+    Divider, Icon, IconButton, List, ListSubheader,
     MenuItem, Stack, TextField, Tooltip, Typography,
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
@@ -11,7 +11,8 @@ import LinkIcon from "@mui/icons-material/Link";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
-    AdapterOption, AdapterInputManifest, adaptersFromCatalogue, createProjectConfig,
+    AdapterOption, AdapterInputManifest, AdapterProtocol, adaptersFromCatalogue,
+    protocolsFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
     type ModelListingResponse,
 } from "../api/api";
@@ -71,16 +72,36 @@ type ComponentKind =
     | "model" | "dataset" | "datashape" | "resource"
     | "llm" | "agent" | "model-api" | "endpoint";
 
-const COMPONENT_TYPES: { value: ComponentKind; label: string }[] = [
-    { value: "model", label: "Model (file or reference)" },
-    { value: "dataset", label: "Dataset (file upload)" },
-    { value: "datashape", label: "DataShape (from dataset)" },
-    { value: "resource", label: "Resource (generic reference)" },
-    { value: "llm", label: "LLM (OpenAI-compatible)" },
-    { value: "agent", label: "Agent (A2A)" },
-    { value: "model-api", label: "Model API (OIP)" },
-    { value: "endpoint", label: "Custom endpoint" },
+/** The two axes of the type selector: a file/data component, or an endpoint
+ *  component. The adapter's own ``kind`` (data vs endpoint) is the authority; the
+ *  selector groups by it so "what is this" reads the same as the catalogue. */
+type ComponentGroup = "Data" | "Endpoint";
+
+const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGroup }[] = [
+    { value: "dataset", label: "Dataset (file upload)", group: "Data" },
+    { value: "model", label: "Model (file or reference)", group: "Data" },
+    { value: "datashape", label: "DataShape (from dataset)", group: "Data" },
+    { value: "resource", label: "Resource (generic reference)", group: "Data" },
+    // An endpoint kind is a preset adapter alias (ADR 0010); "Custom endpoint"
+    // opens the adapter-plus-config form. The legacy `llm` type is not offered:
+    // an LLM is an endpoint with the `openai` adapter, so it is created as
+    // "Custom endpoint" + that adapter (or by protocol).
+    { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
+    { value: "model-api", label: "Model API (OIP)", group: "Endpoint" },
+    { value: "endpoint", label: "Custom endpoint", group: "Endpoint" },
 ];
+
+const COMPONENT_GROUPS: ComponentGroup[] = ["Data", "Endpoint"];
+
+/** The type menu, grouped into Data and Endpoint with a subheader each. */
+function componentTypeMenu() {
+    return COMPONENT_GROUPS.flatMap((group) => [
+        <ListSubheader key={`group-${group}`} sx={{ lineHeight: 2, fontWeight: 700 }}>{group}</ListSubheader>,
+        ...COMPONENT_TYPES.filter((t) => t.group === group).map((t) => (
+            <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+        )),
+    ]);
+}
 
 /** A task-shaped preset (ADR 0009 D-10); "Custom" is the advanced payload. */
 const PRESET_OF: Partial<Record<ComponentKind, string>> = {
@@ -113,13 +134,60 @@ function configValueText(value: unknown): string {
     try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-function parseConfigValue(text: string): unknown {
-    const trimmed = text.trim();
-    if (!trimmed) return "";
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-        try { return JSON.parse(trimmed); } catch { return text; }
-    }
-    return text;
+/** A JSON config field (ADR 0010). It keeps the raw text while typing, parses on
+ *  change, shows an inline error, and **never emits a value that does not parse**
+ *  (it keeps the last valid one). The adapter's pydantic ``Config`` stays the
+ *  validation source of truth; this only makes a bad value visible before submit. */
+function JsonField({ label, value, onChange, help, required }: {
+    label: string;
+    value: unknown;
+    onChange: (next: unknown) => void;
+    help?: string;
+    required?: boolean;
+}) {
+    const [text, setText] = useState(() => configValueText(value));
+    const [error, setError] = useState<string | null>(null);
+    // What we last handed the parent, so our own emit does not reformat the text
+    // under the caret. An external change (e.g. the adapter was switched) re-seeds.
+    const emitted = useRef(JSON.stringify(value ?? null));
+    useEffect(() => {
+        const incoming = JSON.stringify(value ?? null);
+        if (incoming !== emitted.current) {
+            emitted.current = incoming;
+            setText(configValueText(value));
+            setError(null);
+        }
+    }, [value]);
+    const handle = (next: string) => {
+        setText(next);
+        const trimmed = next.trim();
+        if (!trimmed) {
+            setError(null);
+            emitted.current = JSON.stringify("");
+            onChange("");
+            return;
+        }
+        try {
+            const parsed = JSON.parse(trimmed);
+            setError(null);
+            emitted.current = JSON.stringify(parsed);
+            onChange(parsed);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : "invalid JSON");
+        }
+    };
+    const normalise = () => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        try { setText(JSON.stringify(JSON.parse(trimmed), null, 2)); } catch { /* keep the text */ }
+    };
+    return (
+        <TextField label={label} multiline minRows={3} fullWidth value={text}
+            onChange={(e) => handle(e.target.value)} onBlur={normalise}
+            required={required} error={Boolean(error)}
+            helperText={error ? `Invalid JSON: ${error}` : help}
+            sx={{ mt: 1 }} />
+    );
 }
 
 interface EndpointDraft {
@@ -349,10 +417,11 @@ function DataShapeFeaturesEditor({ value, onChange }: {
     );
 }
 
-function EndpointFields({ draft, onChange, adapters, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+function EndpointFields({ draft, onChange, adapters, protocols, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
     adapters: AdapterOption[];
+    protocols: AdapterProtocol[];
     secretSet?: boolean;
     componentName?: string;
     secrets?: ProjectConfig[];
@@ -378,9 +447,11 @@ function EndpointFields({ draft, onChange, adapters, secretSet, componentName, s
     const refreshOnBlur = () => { if (canList) onRefreshModels?.(); };
 
     // One secret picker, shown only when an input targets the component's key.
+    // The wrapper is a column flex so every nested control stretches to the form
+    // width (the picker is not a direct child of the dialog's Stack).
     const secretPicker = (
-        <Box key="secret">
-            <TextField select label="API key" value={draft.secretKey}
+        <Box key="secret" sx={{ display: "flex", flexDirection: "column" }}>
+            <TextField select fullWidth label="API key" value={draft.secretKey}
                 onChange={(e) => onChange({ secretKey: e.target.value, secret: "" })}
                 onBlur={refreshOnBlur} sx={{ mt: 1 }}>
                 <MenuItem value="">Enter a new key</MenuItem>
@@ -391,7 +462,7 @@ function EndpointFields({ draft, onChange, adapters, secretSet, componentName, s
             </TextField>
             {!draft.secretKey && (
                 <Stack direction="row" spacing={1} alignItems="flex-start">
-                    <TextField label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password" value={draft.secret}
+                    <TextField fullWidth label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password" value={draft.secret}
                         onChange={(e) => onChange({ secret: e.target.value })}
                         onBlur={refreshOnBlur} sx={{ flexGrow: 1, mt: 1 }} />
                     <Button variant="outlined" onClick={onSaveSecret}
@@ -477,11 +548,19 @@ function EndpointFields({ draft, onChange, adapters, secretSet, componentName, s
                 </TextField>
             );
         }
-        if (input.widget === "json" || input.widget === "textarea") {
+        if (input.widget === "json") {
             return (
-                <TextField key={input.key} label={input.label} multiline minRows={3}
-                    value={configValueText(value)}
-                    onChange={(e) => setConfig(configKey, parseConfigValue(e.target.value))}
+                <JsonField key={`${draft.adapter}:${input.key}`} label={input.label} value={value}
+                    onChange={(next) => setConfig(configKey, next)}
+                    help={input.help} required={input.required} />
+            );
+        }
+        if (input.widget === "textarea") {
+            // Plain multi-line text (a JSON field is its own widget above).
+            return (
+                <TextField key={input.key} label={input.label} multiline minRows={3} fullWidth
+                    value={typeof value === "string" ? value : (value == null ? "" : String(value))}
+                    onChange={(e) => setConfig(configKey, e.target.value)}
                     helperText={input.help} sx={{ mt: 1 }} />
             );
         }
@@ -502,11 +581,27 @@ function EndpointFields({ draft, onChange, adapters, secretSet, componentName, s
     return (
         <>
             <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
-                <TextField label="Protocol" value={draft.protocol} onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
+                {protocols.length > 0 ? (
+                    <TextField select label="Protocol" value={draft.protocol}
+                        disabled={Boolean(draft.adapter)}
+                        onChange={(e) => onChange({ protocol: e.target.value })}
+                        helperText={draft.adapter ? "Set by the adapter" : "The target protocol"}
+                        sx={{ minWidth: 200 }}>
+                        {draft.protocol && !protocols.some(p => p.id === draft.protocol) && (
+                            <MenuItem value={draft.protocol}>{draft.protocol} (current)</MenuItem>
+                        )}
+                        {protocols.map(p => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
+                    </TextField>
+                ) : (
+                    // Older backend without the protocol registry: keep the field usable.
+                    <TextField label="Protocol" value={draft.protocol}
+                        onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
+                )}
                 <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
-                    // Picking an adapter defaults the target protocol to the one it
-                    // speaks (ADR 0009); the field stays editable. The config resets
-                    // so a stale key from another adapter is never submitted.
+                    // Picking an adapter sets the target protocol to the one it
+                    // speaks (one adapter speaks exactly one protocol, ADR 0009) and
+                    // disables the Protocol field. The config resets so a stale key
+                    // from another adapter is never submitted.
                     const picked = adapters.find(a => a.id === e.target.value);
                     onChange(picked && picked.speaks
                         ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
@@ -543,6 +638,7 @@ export default function AISystemSettings() {
     const [secrets, setSecrets] = useState<ProjectConfig[]>([]);
     const [savingSecret, setSavingSecret] = useState(false);
     const [adapters, setAdapters] = useState<AdapterOption[]>([]);
+    const [protocols, setProtocols] = useState<AdapterProtocol[]>([]);
     const [addResourceValue, setAddResourceValue] = useState("");
     const [sourceDatasetPid, setSourceDatasetPid] = useState("");
     const [addJsonValue, setAddJsonValue] = useState<{ features?: FeatureDraft[] }>({});
@@ -616,11 +712,16 @@ export default function AISystemSettings() {
         return () => { cancelled = true; };
     }, [projectUUID, open, editTarget, loadSecrets]);
 
-    // The adapter catalogue for the "Custom endpoint" form (ADR 0009).
+    // The adapter catalogue for the endpoint form (ADR 0009): the endpoint
+    // adapters and the protocol registry (the Protocol field's options).
     useEffect(() => {
         fetch(`${API_URL}/adapters`)
             .then((res) => (res.ok ? res.json() : null))
-            .then((body) => { if (body) setAdapters(adaptersFromCatalogue(body)); })
+            .then((body) => {
+                if (!body) return;
+                setAdapters(adaptersFromCatalogue(body));
+                setProtocols(protocolsFromCatalogue(body));
+            })
             .catch(() => { /* the dropdown simply stays empty */ });
     }, []);
 
@@ -1136,7 +1237,7 @@ export default function AISystemSettings() {
                                     }));
                                 }
                             }} sx={{ minWidth: 180 }}>
-                                {COMPONENT_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
+                                {componentTypeMenu()}
                             </TextField>
                         </Stack>
                         {type === "model" && (
@@ -1191,6 +1292,7 @@ export default function AISystemSettings() {
                                 draft={addEndpoint}
                                 onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
                                 adapters={adapters}
+                                protocols={protocols}
                                 componentName={name}
                                 secrets={secrets}
                                 onSaveSecret={saveAddSecret}
@@ -1267,6 +1369,7 @@ export default function AISystemSettings() {
                                     draft={editEndpoint}
                                     onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
                                     adapters={adapters}
+                                    protocols={protocols}
                                     secretSet={editSecretSet}
                                     componentName={editName}
                                     secrets={secrets}

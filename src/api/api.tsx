@@ -186,6 +186,19 @@ export const getAdapters = async (): Promise<AdapterOption[]> => {
     return adaptersFromCatalogue(await res.json());
 };
 
+/** A target protocol from the registry (ADR 0009 D-12): the values a component's
+ *  Protocol may take. `face` marks a protocol a plugin can be handed. */
+export interface AdapterProtocol {
+    id: string;
+    label: string;
+    face?: boolean;
+}
+
+/** The protocol registry carried by the adapter catalogue (GET /adapters). */
+export function protocolsFromCatalogue(body: unknown): AdapterProtocol[] {
+    return ((body as { protocols?: AdapterProtocol[] })?.protocols ?? []);
+}
+
 /** One adapter's manifest from the catalogue (GET /adapters). */
 export interface AdapterManifest {
     id: string;
@@ -216,6 +229,7 @@ export interface AdapterCatalogueEntry {
 
 export interface AdapterCatalogue {
     abi_version?: string;
+    protocols?: AdapterProtocol[];
     packages: Record<string, Record<string, AdapterCatalogueEntry>>;
 }
 

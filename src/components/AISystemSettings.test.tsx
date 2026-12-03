@@ -64,12 +64,19 @@ function json(body: unknown, status = 200) {
 const _url = { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true };
 const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
 const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
+const _headers = { key: 'headers', label: 'Headers', target: 'config', widget: 'json' };
 const DEFAULT_CATALOGUE = {
+    protocols: [
+        { id: 'openai-chat', label: 'OpenAI-compatible chat', face: true },
+        { id: 'agent', label: 'A2A agent', face: true },
+        { id: 'oip-v2', label: 'Open Inference Protocol (KServe v2)', face: false },
+        { id: 'rest', label: 'REST API', face: false },
+    ],
     packages: {
         'aisc-plugin-interface': {
             '2': {
                 adapters: [
-                    { id: 'openai', kind: 'endpoint', label: 'OpenAI-compatible', speaks: 'openai-chat', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
+                    { id: 'openai', kind: 'endpoint', label: 'OpenAI-compatible', speaks: 'openai-chat', serves: ['openai-chat'], inputs: [_url, _secret, _model, _headers] },
                     { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_url, _secret, _model] },
@@ -206,6 +213,25 @@ function passwordInput(): HTMLInputElement {
     return input;
 }
 
+function fieldByLabel(label: string): HTMLInputElement | HTMLTextAreaElement {
+    const labelEl = Array.from(document.body.querySelectorAll('label')).find(
+        (el) => (el.textContent ?? '').replace(/\s*\*$/, '').trim() === label,
+    );
+    const id = labelEl?.getAttribute('for');
+    const el = id ? document.getElementById(id) : null;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el;
+    throw new Error(`field not found: ${label}`);
+}
+
+function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const proto = el instanceof HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 async function openEndpointDialog(typeLabel: string) {
     await act(async () => {
         buttonByText('Add component').click();
@@ -222,7 +248,13 @@ async function openEndpointDialog(typeLabel: string) {
 }
 
 async function openLlmDialog() {
-    await openEndpointDialog('LLM (OpenAI-compatible)');
+    // The legacy "LLM" type is gone: an LLM endpoint is "Custom endpoint" with the
+    // `openai` adapter (which speaks openai-chat).
+    await openEndpointDialog('Custom endpoint');
+    await act(async () => { openCombobox('Adapter'); });
+    await act(async () => {});
+    await act(async () => { optionByText('OpenAI-compatible (openai)').click(); });
+    await act(async () => {});
 }
 
 describe('AISystemSettings component cards', () => {
@@ -464,9 +496,9 @@ describe('AISystemSettings LLM endpoint form', () => {
             adapter?: string;
             adapter_config?: { model?: string };
         };
-        // The preset kind is an adapter alias (ADR 0010): it submits the adapter
-        // plus the declared model input, not a legacy `fields` payload.
-        expect(body.preset).toBe('llm');
+        // An LLM endpoint is "Custom endpoint" + the `openai` adapter (ADR 0010):
+        // it submits the adapter plus the declared model input, no legacy preset.
+        expect(body.preset).toBeUndefined();
         expect(body.adapter).toBe('openai');
         expect(body.adapter_config?.model).toBe('custom-model');
     });
@@ -847,5 +879,65 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         const bodies = calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
         expect(bodies.some((body) => body.adapter === 'website-chat')).toBe(true);
         expect(document.body.textContent ?? '').toContain('2 models loaded');
+    });
+});
+
+describe('AISystemSettings endpoint form (ADR 0010 fixes)', () => {
+    it('renders the protocol as a select, derived and disabled from the adapter', async () => {
+        await renderSettings();
+        await openLlmDialog();  // LLM -> adapter openai (speaks openai-chat)
+
+        const proto = comboboxByLabel('Protocol');
+        expect(proto.getAttribute('aria-disabled')).toBe('true');
+        // The value is the adapter's `speaks`.
+        expect((proto.textContent ?? '')).toContain('OpenAI-compatible chat');
+    });
+
+    it('leaves the protocol a real choice when no adapter is selected', async () => {
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+        const proto = comboboxByLabel('Protocol');
+        expect(proto.getAttribute('aria-disabled')).not.toBe('true');
+        // The menu lists the registry (id -> label).
+        await act(async () => { openCombobox('Protocol'); });
+        await act(async () => {});
+        expect(optionByText('REST API')).toBeTruthy();
+        expect(optionByText('A2A agent')).toBeTruthy();
+    });
+
+    it('stretches the API-key secret picker across the form', async () => {
+        await renderSettings();
+        await openLlmDialog();
+        const combo = comboboxByLabel('API key');
+        const formControl = combo.closest('.MuiFormControl-root');
+        expect(formControl?.className ?? '').toContain('MuiFormControl-fullWidth');
+    });
+
+    it('groups the type menu into Data and Endpoint', async () => {
+        await renderSettings();
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Type'); });
+        await act(async () => {});
+        const subheaders = Array.from(document.body.querySelectorAll('.MuiListSubheader-root'))
+            .map((el) => (el.textContent ?? '').trim());
+        const options = Array.from(document.body.querySelectorAll('[role="option"]'))
+            .map((el) => (el.textContent ?? '').trim());
+        expect(subheaders).toContain('Data');
+        expect(subheaders).toContain('Endpoint');
+        expect(optionByText('Dataset (file upload)')).toBeTruthy();
+        expect(optionByText('Custom endpoint')).toBeTruthy();
+        // The legacy "LLM" type is gone; an LLM is endpoint + the openai adapter.
+        expect(options).not.toContain('LLM (OpenAI-compatible)');
+    });
+
+    it('shows an inline error for invalid JSON and clears it when valid', async () => {
+        await renderSettings();
+        await openLlmDialog();  // openai declares `headers` (json)
+        const headers = fieldByLabel('Headers');
+        await act(async () => { setFieldValue(headers, '{ not json'); });
+        expect(document.body.textContent ?? '').toContain('Invalid JSON');
+        await act(async () => { setFieldValue(headers, '{"X-Test": "1"}'); });
+        expect(document.body.textContent ?? '').not.toContain('Invalid JSON');
     });
 });
