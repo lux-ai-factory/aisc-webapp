@@ -70,13 +70,22 @@ function formatDateParts(dateLike: unknown): {date: string; time: string} {
     };
 }
 
-function getEvaluationCreatedAt(evaluation: any): string | null {
+interface EvaluationRow {
+    pid: string;
+    name?: string | null;
+    created_at?: string;
+    finished_at?: string;
+    started_at?: string;
+    evaluation_plugins?: Array<Plugin & { created_at?: string; finished_at?: string }>;
+}
+
+function getEvaluationCreatedAt(evaluation: EvaluationRow): string | null {
     if (typeof evaluation?.created_at === 'string' && evaluation.created_at) {
         return evaluation.created_at;
     }
 
     const pluginDates = (evaluation?.evaluation_plugins ?? [])
-        .map((plugin: any) => plugin?.created_at)
+        .map((plugin: Plugin & { created_at?: string }) => plugin?.created_at)
         .filter((value: unknown): value is string => typeof value === 'string' && Boolean(value));
 
     if (pluginDates.length > 0) {
@@ -94,13 +103,13 @@ function getEvaluationCreatedAt(evaluation: any): string | null {
     return null;
 }
 
-function getEvaluationFinishedAt(evaluation: any): string | null {
+function getEvaluationFinishedAt(evaluation: EvaluationRow): string | null {
     if (typeof evaluation?.finished_at === 'string' && evaluation.finished_at) {
         return evaluation.finished_at;
     }
 
     const pluginDates = (evaluation?.evaluation_plugins ?? [])
-        .map((plugin: any) => plugin?.finished_at)
+        .map((plugin: Plugin & { finished_at?: string }) => plugin?.finished_at)
         .filter((value: unknown): value is string => typeof value === 'string' && Boolean(value));
 
     if (pluginDates.length > 0) {
@@ -110,7 +119,7 @@ function getEvaluationFinishedAt(evaluation: any): string | null {
     return null;
 }
 
-function getEvaluationCreatedAtMs(evaluation: any): number {
+function getEvaluationCreatedAtMs(evaluation: EvaluationRow): number {
     const createdAt = getEvaluationCreatedAt(evaluation);
     if (!createdAt) return 0;
     const ts = new Date(createdAt).getTime();
@@ -157,7 +166,7 @@ function PluginEvaluations({
     const {projectUUID, projectName} = useProject();
     const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
     const previousInProgressRef = useRef<string[]>([]);
-    const [evaluations, setEvaluations] = useState<any[]>([]);
+    const [evaluations, setEvaluations] = useState<EvaluationRow[]>([]);
     const [isPending, setIsPending] = useState(true);
     const [error, setError] = useState<unknown>(null);
 
@@ -234,7 +243,7 @@ function PluginEvaluations({
 
     const source = evaluations ?? [];
     const processedEvaluations = [...source]
-        .map((evaluation: any) => {
+        .map((evaluation: EvaluationRow) => {
             const createdAt = getEvaluationCreatedAt(evaluation);
             const finishedAt = getEvaluationFinishedAt(evaluation);
             const createdParts = formatDateParts(createdAt);

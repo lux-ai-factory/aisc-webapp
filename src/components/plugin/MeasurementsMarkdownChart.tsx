@@ -11,7 +11,7 @@ interface MeasurementsMarkdownProps {
     data: Measurement[];
 }
 
-export const MeasurementsMarkdown = ({title: _title, data}: MeasurementsMarkdownProps) => {
+export const MeasurementsMarkdown = ({data}: MeasurementsMarkdownProps) => {
     const markdownContent = data
     .map((measurement) => measurement.description)
     .filter((desc): desc is string => Boolean(desc))

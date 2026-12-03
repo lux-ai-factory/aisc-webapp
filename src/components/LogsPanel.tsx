@@ -16,7 +16,6 @@ import {
     DataGrid,
     type GridColDef,
     type GridRenderCellParams,
-    type GridRowSelectionModel,
 } from '@mui/x-data-grid';
 import { API_VERSION_PREFIX } from '../config';
 import SideDrawer from './SideDrawer';
@@ -235,7 +234,7 @@ const LogsPanel = forwardRef<LogsPanelHandle, { pid: string }>(function LogsPane
                             pagination: { paginationModel: { pageSize: 25, page: 0 } },
                         }}
                         onRowClick={(params) => setSelected(params.row as LedgerEvent)}
-                        onRowSelectionModelChange={(_model: GridRowSelectionModel) => undefined}
+                        onRowSelectionModelChange={() => undefined}
                         className="app-data-grid"
                     />
                 </Paper>

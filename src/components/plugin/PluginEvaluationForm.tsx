@@ -102,7 +102,7 @@ export default function PluginEvaluationForm({
 
     const { data: project, isPending: isProjectPending } = useQuery({
         queryKey: ['project', projectUUID],
-        queryFn: () => getProject(projectUUID!!),
+        queryFn: () => getProject(projectUUID!),
         enabled: !!projectUUID
     });
 

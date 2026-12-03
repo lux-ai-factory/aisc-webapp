@@ -8,7 +8,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { REPORT_SECTIONS } from '../lib/report';
 
-export const FONT_CHOICES = [
+const FONT_CHOICES = [
     { id: 'inter', label: 'Inter' },
     { id: 'liberation-sans', label: 'Liberation Sans (Arial)' },
     { id: 'liberation-serif', label: 'Liberation Serif (Times)' },
@@ -17,7 +17,7 @@ export const FONT_CHOICES = [
     { id: 'dejavu-serif', label: 'DejaVu Serif' },
 ] as const;
 
-export const MARKING_CHOICES = [
+const MARKING_CHOICES = [
     { id: 'none', label: 'None' },
     { id: 'public', label: 'Public' },
     { id: 'internal', label: 'Internal' },

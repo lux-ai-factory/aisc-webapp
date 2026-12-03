@@ -42,7 +42,7 @@ function PluginEvaluationsTasks() {
     })
 
     const evaluationTaskQueries = useQueries({
-        queries: (evaluations || []).map((evaluation: any) => ({
+        queries: (evaluations || []).map((evaluation: Evaluation) => ({
             queryKey: ['evaluationTask', evaluation.task],
             queryFn: () => getEvaluationTask(evaluation.task, evaluation.pid),
             enabled: !!evaluation.task,
@@ -63,7 +63,7 @@ function PluginEvaluationsTasks() {
         return acc;
     }, {} as Record<string, Record<string, string>>);
 
-    let evaluationTasks: EvaluationTask[] = evaluationTaskQueries
+    const evaluationTasks: EvaluationTask[] = evaluationTaskQueries
         .map(q => q.data!)
 
     return (

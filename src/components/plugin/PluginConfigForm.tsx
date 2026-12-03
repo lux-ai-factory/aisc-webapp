@@ -1,5 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import validator from '@rjsf/validator-ajv8';
+import type { IChangeEvent } from '@rjsf/core';
+import type CoreForm from '@rjsf/core';
 import React, {useMemo, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import { debounce } from 'lodash';
 import { API_VERSION_PREFIX } from "../../config.tsx";
@@ -16,13 +18,19 @@ interface PluginConfigFormProps {
     pluginPID: string;
     pluginDisplayName?: string;
     formSchema: object;
-    uiSchema: any;
+    uiSchema: Record<string, unknown>;
     config?: object | null;
-    onFormUpdate: (updatedState: { config: object; formSchema: object; uiSchema: object }) => void;
+    onFormUpdate: (updatedState: { config: object; formSchema: object; uiSchema: Record<string, unknown> }) => void;
     onSubmit: (config: object, projectSettingSelections: ProjectConfigSelection[]) => void;
     projectConfigDefinitions?: ProjectConfigDefinition[];
     projectSettings?: ProjectConfig[];
     projectSettingSelections?: ProjectConfigSelection[];
+}
+
+export interface PluginConfigFormHandle {
+    submit: () => void;
+    exportJson: () => void;
+    importClick: () => void;
 }
 
 const updateConfigDynamics = async ({ pluginPID, config, projectSettingSelections }: { pluginPID: string; config: object; projectSettingSelections: ProjectConfigSelection[]; requestId: number }) => {
@@ -37,7 +45,7 @@ const updateConfigDynamics = async ({ pluginPID, config, projectSettingSelection
     return response.json();
 };
 
-const PluginConfigForm = React.forwardRef<any, PluginConfigFormProps>(function PluginConfigForm({
+const PluginConfigForm = React.forwardRef<PluginConfigFormHandle, PluginConfigFormProps>(function PluginConfigForm({
     pluginPID,
     pluginDisplayName,
     formSchema,
@@ -93,7 +101,7 @@ const PluginConfigForm = React.forwardRef<any, PluginConfigFormProps>(function P
     }, [debouncedUpdate]);
     useEffect(() => () => { ++latestRequest.current; }, [pluginPID]);
 
-    const handleChange = (e: any) => {
+    const handleChange = (e: IChangeEvent) => {
         const newData = e.formData;
         // Update parent immediately so the UI is responsive
         onFormUpdate({ config: newData, formSchema, uiSchema });
@@ -140,7 +148,7 @@ const PluginConfigForm = React.forwardRef<any, PluginConfigFormProps>(function P
     };
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const formRefInternal = useRef<any>(null);
+    const formRefInternal = useRef<CoreForm | null>(null);
 
     const handleImportClick = () => {
         fileInputRef.current?.click();

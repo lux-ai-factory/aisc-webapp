@@ -27,4 +27,15 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: [
+      'src/context/AuthContext.tsx',
+      'src/context/ProjectContext.tsx',
+      'src/pluginCatalogue/PluginInstallContext.tsx',
+      'src/components/NodeEditorDialog.tsx',
+    ],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 )

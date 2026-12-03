@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  type ComponentProps,
 } from 'react';
 import {
   Box,
@@ -121,7 +122,7 @@ function formatDetailValue(value: unknown): string {
 function DetailTable({
   data,
 }: {
-  data: Record<string, any>;
+  data: Record<string, unknown>;
 }) {
   const entries = Object.entries(data).filter(
     ([, value]) =>
@@ -190,7 +191,7 @@ export default function CeleryTasks() {
     useState<string | null>(null);
 
   const [detail, setDetail] =
-    useState<Record<string, any> | null>(
+    useState<Record<string, unknown> | null>(
       null,
     );
 
@@ -335,7 +336,7 @@ export default function CeleryTasks() {
               color={
                 stateChipColor(
                   state,
-                ) as any
+                ) as ComponentProps<typeof Chip>['color']
               }
             />
           );
@@ -513,8 +514,8 @@ export default function CeleryTasks() {
           </Box>
         )}
 
-        {!detailLoading && detail?.error && (
-          <Typography color="error">{detail.error}</Typography>
+        {!detailLoading && !!detail?.error && (
+          <Typography color="error">{String(detail.error)}</Typography>
         )}
 
         {!detailLoading && detail && !detail.error && <DetailTable data={detail} />}

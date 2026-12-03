@@ -45,7 +45,7 @@ const isArray = Array.isArray;
 const keyList = Object.keys;
 const hasProp = Object.prototype.hasOwnProperty;
 
-export function isDeeplyEqual<T extends any>(a: T, b: T): boolean {
+export function isDeeplyEqual(a: unknown, b: unknown): boolean {
     if (a === b) { return true; }
 
     if (a && b && typeof a === 'object' && typeof b === 'object') {
@@ -87,7 +87,7 @@ export function isDeeplyEqual<T extends any>(a: T, b: T): boolean {
 
         for (i = length; i-- !== 0;) {
             key = keys[i];
-            if (!isDeeplyEqual((a as Record<string, any>)[key], (b as Record<string, any>)[key])) {
+            if (!isDeeplyEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) {
                 return false;
             }
         }

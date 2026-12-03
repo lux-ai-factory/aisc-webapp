@@ -23,7 +23,7 @@ export const GenericCsvDataGrid: React.FC<GenericCsvDataGridProps> = ({ data, ti
 
     const dataRows = data.slice(1);
     const generatedRows = dataRows.map((row, rowIndex) => {
-      const rowObject: Record<string, any> = { id: rowIndex };
+      const rowObject: Record<string, string | number> = { id: rowIndex };
       headers.forEach((header, colIndex) => {
         rowObject[header] = row[colIndex];
       });

@@ -3,8 +3,8 @@ import { generateTemplates, generateWidgets } from '@rjsf/react-bootstrap';
 import Button from 'react-bootstrap/Button';
 import Row from 'react-bootstrap/Row';
 import Col from 'react-bootstrap/Col';
-import { getTemplate, getUiOptions } from '@rjsf/utils';
-import { createContext, useContext } from 'react';
+import { getTemplate, getUiOptions, type ArrayFieldItemTemplateProps, type ArrayFieldTemplateProps, type IconButtonProps } from '@rjsf/utils';
+import { createContext, useContext, type MouseEvent } from 'react';
 import type { CSSProperties } from 'react';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
@@ -13,11 +13,11 @@ import AddIcon from '@mui/icons-material/Add';
 const ArrayAddableContext = createContext(true);
 
 // Wraps the default array field template to provide addable state to child item templates
-function CustomArrayFieldTemplate(props: any) {
+function CustomArrayFieldTemplate(props: ArrayFieldTemplateProps) {
     const uiOptions = getUiOptions(props.uiSchema);
     const hasAdd = uiOptions.addable !== false;
     const DefaultArrayField = bootstrapTemplates.ArrayFieldTemplate;
-    if (!DefaultArrayField) return <>{props.children}</>;
+    if (!DefaultArrayField) return <>{props.items}</>;
     return (
         <ArrayAddableContext.Provider value={hasAdd}>
             <DefaultArrayField {...props} />
@@ -25,8 +25,10 @@ function CustomArrayFieldTemplate(props: any) {
     );
 }
 
-function CustomRemoveButton(props: any) {
+function CustomRemoveButton(props: IconButtonProps) {
     const { uiSchema, registry, ...otherProps } = props;
+    void uiSchema;
+    void registry;
     return (
         <Button variant='danger' size='sm' {...otherProps}>
             <DeleteIcon fontSize='small' />
@@ -34,8 +36,10 @@ function CustomRemoveButton(props: any) {
     );
 }
 
-function CustomAddButton(props: any) {
+function CustomAddButton(props: IconButtonProps) {
     const { uiSchema, registry, className, ...otherProps } = props;
+    void uiSchema;
+    void registry;
     return (
         <button
             type='button'
@@ -57,8 +61,8 @@ function CustomAddButton(props: any) {
                 boxShadow: '0 4px 12px rgba(18, 84, 188, 0.28)',
                 transition: 'box-shadow 0.2s ease',
             }}
-            onMouseEnter={(e: any) => e.currentTarget.style.boxShadow = '0 6px 16px rgba(14, 75, 173, 0.36)'}
-            onMouseLeave={(e: any) => e.currentTarget.style.boxShadow = '0 4px 12px rgba(18, 84, 188, 0.28)'}
+            onMouseEnter={(e: MouseEvent<HTMLButtonElement>) => e.currentTarget.style.boxShadow = '0 6px 16px rgba(14, 75, 173, 0.36)'}
+            onMouseLeave={(e: MouseEvent<HTMLButtonElement>) => e.currentTarget.style.boxShadow = '0 4px 12px rgba(18, 84, 188, 0.28)'}
         >
             <AddIcon fontSize='small' />
             Add
@@ -71,7 +75,7 @@ function CustomAddButton(props: any) {
 // last row — everything in between is a bare input line with the delete
 // button centered on it. A per-item `ui:layoutGrid` lays properties out
 // horizontally so the array reads like a table.
-function CustomArrayFieldItemTemplate(props: any) {
+function CustomArrayFieldItemTemplate(props: ArrayFieldItemTemplateProps) {
     const { children, buttonsProps, hasToolbar, uiSchema, registry, index, totalItems } = props;
     const hasAdd = useContext(ArrayAddableContext);
     const hasLayoutGrid = !!uiSchema?.['ui:layoutGrid'];

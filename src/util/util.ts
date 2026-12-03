@@ -21,7 +21,7 @@ export const formatFloatTo3Decimals = (value: number): number => {
 export const formatDate = (isoString: string) => {
     try {
         return new Date(isoString).toLocaleDateString();
-    } catch (e) {
+    } catch {
         return isoString;
     }
 };

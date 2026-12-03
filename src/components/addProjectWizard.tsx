@@ -42,12 +42,15 @@ interface ComponentItem {
     type: ComponentType;
     file: File | null;
     uploaded: boolean;
+    pid?: string;
 }
+
+export type AddProjectData = { name: string; components: ComponentItem[] };
 
 interface AddProjectWizardProps {
     open: boolean;
     onClose: () => void;
-    onFinish: (data: any) => void;
+    onFinish: (data: AddProjectData) => void;
 }
 
 export default function AddProjectWizard({

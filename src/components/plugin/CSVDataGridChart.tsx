@@ -2,7 +2,9 @@ import React from 'react';
 import Box from '@mui/material/Box';
 import {
     DataGrid,
-    GridColDef,
+    type GridCellParams,
+    type GridColDef,
+    type GridToolbarProps,
     GridToolbarContainer,
     GridToolbarColumnsButton,
     GridToolbarFilterButton,
@@ -38,7 +40,7 @@ const CssInjector = () => (
 );
 
 // ---- Cell coloring helper ----
-function getCellClassName(params: any, enableCellColors: boolean) {
+function getCellClassName(params: GridCellParams, enableCellColors: boolean) {
     if (!enableCellColors) return '';
 
     let change: number | null = null;
@@ -64,8 +66,12 @@ function getCellClassName(params: any, enableCellColors: boolean) {
 }
 
 // ---- Toolbar with coloring toggle ----
-function CustomToolbar(props: any) {
-    const { cellColorsEnabled, setCellColorsEnabled } = props;
+interface CustomToolbarProps extends GridToolbarProps {
+    cellColorsEnabled?: boolean;
+    setCellColorsEnabled?: (value: boolean) => void;
+}
+
+function CustomToolbar({ cellColorsEnabled, setCellColorsEnabled }: CustomToolbarProps) {
     return (
         <GridToolbarContainer>
             <GridToolbarColumnsButton />
@@ -89,7 +95,7 @@ function CustomToolbar(props: any) {
 }
 
 /** ---- Child: grid for a single dataset PID ---- */
-function CsvGridForPid({ datasetPid, title: _title }: { datasetPid: string; title?: string; }) {
+function CsvGridForPid({ datasetPid }: { datasetPid: string; title?: string; }) {
     const [columns, setColumns] = React.useState<GridColDef[]>([]);
     const [rows, setRows] = React.useState<CsvRow[]>([]);
     const [loading, setLoading] = React.useState(false);
@@ -160,7 +166,7 @@ function CsvGridForPid({ datasetPid, title: _title }: { datasetPid: string; titl
                     headerName: field,
                     // flex: 1,
                     minWidth: 120,
-                    cellClassName: (params: any) => getCellClassName(params, cellColorsEnabled),
+                    cellClassName: (params: GridCellParams) => getCellClassName(params, cellColorsEnabled),
                 }));
 
                 if (cancelled) return;
@@ -214,7 +220,7 @@ function CsvGridForPid({ datasetPid, title: _title }: { datasetPid: string; titl
                             toolbar: {
                                 cellColorsEnabled,
                                 setCellColorsEnabled
-                            } as any
+                            } as CustomToolbarProps
                         }}
                         showToolbar
                         autosizeOnMount
@@ -227,7 +233,6 @@ function CsvGridForPid({ datasetPid, title: _title }: { datasetPid: string; titl
 
 /** ---- Parent: render one grid per unique description ---- */
 export const CsvDatasetGridByMeasurement = ({
-    title: _title,
     data
 }: CsvDataByDescriptionGridProps) => {
     const descriptions = React.useMemo(() => {

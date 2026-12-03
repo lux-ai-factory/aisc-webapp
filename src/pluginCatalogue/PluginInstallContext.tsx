@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useMemo,
   useState,
@@ -59,11 +60,11 @@ export function PluginInstallProvider({ children }: { children: ReactNode }) {
   );
   const [protocolStatus, setProtocolStatus] = useState<ProtocolRegistrationStatus>('not-ready');
 
-  const registerProtocol = async (forceReset = false): Promise<ProtocolRegistrationStatus> => {
+  const registerProtocol = useCallback(async (forceReset = false): Promise<ProtocolRegistrationStatus> => {
     const status = await tryRegisterProtocolHandler(forceReset);
     setProtocolStatus(status);
     return status;
-  };
+  }, []);
 
   const value = useMemo<PluginInstallContextType>(
     () => ({

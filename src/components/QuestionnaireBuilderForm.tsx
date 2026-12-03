@@ -50,7 +50,7 @@ function slugify(text: string): string {
     return slug || '';
 }
 
-export function emptyBuilderQuestion(): BuilderQuestion {
+function emptyBuilderQuestion(): BuilderQuestion {
     return { field: '', text: '', citation: '', required: false };
 }
 

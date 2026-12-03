@@ -2,7 +2,7 @@ import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {API_VERSION_PREFIX} from "../config.tsx";
 import {useProject} from '../context/ProjectContext';
 import {useParams} from "react-router-dom";
-import PluginConfigForm from "../components/plugin/PluginConfigForm.tsx";
+import PluginConfigForm, { type PluginConfigFormHandle } from "../components/plugin/PluginConfigForm.tsx";
 import {forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState} from "react";
 import {AIComponent, ProjectPluginConfigState} from "../models/models.tsx";
 import toast from 'react-hot-toast';
@@ -98,7 +98,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
 
     const {data: project, isPending: isProjectPending} = useQuery({
         queryKey: ['project', projectUUID],
-        queryFn: () => getProject(projectUUID!!),
+        queryFn: () => getProject(projectUUID!),
         enabled: !!projectUUID
     })
 
@@ -109,7 +109,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
     const {data: projectPluginConfigState, isPending: isProjectPluginConfigStatePending, error} = useQuery({
         queryKey: ['projectPluginConfig', projectUUID, plugin_pid],
         queryFn: async () => {
-            const state = await getProjectPluginConfigState(plugin_pid!!);
+            const state = await getProjectPluginConfigState(plugin_pid!);
             return { ...state, config: {} };
         },
         enabled: !!projectUUID && !!plugin_pid,
@@ -117,7 +117,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
 
     const {data: featureFlags} = useQuery({
         queryKey: ['featureFlags', plugin_pid],
-        queryFn: () => getPluginFeatureFlags(plugin_pid!!),
+        queryFn: () => getPluginFeatureFlags(plugin_pid!),
         enabled: !!plugin_pid
     })
 
@@ -133,7 +133,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
 
     const isPending = isProjectPending || isProjectPluginConfigStatePending;
 
-    const formRef = useRef<any>(null);
+    const formRef = useRef<PluginConfigFormHandle | null>(null);
 
     useImperativeHandle(ref, () => ({
         submit: () => formRef.current?.submit(),
@@ -155,7 +155,7 @@ const PluginConfig = forwardRef<PluginConfigHandle, PluginConfigProps>(function 
     if (isPending) return <span>Loading...</span>
     if (error) return <span>Oops!</span>
 
-    const handleDatasetChange = async (e: SelectChangeEvent<any>) => {
+    const handleDatasetChange = async (e: SelectChangeEvent<string>) => {
         const dataset_uuid = e.target.value as string;
         if (!dataset_uuid || !plugin_pid) return;
         setSelectedDataset(dataset_uuid);

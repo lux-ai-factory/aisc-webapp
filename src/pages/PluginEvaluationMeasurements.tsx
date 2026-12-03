@@ -3,7 +3,7 @@ import {useQuery, useQueries} from '@tanstack/react-query'
 import {API_VERSION_PREFIX} from "../config.tsx";
 import {useParams} from "react-router-dom";
 import MeasurementsLineChart from "../components/plugin/MeasurementsLineChart.tsx";
-import {Artifact, Measurement, MetricVisualization, PluginFeatureFlags} from "../models/models.tsx";
+import {Artifact, Measurement, MetricVisualization, PluginFeatureFlags, ZippedFile} from "../models/models.tsx";
 import MeasurementsDataGrid from "../components/plugin/MeasurementsDataGrid.tsx";
 import MeasurementsScatterChart from "../components/plugin/MeasurementsScatterChart.tsx";
 import MeasurementsRadarChart from "../components/plugin/MeasurementsRadarChart.tsx";
@@ -235,8 +235,8 @@ function PluginEvaluationMeasurements() {
 
     const sharedDimensionsColors = useMemo(() => {
         const shared = Array.from(dimensionMetricCount.entries())
-            .filter(([_, count]) => count > 1)
-            .map(([key, _]) => key)
+            .filter(([, count]) => count > 1)
+            .map(([key]) => key)
             .sort();
 
         const colorMap = new Map<string, string>();
@@ -318,13 +318,13 @@ function PluginEvaluationMeasurements() {
     };
 
     const renderVisualization = (pluginResult: PluginQueryResult, visualization: MetricVisualization) => {
-        const filteredMeasurements = pluginResult.measurements!!.filter((m: Measurement) => {
+        const filteredMeasurements = pluginResult.measurements!.filter((m: Measurement) => {
             if (!visualization.metrics.includes(m.name)) return false;
 
             if (visualization.filter_dimensions && Object.keys(visualization.filter_dimensions).length > 0) {
                 return Object.entries(visualization.filter_dimensions).every(([dimKey, allowedValues]) => {
                     const itemValue = m.dimensions?.[dimKey];
-                    return (allowedValues as any[]).includes(itemValue as string | number | boolean);
+                    return (allowedValues ?? []).includes(itemValue as string | number | boolean);
                 });
             }
 
@@ -358,10 +358,10 @@ function PluginEvaluationMeasurements() {
         }
     };
 
-    const renderArtifactPreview = (artifact: any) => {
+    const renderArtifactPreview = (artifact: Artifact & { artifact_name?: string }) => {
         switch (artifact.preview.type) {
             case '.csv':
-                return <GenericCsvDataGrid data={artifact.preview.data}/>;
+                return <GenericCsvDataGrid data={artifact.preview.data as string[][]}/>;
             case '.txt':
             case '.md':
                 return <GenericTextDataGrid fileUrl={`${API_URL}/files/artifact/${artifact.data}`} />;
@@ -369,21 +369,21 @@ function PluginEvaluationMeasurements() {
                 return (
                     <Paper variant="outlined" sx={{p: 2, backgroundColor: '#f5f5f5', maxHeight: '500px', overflow: 'auto'}}>
                         <Typography component="pre" variant="body2" sx={{fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all'}}>
-                            {artifact.preview.data}
+                            {artifact.preview.data as string}
                         </Typography>
                     </Paper>
                 );
             case '.png':
                 return (
                     <Paper sx={{width: 'fit-content', margin: 'auto'}}>
-                        <img src={artifact.preview.data} alt={artifact.artifact_name}/>
+                        <img src={artifact.preview.data as string} alt={artifact.artifact_name}/>
                     </Paper>
                 );
             case '.pdf':
                 return (
                     <iframe
                         title={artifact.artifact_name}
-                        src={artifact.preview.data}
+                        src={artifact.preview.data as string}
                         width="100%"
                         height="800px"
                     >
@@ -391,7 +391,7 @@ function PluginEvaluationMeasurements() {
                     </iframe>
                 );
             case '.zip':
-                return <ZipFileList files={artifact.preview.data}/>;
+                return <ZipFileList files={artifact.preview.data as ZippedFile[]}/>;
             default:
                 return (
                     <Typography variant="body2" color="textSecondary" align="center" sx={{py: 2}}>
@@ -426,7 +426,7 @@ function PluginEvaluationMeasurements() {
                             <Divider sx={{ mb: 2 }} />
 
                             {showDimensionsVisualisation && (
-                                <MeasurementsExplorer evaluationPid={evaluation_uuid!!} evaluationPluginPid={pluginResult.pid} />
+                                <MeasurementsExplorer evaluationPid={evaluation_uuid!} evaluationPluginPid={pluginResult.pid} />
                             )}
 
                             {hasMeasurements && (
@@ -435,7 +435,7 @@ function PluginEvaluationMeasurements() {
                                         Key Results
                                     </Typography>
                                     <Divider sx={{mb: 2}} />
-                                    <KpiScorecard measurements={pluginResult.measurements!!} />
+                                    <KpiScorecard measurements={pluginResult.measurements!} />
                                     {pluginResult.metric_visualizations && pluginResult.metric_visualizations.length > 0 && (
                                         <Accordion sx={{mt: 2}}>
                                             <AccordionSummary expandIcon={<ExpandMoreIcon/>}>
@@ -443,7 +443,7 @@ function PluginEvaluationMeasurements() {
                                             </AccordionSummary>
                                             <AccordionDetails>
                                                 {pluginResult.metric_visualizations.map(
-                                                    (visualization: any, index: number) => (
+                                                    (visualization: MetricVisualization, index: number) => (
                                                         <Box key={index} sx={{mb: 2}}>
                                                             {renderVisualization(pluginResult, visualization)}
                                                         </Box>
@@ -495,7 +495,7 @@ function PluginEvaluationMeasurements() {
                                                         </Tooltip>
                                                     </Box>
                                                     {renderVisualization(pluginResult, {
-                                                        chart_type: chartConfig.chartType as any,
+                                                        chart_type: chartConfig.chartType,
                                                         metrics: chartConfig.selectedMetrics,
                                                         filter_dimensions: Object.keys(chartConfig.filters).length > 0 ? chartConfig.filters : undefined,
                                                         metric_label_dimension: chartConfig.metricLabelDimension || undefined,
@@ -515,7 +515,7 @@ function PluginEvaluationMeasurements() {
                                         Artifacts
                                     </Typography>
                                     <Divider sx={{mb: 2}} />
-                                    {pluginResult.artifacts!!.map((artifact: any) => (
+                                    {pluginResult.artifacts!.map((artifact: Artifact) => (
                                         <Accordion key={artifact.data} sx={{mb: 1}}>
                                             <AccordionSummary expandIcon={<ExpandMoreIcon/>}>
                                                 <Typography component="span">{artifact.name}</Typography>
@@ -831,7 +831,7 @@ function PluginEvaluationMeasurements() {
                         {renderVisualization(
                             { name: "Custom View", measurements: allMeasurements },
                             {
-                                chart_type: chartType as any,
+                                chart_type: chartType,
                                 metrics: selectedMetrics.length > 0 ? selectedMetrics : availableMetrics,
                                 filter_dimensions: Object.keys(filters).length > 0 ? filters : undefined,
                                 metric_label_dimension: metricLabelDimension || undefined,

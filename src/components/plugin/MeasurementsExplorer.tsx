@@ -14,14 +14,16 @@ import {
     Chip,
     CircularProgress,
     Alert,
-    Stack
+    Stack,
+    type SelectChangeEvent
 } from '@mui/material';
 import { Gauge } from '@mui/x-charts/Gauge';
 import {
     getEvaluationDimensionKeys,
     getEvaluationDimensionValues,
     aggregateEvaluationMeasurements,
-    getEvaluationMetricNames
+    getEvaluationMetricNames,
+    type EvaluationAggregationRow
 } from '../../api/api'; // Adjust path if necessary
 
 const getScoreColor = (score: number | null) => {
@@ -34,17 +36,9 @@ const getScoreColor = (score: number | null) => {
     return '#2196f3';
 };
 
-interface AggregationResult {
-    avg_score: number | null;
-    min_score: number | null;
-    max_score: number | null;
-    count: number;
-    [key: string]: any;
-}
-
 interface SummaryStatsProps {
     title: string;
-    stats: AggregationResult;
+    stats: EvaluationAggregationRow;
 }
 
 const SummaryStats: React.FC<SummaryStatsProps> = ({ title, stats }) => {
@@ -107,7 +101,7 @@ interface MeasurementsExplorerProps {
 export const MeasurementsExplorer: React.FC<MeasurementsExplorerProps> = ({ evaluationPid, evaluationPluginPid }) => {
     // UI State
     const [groupBy, setGroupBy] = useState<string[]>([]);
-    const [filters, setFilters] = useState<Record<string, any>>({});
+    const [filters, setFilters] = useState<Record<string, string | number>>({});
     const [selectedMetric, setSelectedMetric] = useState<string>('');
 
     // --- Queries ---
@@ -170,10 +164,10 @@ export const MeasurementsExplorer: React.FC<MeasurementsExplorerProps> = ({ eval
     // Reduce the dimension values queries into a map
     const availableValues = dimensionValuesQueries.reduce((acc, q, index) => {
         const key = dimensionKeys[index];
-        const data = q.data as { values: any[] };
+        const data = q.data as { values: (string | number)[] };
         if (data) acc[key] = data.values;
         return acc;
-    }, {} as Record<string, any[]>);
+    }, {} as Record<string, (string | number)[]>);
 
     const isPending = isMetricsPending || isKeysPending || isTotalStatsPending || isFilteredPending || dimensionValuesQueries.some(q => q.isPending);
     const error = metricsError || keysError || totalStatsError || filteredError || dimensionValuesQueries.find(q => q.error)?.error;
@@ -183,12 +177,12 @@ export const MeasurementsExplorer: React.FC<MeasurementsExplorerProps> = ({ eval
 
     // --- Handlers ---
 
-    const handleGroupByChange = (event: any) => {
+    const handleGroupByChange = (event: SelectChangeEvent<string[]>) => {
         const value = event.target.value;
         setGroupBy(typeof value === 'string' ? value.split(',') : value);
     };
 
-    const handleFilterChange = (key: string, value: any) => {
+    const handleFilterChange = (key: string, value: string | number) => {
         setFilters(prev => {
             const newFilters = { ...prev };
             if (value === '' || (Array.isArray(value) && value.length === 0)) {
@@ -320,7 +314,7 @@ export const MeasurementsExplorer: React.FC<MeasurementsExplorerProps> = ({ eval
                                 </Box>
                             </Grid2>
                         ) : (
-                            sortedFilteredResults.map((res: AggregationResult, i: number) => {
+                            sortedFilteredResults.map((res: EvaluationAggregationRow, i: number) => {
                                 const label = groupBy.map(g => {
                                     const value = res[`dimensions__${g}`];
                                     return `${g}: ${value ?? 'N/A'}`;

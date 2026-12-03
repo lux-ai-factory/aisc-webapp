@@ -128,7 +128,7 @@ export const MeasurementsLineChart = ({ title, description, data, metricLabelDim
                 slotProps={{
                     legend: {
                         toggleVisibilityOnClick: true,
-                        onItemClick: (_evt: any, item: { seriesId: string | number }) => {
+                        onItemClick: (_evt: object, item: { seriesId: string | number }) => {
                             setHidden((prev) => toggleHidden(prev, String(item.seriesId)));
                         },
                     },

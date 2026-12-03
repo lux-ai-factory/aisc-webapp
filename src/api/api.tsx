@@ -146,7 +146,7 @@ export const getEvaluationDimensionValues = async (
     key: string,
     evaluationPluginPid?: string,
     metricName?: string
-): Promise<{ key: string, values: any[] }> => {
+): Promise<{ key: string, values: (string | number)[] }> => {
     const res = await fetch(`${API_URL}/evaluations/${evaluationPid}/measurements/dimension-values/${key}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -174,14 +174,22 @@ export const getEvaluationMetricNames = async (
     return await res.json();
 }
 
+export interface EvaluationAggregationRow {
+    avg_score: number | null;
+    min_score: number | null;
+    max_score: number | null;
+    count: number;
+    [key: string]: string | number | null | undefined;
+}
+
 export const aggregateEvaluationMeasurements = async (evaluationPid: string, aggregationRequest: {
     evaluation_plugin_pid?: string,
     plugin_name?: string,
     metric_name?: string,
     group_by?: string[],
-    filters?: Record<string, any>,
+    filters?: Record<string, unknown>,
     aggregations?: string[]
-}): Promise<{ results: any[] }> => {
+}): Promise<{ results: EvaluationAggregationRow[] }> => {
     const res = await fetch(`${API_URL}/evaluations/${evaluationPid}/measurements/aggregate`, {
         method: 'POST',
         headers: {

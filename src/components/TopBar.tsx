@@ -20,7 +20,7 @@ import toast from 'react-hot-toast';
 import AppDialog from './AppDialog';
 import "./TopBar.css";
 import "./addProjectButton.css";
-import AddProjectWizard from "./addProjectWizard.tsx";
+import AddProjectWizard, { type AddProjectData } from "./addProjectWizard.tsx";
 
 
 interface Project {
@@ -31,7 +31,7 @@ interface Project {
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || "true").toLowerCase() !== "false";
 
-const apiCall = async (url: string, method: string = 'GET', body?: any) => {
+const apiCall = async (url: string, method: string = 'GET', body?: unknown) => {
     try {
         const options: RequestInit = {
             method,
@@ -56,7 +56,7 @@ const darkTheme = createTheme({
 });
 
 const ProjectSelector: React.FC<{
-    onAddProject: (wizardData: any) => void;
+    onAddProject: (wizardData: AddProjectData) => void;
     authenticated: boolean;
 }> = ({ onAddProject, authenticated }) => {
     const [wizardOpen, setWizardOpen] = useState(false);
@@ -105,7 +105,7 @@ const TopBar: React.FC = () => {
         if (data) setProjects(data);
     };
 
-    const addProject = async (wizardData: any) => {
+    const addProject = async (wizardData: AddProjectData) => {
         const { name, components } = wizardData;
 
         // 1. Create project
@@ -136,7 +136,7 @@ const TopBar: React.FC = () => {
             c.pid = created.pid;
 
             if (c.file) {
-                addFileUploadingPid(c.pid);
+                addFileUploadingPid(c.pid!);
                 const formData = new FormData();
                 formData.append("file", c.file);
                 uploads.push(
@@ -145,7 +145,7 @@ const TopBar: React.FC = () => {
                         toast.success(`Component \`${c.name}\` uploaded`, { position: 'bottom-right' });
                     }).catch(() => {
                         toast.error(`Component ${c.name} upload failed. Retry in project settings.`);
-                    }).finally(() => removeFileUploadingPid(c.pid))
+                    }).finally(() => removeFileUploadingPid(c.pid!))
                 );
             }
         }

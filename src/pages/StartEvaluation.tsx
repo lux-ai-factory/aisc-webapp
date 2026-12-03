@@ -1,5 +1,5 @@
 import { Box, Typography, Button, Paper, Stack, FormControl, InputLabel, Select, MenuItem, SelectChangeEvent } from '@mui/material';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { API_VERSION_PREFIX } from '../config';
 import { useProject } from '../context/ProjectContext';
 
@@ -15,8 +15,15 @@ interface Dataset {
     name: string;
 }
 
+interface ProjectComponent {
+    pid: string;
+    name: string;
+    data?: string;
+    component_type?: string;
+}
+
 interface ProjectDetail {
-    components: { pid: string; name: string; data?: string; component_type?: string }[];
+    components: ProjectComponent[];
 }
 
 const StartEvaluation: React.FC = () => {
@@ -30,9 +37,29 @@ const StartEvaluation: React.FC = () => {
     const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
     const { projectUUID } = useProject();
 
+    const apiCall = useCallback(async (url: string): Promise<ProjectDetail | null> => {
+        try {
+            const response = await fetch(url);
+            return response.ok ? await response.json() : null;
+        } catch (error) {
+            console.error(`Error fetching ${url}:`, error);
+            return null;
+        }
+    }, []);
+
+    const fetchProjectDetails = useCallback(async (projectPid: string) => {
+        const projectDetail = await apiCall(`${API_URL}/projects/${projectPid}`);
+        console.log(projectDetail)
+        if (projectDetail) {
+            const components = projectDetail.components || [];
+            setModels(components.filter((c: ProjectComponent) => c.component_type !== 'dataset').map((c: ProjectComponent) => ({ pid: c.pid, name: c.name, data: c.data ?? '' })));
+            setDatasets(components.filter((c: ProjectComponent) => c.component_type === 'dataset').map((c: ProjectComponent) => ({ pid: c.pid, name: c.name })));
+        }
+    }, [apiCall, API_URL]);
+
     useEffect(() => {
         if (projectUUID) {
-            fetchProjectDetails(projectUUID);
+            void fetchProjectDetails(projectUUID);
             setSelectedModel('');
             setSelectedDataset('');
         } else {
@@ -41,27 +68,7 @@ const StartEvaluation: React.FC = () => {
             setSelectedModel('');
             setSelectedDataset('');
         }
-    }, [projectUUID]);
-
-    const apiCall = async (url: string): Promise<ProjectDetail | null> => {
-        try {
-            const response = await fetch(url);
-            return response.ok ? await response.json() : null;
-        } catch (error) {
-            console.error(`Error fetching ${url}:`, error);
-            return null;
-        }
-    };
-
-    const fetchProjectDetails = async (projectPid: string) => {
-        const projectDetail = await apiCall(`${API_URL}/projects/${projectPid}`);
-        console.log(projectDetail)
-        if (projectDetail) {
-            const components = projectDetail.components || [];
-            setModels(components.filter((c: any) => c.component_type !== 'dataset').map((c: any) => ({ pid: c.pid, name: c.name, data: c.data })));
-            setDatasets(components.filter((c: any) => c.component_type === 'dataset').map((c: any) => ({ pid: c.pid, name: c.name })));
-        }
-    };
+    }, [projectUUID, fetchProjectDetails]);
 
     const handleModelChange = (event: SelectChangeEvent) => setSelectedModel(event.target.value);
     const handleDatasetChange = (event: SelectChangeEvent) => setSelectedDataset(event.target.value);

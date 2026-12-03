@@ -62,7 +62,7 @@ export interface ProjectPluginConfigState {
     plugin_config_id?: number | null;
     config?: object | null;
     formSchema: object;
-    uiSchema: object
+    uiSchema: Record<string, unknown>
     project_config_definitions?: ProjectConfigDefinition[];
     project_config_selections?: ProjectConfigSelection[];
     project_configs?: ProjectConfig[];
