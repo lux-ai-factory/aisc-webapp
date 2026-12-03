@@ -176,4 +176,32 @@ describe('SideDrawer', () => {
         expect(document.body.textContent).not.toContain('Save');
         expect(document.body.textContent).not.toContain('Cancel');
     });
+
+    it('recomputes the width from the page width when it reopens after a resize', async () => {
+        const onClose = vi.fn();
+        const widthSpy = vi.spyOn(window, 'innerWidth', 'get');
+        try {
+            widthSpy.mockReturnValue(800);
+            const render = (open: boolean) =>
+                act(() => {
+                    root.render(
+                        <SideDrawer open={open} onClose={onClose} title="A panel">
+                            <div>content here</div>
+                        </SideDrawer>,
+                    );
+                });
+
+            render(true);
+            await settle();
+            expect(paper().style.width).toBe('400px');   // 50% of 800
+
+            render(false);
+            widthSpy.mockReturnValue(1200);
+            render(true);
+            await settle();
+            expect(paper().style.width).toBe('600px');   // 50% of 1200, not stale 800
+        } finally {
+            widthSpy.mockRestore();
+        }
+    });
 });

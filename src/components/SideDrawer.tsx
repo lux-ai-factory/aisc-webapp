@@ -118,9 +118,9 @@ export default function SideDrawer({
     const [width, setWidth] = useState(() => defaultDrawerWidth(defaultWidth, minWidth, maxWidth));
     const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
-    // Re-latch width when the default changes while closed.
+    // Recompute when the panel opens so the default tracks the current page width.
     useEffect(() => {
-        if (!open) setWidth(defaultDrawerWidth(defaultWidth, minWidth, maxWidth));
+        if (open) setWidth(defaultDrawerWidth(defaultWidth, minWidth, maxWidth));
     }, [open, defaultWidth, minWidth, maxWidth]);
 
     const clamp = useCallback(
