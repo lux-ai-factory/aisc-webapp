@@ -45,15 +45,62 @@ export const getPluginProjectConfigDefinitions = async (plugin_pid: string) => {
     return await res.json();
 };
 
+/** The model-listing response (ADR 0009): a cached list, or a warming handle. */
+export interface ModelListingResponse {
+    status: 'ready' | 'warming' | 'error';
+    models: string[];
+    error: string | null;
+    job_id: string | null;
+}
+
 export const getComponentModels = async (
     component_pid: string,
     refresh = false,
-): Promise<{ models: string[]; error: string | null }> => {
+): Promise<ModelListingResponse> => {
     const query = refresh ? "?refresh=true" : "";
     const res = await fetch(`${API_URL}/components/${component_pid}/models${query}`);
-    if (!res.ok) throw new Error('Failed to fetch component models');
+    if (!res.ok && res.status !== 202) throw new Error('Failed to fetch component models');
     return await res.json();
 };
+
+export const getComponentModelsStatus = async (
+    component_pid: string,
+    job_id: string,
+): Promise<ModelListingResponse> => {
+    const res = await fetch(
+        `${API_URL}/components/${component_pid}/models/status?job_id=${encodeURIComponent(job_id)}`,
+    );
+    if (!res.ok) throw new Error('Failed to fetch the model listing status');
+    return await res.json();
+};
+
+export const getProjectModelsStatus = async (
+    projectPid: string,
+    job_id: string,
+): Promise<ModelListingResponse> => {
+    const res = await fetch(
+        `${API_URL}/projects/${projectPid}/components/list-models/status?job_id=${encodeURIComponent(job_id)}`,
+    );
+    if (!res.ok) throw new Error('Failed to fetch the model listing status');
+    return await res.json();
+};
+
+/** Poll a warming listing until it is ready (or errors), then return it. */
+export async function pollModelListing(
+    fetchStatus: () => Promise<ModelListingResponse>,
+    onWarming?: () => void,
+    intervalMs = 3000,
+    timeoutMs = 900000,
+): Promise<ModelListingResponse> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const result = await fetchStatus();
+        if (result.status !== 'warming') return result;
+        onWarming?.();
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+    return { status: 'error', models: [], error: 'Timed out preparing the adapter', job_id: null };
+}
 
 /** One endpoint adapter from the catalogue (ADR 0009): its id, the target
  *  protocol it speaks, the face protocols it serves, and the JSON schema of the

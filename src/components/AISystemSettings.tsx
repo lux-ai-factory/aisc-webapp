@@ -14,7 +14,8 @@ import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
     AdapterOption, adaptersFromCatalogue, createProjectConfig,
-    deriveFeaturesFromDataset, getProjectConfigs,
+    deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
+    type ModelListingResponse,
 } from "../api/api";
 import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
@@ -114,10 +115,12 @@ interface ModelListing {
     error: string | null;
     loading: boolean;
     loaded: boolean;
+    /** The worker is preparing the adapter (a cold build); the UI polls. */
+    warming: boolean;
 }
 
 const EMPTY_MODEL_LISTING: ModelListing = {
-    models: [], error: null, loading: false, loaded: false,
+    models: [], error: null, loading: false, loaded: false, warming: false,
 };
 
 /** A project-secret key derived from the component name. */
@@ -206,7 +209,7 @@ async function listEndpointModels(
     adapter?: string,
     adapterConfig?: Record<string, unknown>,
     refresh = false,
-): Promise<{ models: string[]; error: string | null }> {
+): Promise<ModelListingResponse> {
     const body: Record<string, unknown> = { url };
     if (secret) body.secret = secret;
     else if (secretKey) body.secret_key = secretKey;
@@ -224,12 +227,22 @@ async function listEndpointModels(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
-    if (!res.ok) {
+    if (!res.ok && res.status !== 202) {
         const detail = (await res.json().catch(() => null)) as { detail?: string } | null;
-        return { models: [], error: detail?.detail ?? `Could not list models (HTTP ${res.status})` };
+        return {
+            status: "error",
+            models: [],
+            error: detail?.detail ?? `Could not list models (HTTP ${res.status})`,
+            job_id: null,
+        };
     }
-    const data = (await res.json()) as { models?: string[]; error?: string | null };
-    return { models: data.models ?? [], error: data.error ?? null };
+    const data = (await res.json()) as Partial<ModelListingResponse>;
+    return {
+        status: data.status ?? "ready",
+        models: data.models ?? [],
+        error: data.error ?? null,
+        job_id: data.job_id ?? null,
+    };
 }
 
 function endpointLabel(component: AIComponent): string {
@@ -310,7 +323,7 @@ function DataShapeFeaturesEditor({ value, onChange }: {
     );
 }
 
-function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, onRefreshModels }: {
+function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     kind: ComponentKind;
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
@@ -324,6 +337,7 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     modelsLoading?: boolean;
     modelsError?: string | null;
     modelsLoaded?: boolean;
+    modelsWarming?: boolean;
     onRefreshModels?: (force?: boolean) => void;
 }) {
     const isCustom = kind === "endpoint";
@@ -416,13 +430,15 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                     </Stack>
                     <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
                         sx={{ display: "block", mt: 0.5 }}>
-                        {modelsLoading
-                            ? "Loading models..."
-                            : modelsError
-                                ? modelsError
-                                : modelsLoaded
-                                    ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                    : "Refresh to load models from the endpoint."}
+                        {modelsWarming
+                            ? "Preparing the adapter (first time only)…"
+                            : modelsLoading
+                                ? "Loading models..."
+                                : modelsError
+                                    ? modelsError
+                                    : modelsLoaded
+                                        ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                        : "Refresh to load models from the endpoint."}
                     </Typography>
                 </Box>
             ) : showModel ? (
@@ -482,13 +498,15 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                             </Stack>
                             <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
                                 sx={{ display: "block", mt: 0.5 }}>
-                                {modelsLoading
-                                    ? "Loading models..."
-                                    : modelsError
-                                        ? modelsError
-                                        : modelsLoaded
-                                            ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                            : "Refresh to load models from the endpoint."}
+                                {modelsWarming
+                                    ? "Preparing the adapter (first time only)…"
+                                    : modelsLoading
+                                        ? "Loading models..."
+                                        : modelsError
+                                            ? modelsError
+                                            : modelsLoaded
+                                                ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                                : "Refresh to load models from the endpoint."}
                             </Typography>
                         </Box>
                     )}
@@ -627,7 +645,7 @@ export default function AISystemSettings() {
 
     const refreshModels = useCallback(async (
         draft: EndpointDraft,
-        setListing: (next: ModelListing) => void,
+        setListing: (next: ModelListing | ((prev: ModelListing) => ModelListing)) => void,
         force = false,
     ) => {
         const url = draft.url.trim();
@@ -636,18 +654,28 @@ export default function AISystemSettings() {
         const adapter = draft.adapter.trim();
         // A static-model adapter lists without a key; a standard one needs one.
         if (!projectUUID || !url || (!secret && !secretKey && !adapter)) return;
-        setListing({ models: [], error: null, loading: true, loaded: false });
+        setListing({ models: [], error: null, loading: true, loaded: false, warming: false });
         try {
-            const result = await listEndpointModels(
+            const first = await listEndpointModels(
                 projectUUID, url, secret, secretKey, adapter, draft.adapterConfig, force,
             );
-            setListing({ models: result.models, error: result.error, loading: false, loaded: true });
+            // A cold worker build returns a warming handle; poll until ready.
+            const result = first.status === "warming" && first.job_id
+                ? await pollModelListing(
+                    () => getProjectModelsStatus(projectUUID, first.job_id as string),
+                    () => setListing((prev) => ({ ...prev, warming: true })),
+                )
+                : first;
+            setListing({
+                models: result.models, error: result.error, loading: false, loaded: true, warming: false,
+            });
         } catch (error) {
             setListing({
                 models: [],
                 error: error instanceof Error ? error.message : "Could not list models",
                 loading: false,
                 loaded: true,
+                warming: false,
             });
         }
     }, [projectUUID]);
@@ -1150,6 +1178,7 @@ export default function AISystemSettings() {
                                 modelsLoading={addModels.loading}
                                 modelsError={addModels.error}
                                 modelsLoaded={addModels.loaded}
+                                modelsWarming={addModels.warming}
                                 onRefreshModels={refreshAddModels}
                             />
                         )}
@@ -1227,6 +1256,7 @@ export default function AISystemSettings() {
                                     modelsLoading={editModels.loading}
                                     modelsError={editModels.error}
                                     modelsLoaded={editModels.loaded}
+                                    modelsWarming={editModels.warming}
                                     onRefreshModels={refreshEditModels}
                                 />
                             )}

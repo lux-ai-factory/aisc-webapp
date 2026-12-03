@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getEvaluationInputsTemplate } from "../../api/api.tsx";
+import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getComponentModelsStatus, pollModelListing, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -196,12 +196,18 @@ export default function PluginEvaluationForm({
     const [modelsError, setModelsError] = useState<Record<string, string>>({});
     const [refreshingModels, setRefreshingModels] = useState<Record<string, boolean>>({});
 
-    // An explicit "Refresh models" forces a fresh worker listing; the automatic
-    // load above takes the backend's cached answer (ADR 0009).
-    const refreshComponentModels = (pid: string) => {
-        setRefreshingModels(prev => ({ ...prev, [pid]: true }));
-        getComponentModels(pid, true)
-            .then(res => {
+    // Load a component's models; a cold worker listing returns a warming handle
+    // that is polled until ready (ADR 0009). ``force`` bypasses the cache.
+    const loadComponentModels = (pid: string, force: boolean) => {
+        if (force) setRefreshingModels(prev => ({ ...prev, [pid]: true }));
+        getComponentModels(pid, force)
+            .then(async first => {
+                const res = first.status === 'warming' && first.job_id
+                    ? await pollModelListing(
+                        () => getComponentModelsStatus(pid, first.job_id as string),
+                        () => setRefreshingModels(prev => ({ ...prev, [pid]: true })),
+                    )
+                    : first;
                 setModelsByComponent(prev => ({ ...prev, [pid]: res.models }));
                 setModelsError(prev => ({ ...prev, [pid]: res.error ?? '' }));
             })
@@ -212,6 +218,8 @@ export default function PluginEvaluationForm({
             .finally(() => setRefreshingModels(prev => ({ ...prev, [pid]: false })));
     };
 
+    const refreshComponentModels = (pid: string) => loadComponentModels(pid, true);
+
     useEffect(() => {
         if (!isActive || !inputDefinitions) return;
         for (const def of inputDefinitions) {
@@ -219,15 +227,7 @@ export default function PluginEvaluationForm({
             const sel = selections.find(s => s.name === def.name);
             if (!sel?.pid) continue;
             if (modelsByComponent[sel.pid] !== undefined) continue;
-            getComponentModels(sel.pid)
-                .then(res => {
-                    setModelsByComponent(prev => ({ ...prev, [sel.pid]: res.models }));
-                    setModelsError(prev => ({ ...prev, [sel.pid]: res.error ?? '' }));
-                })
-                .catch(() => {
-                    setModelsByComponent(prev => ({ ...prev, [sel.pid]: [] }));
-                    setModelsError(prev => ({ ...prev, [sel.pid]: 'Failed to list models' }));
-                });
+            loadComponentModels(sel.pid, false);
         }
     }, [isActive, inputDefinitions, selections, modelsByComponent]);
 

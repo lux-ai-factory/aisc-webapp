@@ -47,6 +47,7 @@ interface MockOptions {
     deleted?: { value: boolean };
     secrets?: ProjectConfig[];
     listing?: { models: string[]; error: string | null };
+    warming?: { models: string[]; error: string | null };
     catalogue?: unknown;
 }
 
@@ -63,7 +64,14 @@ function mockFetch(options: MockOptions = {}) {
     const secrets = options.secrets ?? [];
     const listing = options.listing ?? { models: ['gpt-4o-mini', 'gpt-4o'], error: null };
     return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('/components/list-models/status')) {
+            const ready = options.warming ?? { models: [], error: null };
+            return json({ status: 'ready', models: ready.models, error: ready.error, job_id: 'j1' });
+        }
         if (url.includes('/components/list-models')) {
+            if (options.warming) {
+                return json({ status: 'warming', models: [], error: null, job_id: 'j1' }, 202);
+            }
             return json(listing);
         }
         if (url.includes('/project/settings/')) {
@@ -366,6 +374,32 @@ describe('AISystemSettings LLM endpoint form', () => {
         // The automatic (blur) load takes the cache; the button forces a refresh.
         expect(bodies.some((body) => body.refresh !== true)).toBe(true);
         expect(bodies.some((body) => body.refresh === true)).toBe(true);
+    });
+
+    it('polls a warming listing until it is ready', async () => {
+        const fetch = mockFetch({ warming: { models: ['dom-1', 'dom-2'], error: null } });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+
+        await act(async () => {
+            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+        });
+        await act(async () => {
+            setInputValue(passwordInput(), 'sk-test');
+        });
+        await act(async () => {
+            buttonByText('Refresh models').click();
+        });
+        await act(async () => {});
+
+        // The cold listing returned 'warming'; the status route was polled and
+        // the dropdown populated with the ready list.
+        const statusCalls = (fetch.mock.calls as [string, RequestInit?][]).filter(
+            ([url]) => url.includes('/components/list-models/status'),
+        );
+        expect(statusCalls.length).toBeGreaterThan(0);
+        expect(document.body.textContent ?? '').toContain('2 models loaded');
     });
 
     it('leaves a usable free-text model field when listing fails', async () => {
