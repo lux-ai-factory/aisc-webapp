@@ -225,3 +225,25 @@ select {
 .rjsf .array-item-row.has-layout-grid.last-row .form-text {
     margin-top: 4px;
 }
+
+.rjsf .container {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.rjsf .container > .row.mt-2 {
+    margin-left: 0;
+    margin-right: 0;
+    justify-content: flex-end;
+}
+
+.rjsf .container > .row.mt-2 > div {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    padding-right: 0;
+}
+
+.rjsf .container > .row.mt-2 .rjsf-array-item-add {
+    max-width: 100%;
+    white-space: nowrap;
+}
