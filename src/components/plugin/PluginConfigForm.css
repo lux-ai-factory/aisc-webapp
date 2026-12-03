@@ -197,10 +197,6 @@ select {
     margin-top: 8px;
 }
 
-.rjsf .array-item-row.first-row > .col-auto {
-    margin-top: 39px;
-}
-
 .rjsf .array-item-row.hide-title .form-label,
 .rjsf .array-item-row.hide-desc .form-text {
     display: none;

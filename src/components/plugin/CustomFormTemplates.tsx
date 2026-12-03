@@ -76,12 +76,9 @@ function CustomArrayFieldItemTemplate(props: any) {
     const hasAdd = useContext(ArrayAddableContext);
     const hasLayoutGrid = !!uiSchema?.['ui:layoutGrid'];
     const ArrayFieldItemButtonsTemplate = getTemplate<'ArrayFieldItemButtonsTemplate'>('ArrayFieldItemButtonsTemplate', registry, getUiOptions(uiSchema));
-    const isFirst = index === 0;
     const isLast = index === totalItems - 1;
-    const classNames = ['array-item-row', 'mb-2', 'd-flex', 'align-items-start'];
-    if (!isFirst) classNames.push('hide-title');
+    const classNames = ['array-item-row', 'mb-2', 'd-flex', 'align-items-start', 'hide-title'];
     if (!isLast) classNames.push('hide-desc');
-    if (isFirst) classNames.push('first-row');
     if (isLast) classNames.push('last-row');
     if (hasLayoutGrid) classNames.push('has-layout-grid');
     const btnStyle: CSSProperties = {
