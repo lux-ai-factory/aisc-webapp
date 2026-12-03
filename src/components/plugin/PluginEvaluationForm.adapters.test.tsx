@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import PluginEvaluationForm from './PluginEvaluationForm';
 import { ProjectProvider, useProject } from '../../context/ProjectContext';
-import { AIComponent, Plugin } from '../../models/models';
+import { AIComponent, Plugin, PluginInputValue } from '../../models/models';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 function ProjectUUIDSetter({ uuid }: { uuid: string }) {
@@ -140,6 +140,92 @@ function openSlotSelect() {
     if (!combo) throw new Error('slot combobox not found');
     combo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 }
+
+// A custom-adapter endpoint whose component carries a persisted default model.
+const defaultedComponents: AIComponent[] = [
+    endpoint({
+        pid: 'ep-website', name: 'Website Endpoint', protocol: 'website', adapter: 'website-chat',
+        adapter_config: { model: 'deepseek-v4-flash-vllm' },
+    }),
+];
+
+function mockFetchForDefault(modelResponse: unknown, statusResponse?: unknown) {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/display_icon')) return { ok: true, json: async () => 'extension' } as Response;
+        if (url.includes('/adapters')) {
+            return { ok: true, json: async () => ({ packages: { 'bespoke-pkg': { '0.2.0': { adapters: [
+                { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'] },
+            ] } } } }) } as Response;
+        }
+        if (url.includes('/input_definitions')) {
+            return { ok: true, json: async () => [
+                { name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'] },
+            ] } as Response;
+        }
+        if (url.includes('/configs')) return { ok: true, json: async () => [] } as Response;
+        if (url.includes('/evaluation-inputs-template')) return { ok: true, json: async () => ({}) } as Response;
+        if (url.includes('/models/status')) return { ok: true, json: async () => statusResponse } as Response;
+        if (url.includes('/components/') && url.includes('/models')) return { ok: true, json: async () => modelResponse } as Response;
+        if (url.includes('/projects/')) {
+            return { ok: true, json: async () => ({ pid: 'proj-1', name: 'P', plugins: [plugin], components: defaultedComponents }) } as Response;
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+    });
+}
+
+async function renderDefaultedForm(onSelectionChange: (item: PluginInputValue | null, inputName: string) => void) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(
+            <QueryClientProvider client={qc()}>
+                <ProjectProvider>
+                    <ProjectUUIDSetter uuid="proj-1" />
+                    <PluginEvaluationForm
+                        plugin={plugin}
+                        isConfigured
+                        isActive
+                        selections={[{ name: 'target', pid: 'ep-website', input_type: 'llm', value: {} }]}
+                        onToggle={() => {}}
+                        onSelectionChange={onSelectionChange}
+                    />
+                </ProjectProvider>
+            </QueryClientProvider>,
+        );
+    });
+    await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+    return { container, root };
+}
+
+function seededModel(onSelectionChange: ReturnType<typeof vi.fn>): string | undefined {
+    const seeded = onSelectionChange.mock.calls
+        .map((call) => call[0] as { value?: { model?: string } } | null)
+        .find((item) => item?.value?.model);
+    return seeded?.value?.model;
+}
+
+it('preselects a custom adapter default model on first load', async () => {
+    mockFetchForDefault({ status: 'ready', models: ['a', 'b'], error: null, job_id: null });
+    const onSelectionChange = vi.fn();
+    const { root, container } = await renderDefaultedForm(onSelectionChange as unknown as (item: PluginInputValue | null, inputName: string) => void);
+    expect(seededModel(onSelectionChange)).toBe('deepseek-v4-flash-vllm');
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('preselects the default model after a warming listing resolves', async () => {
+    mockFetchForDefault(
+        { status: 'warming', models: [], error: null, job_id: 'j1' },
+        { status: 'ready', models: ['a'], error: null, job_id: 'j1' },
+    );
+    const onSelectionChange = vi.fn();
+    const { root, container } = await renderDefaultedForm(onSelectionChange as unknown as (item: PluginInputValue | null, inputName: string) => void);
+    expect(seededModel(onSelectionChange)).toBe('deepseek-v4-flash-vllm');
+    act(() => root.unmount());
+    container.remove();
+});
 
 function optionNames(): string[] {
     return Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))

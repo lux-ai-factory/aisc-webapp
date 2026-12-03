@@ -702,6 +702,56 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         expect(body.adapter_config).toEqual({ path: '/rpc' });
     });
 
+    it('shows a Default model field for a custom adapter that declares model, and submits it', async () => {
+        const catalogueWithModel = {
+            packages: {
+                'bespoke-pkg': {
+                    '0.2.0': {
+                        adapters: [
+                            {
+                                id: 'website-chat',
+                                kind: 'endpoint',
+                                label: 'Website chat',
+                                speaks: 'website',
+                                serves: ['openai-chat'],
+                                config_schema: {
+                                    type: 'object',
+                                    properties: {
+                                        timeout_ms: { type: 'integer', title: 'Timeout ms' },
+                                        model: { type: 'string', title: 'Model' },
+                                    },
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        };
+        const fetch = mockFetch({ catalogue: catalogueWithModel });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openEndpointDialog('Custom endpoint');
+
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Website chat (website-chat)').click(); });
+        await act(async () => {});
+        // The dedicated Default model field is shown for a custom adapter whose
+        // schema declares `model`, and it writes adapter_config.model.
+        await act(async () => { setInputValue(inputByLabel('Default model'), 'deepseek-v4-flash-vllm'); });
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as { adapter_config?: Record<string, unknown> };
+        expect(body.adapter_config?.model).toBe('deepseek-v4-flash-vllm');
+    });
+
     it('shows a message when the adapter takes no configuration', async () => {
         vi.stubGlobal('fetch', mockFetch({ catalogue: { packages: {} } }));
         await renderSettings();

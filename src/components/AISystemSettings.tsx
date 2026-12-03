@@ -353,10 +353,23 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     // The selected adapter's `config_schema` drives the config form (ADR 0009).
     const configSchema = (adapters.find(a => a.id === draft.adapter)?.config_schema ?? {}) as Record<string, unknown>;
     const configProperties = (configSchema.properties ?? {}) as Record<string, unknown>;
-    const hasConfigFields = Object.keys(configProperties).length > 0;
     // The model lives in the adapter config when it declares a `model` field;
     // otherwise it is the free-text draft value (not submitted for custom).
     const hasModelConfig = Boolean(configProperties.model);
+    // A custom adapter that declares `model` gets the dedicated "Default model"
+    // field (with the listing dropdown); the property is then hidden from the
+    // generic config form so there is one control for it (ADR 0009).
+    const customModelField = isCustom && hasModelConfig;
+    const formSchema: Record<string, unknown> = customModelField
+        ? {
+            ...configSchema,
+            properties: Object.fromEntries(
+                Object.entries(configProperties).filter(([name]) => name !== "model"),
+            ),
+            required: ((configSchema.required as string[] | undefined) ?? []).filter(r => r !== "model"),
+        }
+        : configSchema;
+    const hasConfigFields = Object.keys((formSchema.properties ?? {}) as Record<string, unknown>).length > 0;
     const customModelValue = hasModelConfig
         ? String((draft.adapterConfig.model as string | undefined) ?? "")
         : draft.model;
@@ -364,6 +377,61 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
         if (hasModelConfig) onChange({ adapterConfig: { ...draft.adapterConfig, model: value } });
         else onChange({ model: value });
     };
+    // The "Default model" control, shared by the llm preset and a custom adapter
+    // whose config declares `model`: pick a listed model or type one.
+    const renderDefaultModel = (
+        value: string,
+        setValue: (next: string) => void,
+        customFlag: boolean,
+        setCustomFlag: (next: boolean) => void,
+    ) => (
+        <Box>
+            <Stack direction="row" spacing={1} alignItems="flex-start">
+                {listedModels.length > 0 && !modelsError && !customFlag ? (
+                    <TextField select label="Default model" value={value}
+                        helperText="Optional — pre-selected at Start Evaluation; overridable per run."
+                        onChange={(e) => {
+                            if (e.target.value === "__custom__") {
+                                setValue("");
+                                setCustomFlag(true);
+                            } else {
+                                setValue(e.target.value);
+                                setCustomFlag(false);
+                            }
+                        }}
+                        sx={{ flexGrow: 1 }}>
+                        {value && !listedModels.includes(value) && (
+                            <MenuItem value={value}>{value} (current)</MenuItem>
+                        )}
+                        {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+                        <MenuItem value="__custom__">Other (enter manually)</MenuItem>
+                    </TextField>
+                ) : (
+                    <TextField label="Default model" value={value}
+                        helperText="Optional — pre-selected at Start Evaluation; overridable per run."
+                        onChange={(e) => setValue(e.target.value)}
+                        placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
+                )}
+                <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
+                    disabled={Boolean(modelsLoading) || !canList}
+                    sx={{ whiteSpace: "nowrap", height: 56 }}>
+                    {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
+                </Button>
+            </Stack>
+            <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
+                sx={{ display: "block", mt: 0.5 }}>
+                {modelsWarming
+                    ? "Preparing the adapter (first time only)…"
+                    : modelsLoading
+                        ? "Loading models..."
+                        : modelsError
+                            ? modelsError
+                            : modelsLoaded
+                                ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                : "Refresh to load models from the endpoint."}
+            </Typography>
+        </Box>
+    );
     const refreshOnBlur = () => {
         if (canList) onRefreshModels?.();
     };
@@ -397,50 +465,19 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                 </Stack>
             )}
             {isLlm ? (
-                <Box>
-                    <Stack direction="row" spacing={1} alignItems="flex-start">
-                        {listedModels.length > 0 && !modelsError && !draft.modelCustom ? (
-                            <TextField select label="Default model" value={draft.model}
-                                helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                                onChange={(e) => {
-                                    if (e.target.value === "__custom__") {
-                                        onChange({ model: "", modelCustom: true });
-                                    } else {
-                                        onChange({ model: e.target.value, modelCustom: false });
-                                    }
-                                }}
-                                sx={{ flexGrow: 1 }}>
-                                {draft.model && !listedModels.includes(draft.model) && (
-                                    <MenuItem value={draft.model}>{draft.model} (current)</MenuItem>
-                                )}
-                                {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
-                                <MenuItem value="__custom__">Other (enter manually)</MenuItem>
-                            </TextField>
-                        ) : (
-                            <TextField label="Default model" value={draft.model}
-                                helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                                onChange={(e) => onChange({ model: e.target.value })}
-                                placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
-                        )}
-                        <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
-                            disabled={Boolean(modelsLoading) || !canList}
-                            sx={{ whiteSpace: "nowrap", height: 56 }}>
-                            {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
-                        </Button>
-                    </Stack>
-                    <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
-                        sx={{ display: "block", mt: 0.5 }}>
-                        {modelsWarming
-                            ? "Preparing the adapter (first time only)…"
-                            : modelsLoading
-                                ? "Loading models..."
-                                : modelsError
-                                    ? modelsError
-                                    : modelsLoaded
-                                        ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                        : "Refresh to load models from the endpoint."}
-                    </Typography>
-                </Box>
+                renderDefaultModel(
+                    draft.model,
+                    (next) => onChange({ model: next }),
+                    draft.modelCustom,
+                    (next) => onChange({ modelCustom: next }),
+                )
+            ) : customModelField ? (
+                renderDefaultModel(
+                    customModelValue,
+                    setCustomModel,
+                    draft.modelCustom,
+                    (next) => onChange({ modelCustom: next }),
+                )
             ) : showModel ? (
                 <TextField label="Model" value={draft.model} onChange={(e) => onChange({ model: e.target.value })}
                     placeholder={kind === "model-api" ? "required" : "e.g. gpt-4o-mini"} />
@@ -464,7 +501,7 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                     {hasConfigFields ? (
                         <Form
                             key={draft.adapter}
-                            schema={configSchema}
+                            schema={formSchema}
                             validator={validator}
                             formData={draft.adapterConfig}
                             onChange={(e: IChangeEvent) => onChange({ adapterConfig: (e.formData ?? {}) as Record<string, unknown> })}
