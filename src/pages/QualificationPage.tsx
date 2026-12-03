@@ -2146,7 +2146,7 @@ export default function QualificationPage() {
 
             </SideDrawer>
 
-            <Dialog fullWidth maxWidth="xl" open={fullScreenCard !== null} onClose={() => setFullScreenCard(null)}>
+            <Dialog fullWidth maxWidth="xl" open={fullScreenCard !== null} onClose={() => setFullScreenCard(null)} disableRestoreFocus>
                 <Box
                     sx={{
                         display: 'flex',

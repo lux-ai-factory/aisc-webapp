@@ -6,7 +6,7 @@ export default function LoginDialog() {
   const { authenticated, login } = useAuth();
 
   return (
-    <Dialog open={!authenticated} maxWidth="xs" fullWidth>
+    <Dialog open={!authenticated} maxWidth="xs" fullWidth disableRestoreFocus>
       <DialogContent>
         <Box display="flex" justifyContent="center" mb={2}>
           <Box component="img" src="/laif_logo.png" alt="Logo" className="login-dialog-logo" />

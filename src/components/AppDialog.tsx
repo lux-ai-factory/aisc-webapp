@@ -29,6 +29,7 @@ export default function AppDialog({
     return (
         <Dialog
             {...dialogProps}
+            disableRestoreFocus
             slotProps={{
                 ...slotProps,
                 paper: { className: "dialog-paper-blue" },

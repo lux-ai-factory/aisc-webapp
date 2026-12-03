@@ -42,7 +42,7 @@ export default function ProtocolRegisterPrompt() {
   const handleDismiss = () => setOpen(false);
 
   return (
-    <Dialog open={open} onClose={handleDismiss} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={handleDismiss} maxWidth="sm" fullWidth disableRestoreFocus>
       <DialogTitle>Enable one-click installs?</DialogTitle>
       <DialogContent>
         <DialogContentText>
