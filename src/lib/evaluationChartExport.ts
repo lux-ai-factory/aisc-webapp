@@ -2,6 +2,7 @@ import { createLimiter, settledValues } from './concurrency';
 import { API_VERSION_PREFIX } from '../config';
 import { refreshDoneEvaluations, type EvalPluginResults } from './dashboardCharts';
 import type { RenderedEvaluationChart as EvaluationChartExport } from './reportCharts';
+import { exportChartPanels } from '../components/dashboard/reportChartExport';
 
 /** Export only the selected completed runs, without session-cached measurements. */
 export async function exportEvaluationCharts(projectPid: string, selected: string[]) {
@@ -12,8 +13,6 @@ export async function exportEvaluationCharts(projectPid: string, selected: strin
     const plugins = evaluations.filter((run) => selected.includes(run.pid)).flatMap((evaluation) =>
         (evaluation.evaluation_plugins ?? []).map((plugin) => ({ evaluation, plugin })),
     );
-    const exporter = import('../components/dashboard/reportChartExport');
-    void exporter.catch(() => {});
     const groups = await settledValues(plugins.map(async ({ evaluation, plugin }) => {
         try {
             const result = await scheduleFetch(async () => {
@@ -21,7 +20,6 @@ export async function exportEvaluationCharts(projectPid: string, selected: strin
                 if (!response.ok) throw new Error('Cannot load evaluation charts');
                 return await response.json() as EvalPluginResults;
             });
-            const { exportChartPanels } = await exporter;
             return await settledValues((result.metric_visualizations ?? []).map(async (viz, index): Promise<EvaluationChartExport | null> => {
                 if (viz.chart_type === 'table') return null;
                 let panels: EvaluationChartExport['panels'] = [];
