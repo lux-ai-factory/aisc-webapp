@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AdapterOption, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getComponentModelsStatus, pollModelListing, getEvaluationInputsTemplate } from "../../api/api.tsx";
+import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -191,6 +191,29 @@ export default function PluginEvaluationForm({
         queryFn: () => getEvaluationInputsTemplate(projectUUID!!),
         enabled: !!projectUUID && isActive,
     });
+
+    // The face catalogue (ADR 0010): a slot's face declares its run-time options.
+    const { data: faces } = useQuery({
+        queryKey: ['faces'],
+        queryFn: getFaces,
+        enabled: isActive,
+    });
+
+    // The face a slot's bound endpoint is reached through: the accepted face
+    // protocol the bound component's adapter serves (an `llm` slot is openai-chat).
+    // The face declares its run-time options (ADR 0010). If the catalogue has not
+    // loaded (or predates it), an `llm` slot still gets the openai-chat model
+    // option, so the model select never silently disappears.
+    const slotFace = (def: PluginInputDefinition): FaceManifest | undefined => {
+        const accepts = def.accepts && def.accepts.length > 0
+            ? def.accepts
+            : (def.input_type === 'llm' ? ['openai-chat'] : []);
+        const face = (faces ?? []).find(f => accepts.includes(f.id));
+        if (face) return face;
+        return def.input_type === 'llm'
+            ? { id: 'openai-chat', parameters: [{ key: 'model', label: 'Model', widget: 'model' }] }
+            : undefined;
+    };
 
     const [modelsByComponent, setModelsByComponent] = useState<Record<string, string[]>>({});
     const [modelsError, setModelsError] = useState<Record<string, string>>({});
@@ -534,24 +557,41 @@ export default function PluginEvaluationForm({
                                         </Typography>
                                     )}
 
-                                    {isLLM && selectedComponent && (
-                                        <ModelSelect
-                                            def={def}
-                                            component={selectedComponent}
-                                            value={modelValue}
-                                            models={modelsByComponent[selectedComponent.pid] ?? []}
-                                            error={modelsError[selectedComponent.pid] ?? ''}
-                                            selectMenuProps={selectMenuProps}
-                                            onChange={(model) =>
-                                                onSelectionChange({
-                                                    ...currentSelection!,
-                                                    value: { ...(currentSelection!.value ?? {}), model },
-                                                }, def.name)
-                                            }
-                                            onRefresh={() => refreshComponentModels(selectedComponent.pid)}
-                                            refreshing={Boolean(refreshingModels[selectedComponent.pid])}
-                                        />
-                                    )}
+                                    {selectedComponent && (slotFace(def)?.parameters ?? []).map(param => {
+                                        const setParam = (next: string) => onSelectionChange({
+                                            ...currentSelection!,
+                                            value: { ...(currentSelection!.value ?? {}), [param.key]: next },
+                                        }, def.name);
+                                        if (param.widget === 'model') {
+                                            return (
+                                                <ModelSelect
+                                                    key={param.key}
+                                                    def={def}
+                                                    component={selectedComponent}
+                                                    value={modelValue}
+                                                    models={modelsByComponent[selectedComponent.pid] ?? []}
+                                                    error={modelsError[selectedComponent.pid] ?? ''}
+                                                    selectMenuProps={selectMenuProps}
+                                                    onChange={setParam}
+                                                    onRefresh={() => refreshComponentModels(selectedComponent.pid)}
+                                                    refreshing={Boolean(refreshingModels[selectedComponent.pid])}
+                                                />
+                                            );
+                                        }
+                                        const raw = currentSelection?.value?.[param.key];
+                                        return (
+                                            <TextField
+                                                key={param.key}
+                                                fullWidth
+                                                size="small"
+                                                label={param.label}
+                                                value={typeof raw === 'string' ? raw : ''}
+                                                onChange={(e) => setParam(e.target.value)}
+                                                helperText={param.help}
+                                                sx={{ mt: 1 }}
+                                            />
+                                        );
+                                    })}
                                 </Box>
                             );
                         })}

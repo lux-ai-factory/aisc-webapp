@@ -8,12 +8,10 @@ import Grid from "@mui/material/Grid2";
 import AddIcon from "@mui/icons-material/Add";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import LinkIcon from "@mui/icons-material/Link";
-import validator from "@rjsf/validator-ajv8";
-import type { IChangeEvent } from "@rjsf/core";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
-    AdapterOption, adaptersFromCatalogue, createProjectConfig,
+    AdapterOption, AdapterInputManifest, adaptersFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
     type ModelListingResponse,
 } from "../api/api";
@@ -21,7 +19,6 @@ import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
 import { AIComponent, AIComponentType, ProjectConfig, isReferenceComponent } from "../models/models";
 import AppDialog from "./AppDialog";
-import Form from "./plugin/CustomFormTemplates";
 import "../styles/common.css";
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
@@ -89,24 +86,55 @@ const COMPONENT_TYPES: { value: ComponentKind; label: string }[] = [
 const PRESET_OF: Partial<Record<ComponentKind, string>> = {
     llm: "llm", agent: "agent", "model-api": "model-api",
 };
+//: Presets are adapter aliases (ADR 0010): the shortcut just picks the adapter.
+const PRESET_ADAPTER: Partial<Record<ComponentKind, string>> = {
+    llm: "openai", agent: "a2a", "model-api": "oip",
+};
 const ENDPOINT_KINDS: ComponentKind[] = ["llm", "agent", "model-api", "endpoint"];
+
+/** The declared inputs of an adapter, or a schema-derived fallback for an older
+ *  catalogue entry that predates `inputs` (ADR 0010). */
+function adapterInputs(adapter: AdapterOption | undefined): AdapterInputManifest[] {
+    if (adapter?.inputs && adapter.inputs.length > 0) return adapter.inputs;
+    const properties = ((adapter?.config_schema?.properties ?? {}) as Record<string, unknown>);
+    return Object.entries(properties).map(([key, raw]) => {
+        const prop = (raw ?? {}) as { title?: string; type?: string; enum?: string[] };
+        const widget: AdapterInputManifest["widget"] =
+            prop.enum ? "select" : prop.type === "integer" || prop.type === "number" ? "number"
+            : prop.type === "boolean" ? "boolean" : prop.type === "object" || prop.type === "array" ? "json"
+            : "text";
+        return { key, label: prop.title || key, target: "config", widget, options: prop.enum ?? null };
+    });
+}
+
+function configValueText(value: unknown): string {
+    if (value === undefined || value === null) return "";
+    if (typeof value === "string") return value;
+    try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+}
+
+function parseConfigValue(text: string): unknown {
+    const trimmed = text.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try { return JSON.parse(trimmed); } catch { return text; }
+    }
+    return text;
+}
 
 interface EndpointDraft {
     url: string;
     secret: string;
     /** A stored project secret's key; when set the typed key is ignored. */
     secretKey: string;
-    model: string;
-    /** The model is typed rather than picked from the listed models. */
-    modelCustom: boolean;
     protocol: string;
     adapter: string;
-    /** The selected adapter's config, shaped by its `config_schema`. */
+    /** The selected adapter's config, shaped by its declared inputs (ADR 0010). */
     adapterConfig: Record<string, unknown>;
 }
 
 const EMPTY_ENDPOINT: EndpointDraft = {
-    url: "", secret: "", secretKey: "", model: "", modelCustom: false,
+    url: "", secret: "", secretKey: "",
     protocol: "rest", adapter: "", adapterConfig: {},
 };
 
@@ -149,18 +177,16 @@ function endpointSecretPayload(draft: EndpointDraft): Record<string, unknown> {
 
 function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<string, unknown> {
     const secret = endpointSecretPayload(draft);
-    if (kind === "llm" || kind === "agent" || kind === "model-api") {
-        const fields: Record<string, unknown> = { url: draft.url.trim() };
-        if (draft.secret) fields.secret = draft.secret;
-        if (draft.model.trim()) fields.model = draft.model.trim();
-        return { preset: PRESET_OF[kind], fields, ...secret };
-    }
+    const adapter = (PRESET_ADAPTER[kind] ?? draft.adapter).trim();
     return {
         component_type: "endpoint",
         url: draft.url.trim(),
         protocol: draft.protocol.trim(),
-        adapter: draft.adapter.trim(),
+        adapter,
         adapter_config: draft.adapterConfig,
+        // The preset stays the chosen shortcut (ADR 0010); the advanced payload
+        // above is authoritative and overrides it on the backend.
+        ...(PRESET_OF[kind] ? { preset: PRESET_OF[kind] } : {}),
         ...secret,
     };
 }
@@ -323,8 +349,7 @@ function DataShapeFeaturesEditor({ value, onChange }: {
     );
 }
 
-function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
-    kind: ComponentKind;
+function EndpointFields({ draft, onChange, adapters, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
     adapters: AdapterOption[];
@@ -340,112 +365,24 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
     modelsWarming?: boolean;
     onRefreshModels?: (force?: boolean) => void;
 }) {
-    const isCustom = kind === "endpoint";
-    const isLlm = kind === "llm";
-    const showModel = kind === "llm" || kind === "model-api";
     const secretRows = secrets ?? [];
     const listedModels = models ?? [];
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
-    // A custom adapter may declare its models in code and need no key, so it can
-    // list as soon as a URL and an adapter are chosen (ADR 0009).
-    const canList = Boolean(draft.url.trim() && (hasKey || (isCustom && draft.adapter.trim())));
+    const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
     const knownSecret = Boolean(draft.secretKey) && !secretRows.some((s) => s.key === draft.secretKey);
-    // The selected adapter's `config_schema` drives the config form (ADR 0009).
-    const configSchema = (adapters.find(a => a.id === draft.adapter)?.config_schema ?? {}) as Record<string, unknown>;
-    const configProperties = (configSchema.properties ?? {}) as Record<string, unknown>;
-    // The model lives in the adapter config when it declares a `model` field;
-    // otherwise it is the free-text draft value (not submitted for custom).
-    const hasModelConfig = Boolean(configProperties.model);
-    // A custom adapter that declares `model` gets the dedicated "Default model"
-    // field (with the listing dropdown); the property is then hidden from the
-    // generic config form so there is one control for it (ADR 0009).
-    const customModelField = isCustom && hasModelConfig;
-    const formSchema: Record<string, unknown> = customModelField
-        ? {
-            ...configSchema,
-            properties: Object.fromEntries(
-                Object.entries(configProperties).filter(([name]) => name !== "model"),
-            ),
-            required: ((configSchema.required as string[] | undefined) ?? []).filter(r => r !== "model"),
-        }
-        : configSchema;
-    const hasConfigFields = Object.keys((formSchema.properties ?? {}) as Record<string, unknown>).length > 0;
-    const customModelValue = hasModelConfig
-        ? String((draft.adapterConfig.model as string | undefined) ?? "")
-        : draft.model;
-    const setCustomModel = (value: string) => {
-        if (hasModelConfig) onChange({ adapterConfig: { ...draft.adapterConfig, model: value } });
-        else onChange({ model: value });
-    };
-    // The "Default model" control, shared by the llm preset and a custom adapter
-    // whose config declares `model`: pick a listed model or type one.
-    const renderDefaultModel = (
-        value: string,
-        setValue: (next: string) => void,
-        customFlag: boolean,
-        setCustomFlag: (next: boolean) => void,
-    ) => (
-        <Box>
-            <Stack direction="row" spacing={1} alignItems="flex-start">
-                {listedModels.length > 0 && !modelsError && !customFlag ? (
-                    <TextField select label="Default model" value={value}
-                        helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                        onChange={(e) => {
-                            if (e.target.value === "__custom__") {
-                                setValue("");
-                                setCustomFlag(true);
-                            } else {
-                                setValue(e.target.value);
-                                setCustomFlag(false);
-                            }
-                        }}
-                        sx={{ flexGrow: 1 }}>
-                        {value && !listedModels.includes(value) && (
-                            <MenuItem value={value}>{value} (current)</MenuItem>
-                        )}
-                        {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
-                        <MenuItem value="__custom__">Other (enter manually)</MenuItem>
-                    </TextField>
-                ) : (
-                    <TextField label="Default model" value={value}
-                        helperText="Optional — pre-selected at Start Evaluation; overridable per run."
-                        onChange={(e) => setValue(e.target.value)}
-                        placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1 }} />
-                )}
-                <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
-                    disabled={Boolean(modelsLoading) || !canList}
-                    sx={{ whiteSpace: "nowrap", height: 56 }}>
-                    {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
-                </Button>
-            </Stack>
-            <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
-                sx={{ display: "block", mt: 0.5 }}>
-                {modelsWarming
-                    ? "Preparing the adapter (first time only)…"
-                    : modelsLoading
-                        ? "Loading models..."
-                        : modelsError
-                            ? modelsError
-                            : modelsLoaded
-                                ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                : "Refresh to load models from the endpoint."}
-            </Typography>
-        </Box>
-    );
-    const refreshOnBlur = () => {
-        if (canList) onRefreshModels?.();
-    };
-    return (
-        <>
-            <TextField label="Endpoint URL" value={draft.url} onChange={(e) => onChange({ url: e.target.value })}
-                onBlur={refreshOnBlur}
-                placeholder="https://api.openai.com/v1" required
-                helperText="Opened from the run's worker, not your browser. Another container → its service name (e.g. http://dev-targets:8090); a service on the host → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)." />
-            {/* One secret picker for every endpoint kind: choose a stored
-                project secret, or type a new key and save it as one. */}
+    // The adapter declares the form (ADR 0010); its inputs drive the controls.
+    const adapterOption = adapters.find(a => a.id === draft.adapter);
+    const inputs = adapterInputs(adapterOption);
+    const setConfig = (key: string, value: unknown) =>
+        onChange({ adapterConfig: { ...draft.adapterConfig, [key]: value } });
+    const refreshOnBlur = () => { if (canList) onRefreshModels?.(); };
+
+    // One secret picker, shown only when an input targets the component's key.
+    const secretPicker = (
+        <Box key="secret">
             <TextField select label="API key" value={draft.secretKey}
                 onChange={(e) => onChange({ secretKey: e.target.value, secret: "" })}
-                onBlur={refreshOnBlur}>
+                onBlur={refreshOnBlur} sx={{ mt: 1 }}>
                 <MenuItem value="">Enter a new key</MenuItem>
                 {secretRows.map((s) => (
                     <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
@@ -456,65 +393,134 @@ function EndpointFields({ kind, draft, onChange, adapters, secretSet, componentN
                 <Stack direction="row" spacing={1} alignItems="flex-start">
                     <TextField label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password" value={draft.secret}
                         onChange={(e) => onChange({ secret: e.target.value })}
-                        onBlur={refreshOnBlur} sx={{ flexGrow: 1 }} />
+                        onBlur={refreshOnBlur} sx={{ flexGrow: 1, mt: 1 }} />
                     <Button variant="outlined" onClick={onSaveSecret}
                         disabled={Boolean(savingSecret) || !(componentName ?? "").trim() || !draft.secret.trim()}
-                        sx={{ whiteSpace: "nowrap", height: 56 }}>
+                        sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
                         {savingSecret ? "Saving..." : "Save as project secret"}
                     </Button>
                 </Stack>
             )}
-            {isLlm ? (
-                renderDefaultModel(
-                    draft.model,
-                    (next) => onChange({ model: next }),
-                    draft.modelCustom,
-                    (next) => onChange({ modelCustom: next }),
-                )
-            ) : isCustom ? (
-                // A custom adapter always gets the model/listing control; when its
-                // schema declares `model` the value persists in adapter_config.
-                renderDefaultModel(
-                    customModelValue,
-                    setCustomModel,
-                    draft.modelCustom,
-                    (next) => onChange({ modelCustom: next }),
-                )
-            ) : showModel ? (
-                <TextField label="Model" value={draft.model} onChange={(e) => onChange({ model: e.target.value })}
-                    placeholder={kind === "model-api" ? "required" : "e.g. gpt-4o-mini"} />
-            ) : null}
-            {isCustom && (
-                <>
-                    <Stack direction="row" spacing={2}>
-                        <TextField label="Protocol" value={draft.protocol} onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
-                        <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
-                            // Picking an adapter defaults the target protocol to the
-                            // one it speaks (ADR 0009); the field stays editable.
-                            const picked = adapters.find(a => a.id === e.target.value);
-                            onChange(picked && picked.speaks
-                                ? { adapter: e.target.value, protocol: picked.speaks }
-                                : { adapter: e.target.value });
-                        }} sx={{ flexGrow: 1 }}>
-                            <MenuItem value="">default for the protocol</MenuItem>
-                            {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+        </Box>
+    );
+
+    // The model widget: pick a listed model (with the worker-backed refresh) or type one.
+    const renderModel = (input: AdapterInputManifest, configKey: string) => {
+        const value = String(draft.adapterConfig[configKey] ?? "");
+        return (
+            <Box key={input.key}>
+                <Stack direction="row" spacing={1} alignItems="flex-start">
+                    {listedModels.length > 0 && !modelsError ? (
+                        <TextField select label={input.label} value={value}
+                            onChange={(e) => setConfig(configKey, e.target.value)} sx={{ flexGrow: 1, mt: 1 }}>
+                            {value && !listedModels.includes(value) && (
+                                <MenuItem value={value}>{value} (current)</MenuItem>
+                            )}
+                            {listedModels.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
                         </TextField>
-                    </Stack>
-                    {hasConfigFields ? (
-                        <Form
-                            key={draft.adapter}
-                            schema={formSchema}
-                            validator={validator}
-                            formData={draft.adapterConfig}
-                            onChange={(e: IChangeEvent) => onChange({ adapterConfig: (e.formData ?? {}) as Record<string, unknown> })}
-                        />
                     ) : (
-                        <Typography variant="body2" color="text.secondary">
-                            This adapter takes no configuration.
-                        </Typography>
+                        <TextField label={input.label} value={value}
+                            onChange={(e) => setConfig(configKey, e.target.value)}
+                            placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1, mt: 1 }} />
                     )}
-                </>
-            )}
+                    <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
+                        disabled={Boolean(modelsLoading) || !canList}
+                        sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
+                        {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
+                    </Button>
+                </Stack>
+                <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
+                    sx={{ display: "block", mt: 0.5 }}>
+                    {modelsWarming
+                        ? "Preparing the adapter (first time only)…"
+                        : modelsLoading
+                            ? "Loading models..."
+                            : modelsError
+                                ? modelsError
+                                : modelsLoaded
+                                    ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                    : "Refresh to load models from the endpoint."}
+                </Typography>
+            </Box>
+        );
+    };
+
+    const renderInput = (input: AdapterInputManifest) => {
+        const configKey = input.config_key || input.key;
+        if (input.target === "url") {
+            return (
+                <TextField key={input.key} label={input.label} value={draft.url}
+                    onChange={(e) => onChange({ url: e.target.value })} onBlur={refreshOnBlur}
+                    placeholder="https://api.openai.com/v1" required={input.required} sx={{ mt: 1 }}
+                    helperText={input.help || "Opened from the run's worker, not your browser. Another container → its service name; a host service → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)."} />
+            );
+        }
+        if (input.target === "secret" || input.widget === "secret") return secretPicker;
+        if (input.widget === "model") return renderModel(input, configKey);
+        const value = draft.adapterConfig[configKey];
+        if (input.widget === "select") {
+            return (
+                <TextField key={input.key} select label={input.label} value={String(value ?? "")}
+                    onChange={(e) => setConfig(configKey, e.target.value)} required={input.required}
+                    helperText={input.help} sx={{ mt: 1 }}>
+                    {(input.options ?? []).map((o) => <MenuItem key={o} value={o}>{o}</MenuItem>)}
+                </TextField>
+            );
+        }
+        if (input.widget === "boolean") {
+            return (
+                <TextField key={input.key} select label={input.label} value={value ? "true" : "false"}
+                    onChange={(e) => setConfig(configKey, e.target.value === "true")}
+                    helperText={input.help} sx={{ mt: 1 }}>
+                    <MenuItem value="true">Yes</MenuItem>
+                    <MenuItem value="false">No</MenuItem>
+                </TextField>
+            );
+        }
+        if (input.widget === "json" || input.widget === "textarea") {
+            return (
+                <TextField key={input.key} label={input.label} multiline minRows={3}
+                    value={configValueText(value)}
+                    onChange={(e) => setConfig(configKey, parseConfigValue(e.target.value))}
+                    helperText={input.help} sx={{ mt: 1 }} />
+            );
+        }
+        if (input.widget === "number") {
+            return (
+                <TextField key={input.key} label={input.label} type="number"
+                    value={value === undefined || value === null || value === "" ? "" : String(value)}
+                    onChange={(e) => setConfig(configKey, e.target.value === "" ? undefined : Number(e.target.value))}
+                    helperText={input.help} sx={{ mt: 1 }} />
+            );
+        }
+        return (
+            <TextField key={input.key} label={input.label} value={String(value ?? "")}
+                onChange={(e) => setConfig(configKey, e.target.value)} required={input.required}
+                helperText={input.help} sx={{ mt: 1 }} />
+        );
+    };
+    return (
+        <>
+            <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
+                <TextField label="Protocol" value={draft.protocol} onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
+                <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
+                    // Picking an adapter defaults the target protocol to the one it
+                    // speaks (ADR 0009); the field stays editable. The config resets
+                    // so a stale key from another adapter is never submitted.
+                    const picked = adapters.find(a => a.id === e.target.value);
+                    onChange(picked && picked.speaks
+                        ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
+                        : { adapter: e.target.value, adapterConfig: {} });
+                }} sx={{ flexGrow: 1 }}>
+                    <MenuItem value="">default for the protocol</MenuItem>
+                    {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                </TextField>
+            </Stack>
+            {inputs.length > 0
+                ? inputs.map(renderInput)
+                : <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    This adapter takes no configuration.
+                </Typography>}
         </>
     );
 }
@@ -856,8 +862,6 @@ export default function AISystemSettings() {
             url: c.url ?? "",
             secret: "",
             secretKey: c.secret_key ?? "",
-            model: String((c.adapter_config ?? {}).model ?? ""),
-            modelCustom: false,
             protocol: c.protocol || "rest",
             adapter: c.adapter ?? "",
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
@@ -1116,7 +1120,22 @@ export default function AISystemSettings() {
                 <Stack spacing={2}>
                         <Stack direction="row" spacing={2}>
                             <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus sx={{ flexGrow: 1, minWidth: 0 }} />
-                            <TextField select label="Type" value={type} onChange={(e) => setType(e.target.value as ComponentKind)} sx={{ minWidth: 180 }}>
+                            <TextField select label="Type" value={type} onChange={(e) => {
+                                // A preset kind is an adapter alias (ADR 0010): choosing
+                                // it selects the adapter; the form is generated from it.
+                                const next = e.target.value as ComponentKind;
+                                setType(next);
+                                const presetAdapter = PRESET_ADAPTER[next];
+                                if (presetAdapter) {
+                                    const picked = adapters.find(a => a.id === presetAdapter);
+                                    setAddEndpoint(prev => ({
+                                        ...prev,
+                                        adapter: presetAdapter,
+                                        protocol: picked?.speaks ?? prev.protocol,
+                                        adapterConfig: {},
+                                    }));
+                                }
+                            }} sx={{ minWidth: 180 }}>
                                 {COMPONENT_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
                             </TextField>
                         </Stack>
@@ -1169,7 +1188,6 @@ export default function AISystemSettings() {
                         )}
                         {ENDPOINT_KINDS.includes(type) && (
                             <EndpointFields
-                                kind={type}
                                 draft={addEndpoint}
                                 onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
                                 adapters={adapters}
@@ -1246,7 +1264,6 @@ export default function AISystemSettings() {
                             )}
                             {editTarget.component_type === "endpoint" && (
                                 <EndpointFields
-                                    kind={(editTarget.preset || "endpoint") as ComponentKind}
                                     draft={editEndpoint}
                                     onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
                                     adapters={adapters}

@@ -102,15 +102,30 @@ export async function pollModelListing(
     return { status: 'error', models: [], error: 'Timed out preparing the adapter', job_id: null };
 }
 
-/** One endpoint adapter from the catalogue (ADR 0009): its id, the target
- *  protocol it speaks, the face protocols it serves, and the JSON schema of the
- *  config it accepts (``Config.model_json_schema()``). */
+/** One field of an adapter's declared form (ADR 0010). */
+export interface AdapterInputManifest {
+    key: string;
+    label: string;
+    target: 'url' | 'secret' | 'config';
+    widget: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'json' | 'url' | 'secret' | 'model';
+    required?: boolean;
+    secret?: boolean;
+    default?: unknown;
+    help?: string;
+    options?: string[] | null;
+    config_key?: string;
+}
+
+/** One endpoint adapter from the catalogue (ADR 0009/0010): its id, the target
+ *  protocol it speaks, the face protocols it serves, the JSON schema of the
+ *  config it accepts, and the form it declares (``inputs``). */
 export interface AdapterOption {
     id: string;
     label: string;
     speaks: string;
     serves: string[];
     config_schema?: Record<string, unknown>;
+    inputs: AdapterInputManifest[];
 }
 
 /** Flatten the adapter catalogue (GET /adapters) to its endpoint adapters. */
@@ -122,7 +137,7 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
             for (const raw of entry.adapters ?? []) {
                 const a = raw as {
                     id?: string; kind?: string; label?: string; speaks?: string; serves?: string[];
-                    config_schema?: Record<string, unknown>;
+                    config_schema?: Record<string, unknown>; inputs?: AdapterInputManifest[];
                 };
                 if (a.kind === "endpoint" && a.id) {
                     out.push({
@@ -131,6 +146,7 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
                         speaks: a.speaks || "",
                         serves: a.serves || [],
                         config_schema: a.config_schema,
+                        inputs: a.inputs ?? [],
                     });
                 }
             }
@@ -138,6 +154,30 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
     }
     return out;
 }
+
+/** A face's run-time parameter (ADR 0010): an option a run sets per bound slot. */
+export interface FaceParameterManifest {
+    key: string;
+    label: string;
+    widget: string;
+    required?: boolean;
+    default?: unknown;
+    help?: string;
+    options?: string[] | null;
+}
+
+export interface FaceManifest {
+    id: string;
+    parameters: FaceParameterManifest[];
+}
+
+/** The face catalogue (GET /faces): each face's run-time parameters (ADR 0010). */
+export const getFaces = async (): Promise<FaceManifest[]> => {
+    const res = await fetch(`${API_URL}/faces`);
+    if (!res.ok) throw new Error('Failed to fetch the face catalogue');
+    const body = (await res.json()) as { faces?: FaceManifest[] };
+    return body.faces ?? [];
+};
 
 /** The endpoint adapters the platform can run (ADR 0009). */
 export const getAdapters = async (): Promise<AdapterOption[]> => {

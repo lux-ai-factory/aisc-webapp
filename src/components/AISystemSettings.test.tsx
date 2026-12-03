@@ -59,6 +59,26 @@ function json(body: unknown, status = 200) {
     });
 }
 
+// The endpoint adapters a real manifest reports (ADR 0010): each declares its
+// inputs, so the component form is generated from them.
+const _url = { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true };
+const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
+const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
+const DEFAULT_CATALOGUE = {
+    packages: {
+        'aisc-plugin-interface': {
+            '2': {
+                adapters: [
+                    { id: 'openai', kind: 'endpoint', label: 'OpenAI-compatible', speaks: 'openai-chat', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
+                    { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
+                    { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
+                    { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_url, _secret, _model] },
+                ],
+            },
+        },
+    },
+};
+
 function mockFetch(options: MockOptions = {}) {
     const deleted = options.deleted ?? { value: false };
     const secrets = options.secrets ?? [];
@@ -105,7 +125,7 @@ function mockFetch(options: MockOptions = {}) {
             });
         }
         if (url.includes('/adapters')) {
-            return json(options.catalogue ?? { packages: {} });
+            return json(options.catalogue ?? DEFAULT_CATALOGUE);
         }
         return json([]);
     });
@@ -425,7 +445,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await act(async () => {});
 
         expect(document.body.textContent ?? '').toContain('Blocked host');
-        const modelInput = inputByLabel('Default model');
+        const modelInput = inputByLabel('Model');
         expect(modelInput).toBeTruthy();
         await act(async () => {
             setInputValue(modelInput, 'custom-model');
@@ -441,10 +461,14 @@ describe('AISystemSettings LLM endpoint form', () => {
         expect(call).toBeTruthy();
         const body = JSON.parse(String(call?.[1]?.body)) as {
             preset?: string;
-            fields?: { model?: string };
+            adapter?: string;
+            adapter_config?: { model?: string };
         };
+        // The preset kind is an adapter alias (ADR 0010): it submits the adapter
+        // plus the declared model input, not a legacy `fields` payload.
         expect(body.preset).toBe('llm');
-        expect(body.fields?.model).toBe('custom-model');
+        expect(body.adapter).toBe('openai');
+        expect(body.adapter_config?.model).toBe('custom-model');
     });
 
     it('defaults the custom endpoint protocol to the chosen adapter\'s "speaks"', async () => {
@@ -651,6 +675,12 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                             label: 'Website chat',
                             speaks: 'website',
                             serves: ['openai-chat'],
+                            inputs: [
+                                { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
+                                { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
+                                { key: 'model', label: 'Model', target: 'config', widget: 'model' },
+                                { key: 'path', label: 'JSON-RPC path', target: 'config', widget: 'text' },
+                            ],
                             config_schema: {
                                 type: 'object',
                                 title: 'Website chat config',
@@ -676,6 +706,12 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                             label: 'Website chat',
                             speaks: 'website',
                             serves: ['openai-chat'],
+                            inputs: [
+                                { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
+                                { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
+                                { key: 'model', label: 'Model', target: 'config', widget: 'model' },
+                                { key: 'timeout_ms', label: 'Timeout ms', target: 'config', widget: 'number' },
+                            ],
                             config_schema: {
                                 type: 'object',
                                 properties: {
@@ -710,11 +746,13 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await openEndpointDialog('Custom endpoint');
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
+        // The form is generated from the adapter's declaration (ADR 0010), so the
+        // url/secret/config controls only appear once an adapter is chosen.
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
         await act(async () => { setInputValue(inputByLabel('JSON-RPC path'), '/rpc'); });
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
@@ -727,21 +765,20 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         expect(body.adapter_config).toEqual({ path: '/rpc' });
     });
 
-    it('shows a Default model field for a custom adapter that declares model, and submits it', async () => {
+    it('shows a Model field for a custom adapter that declares model, and submits it', async () => {
         const fetch = mockFetch({ catalogue: catalogueWithModel });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
         await openEndpointDialog('Custom endpoint');
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
-        // The dedicated Default model field is shown for a custom adapter whose
-        // schema declares `model`, and it writes adapter_config.model.
-        await act(async () => { setInputValue(inputByLabel('Default model'), 'deepseek-v4-flash-vllm'); });
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
+        // The declared model input writes adapter_config.model (ADR 0010).
+        await act(async () => { setInputValue(inputByLabel('Model'), 'deepseek-v4-flash-vllm'); });
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -753,8 +790,8 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         expect(body.adapter_config?.model).toBe('deepseek-v4-flash-vllm');
     });
 
-    it('renders exactly one Default model control for a custom adapter that declares model', async () => {
-        // Regression: the dedicated field and a legacy custom "Model" block both
+    it('renders exactly one model control for a custom adapter that declares model', async () => {
+        // Regression: the declared model input and the generic config form both
         // wrote adapter_config.model, showing two dropdowns.
         vi.stubGlobal('fetch', mockFetch({ catalogue: catalogueWithModel }));
         await renderSettings();
@@ -767,9 +804,8 @@ describe('AISystemSettings custom endpoint adapter config', () => {
 
         const labels = Array.from(document.body.querySelectorAll('label'))
             .map((el) => (el.textContent ?? '').trim());
-        expect(labels.filter((l) => l === 'Default model').length).toBe(1);
-        // `model` is excluded from the generic config form, so no second control.
-        expect(labels.filter((l) => l === 'Model').length).toBe(0);
+        expect(labels.filter((l) => l === 'Model').length).toBe(1);
+        expect(labels.filter((l) => l === 'Default model').length).toBe(0);
     });
 
     it('shows a message when the adapter takes no configuration', async () => {
@@ -783,7 +819,11 @@ describe('AISystemSettings custom endpoint adapter config', () => {
     it('refreshes models through the selected adapter and shows the list', async () => {
         const fetch = mockFetch({
             catalogue: { packages: { 'bespoke-pkg': { '0.2.0': { adapters: [
-                { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'] },
+                { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'], inputs: [
+                    { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
+                    { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
+                    { key: 'model', label: 'Model', target: 'config', widget: 'model' },
+                ] },
             ] } } } },
             listing: { models: ['alpha', 'beta'], error: null },
         });
@@ -791,11 +831,11 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await renderSettings();
         await openEndpointDialog('Custom endpoint');
 
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://bespoke.test'); });
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://bespoke.test'); });
         // A static-model adapter lists with no key.
         await act(async () => { buttonByText('Refresh models').click(); });
         await act(async () => {});

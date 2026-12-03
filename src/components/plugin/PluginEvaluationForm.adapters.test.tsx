@@ -227,6 +227,46 @@ it('preselects the default model after a warming listing resolves', async () => 
     container.remove();
 });
 
+// The face declares the slot's run-time options (ADR 0010): an `llm` slot (the
+// openai-chat face) renders a Model control for the bound endpoint.
+function modelControlCount(): number {
+    return Array.from(document.body.querySelectorAll('label'))
+        .map(el => (el.textContent ?? '').trim())
+        .filter(l => l === 'Model').length;
+}
+
+it('renders the openai-chat face model option for an llm slot from the face catalogue', async () => {
+    mockFetchForDefault({ status: 'ready', models: ['a'], error: null, job_id: null });
+    // Serve the face catalogue: the openai-chat face declares `model`.
+    const baseFetch = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const original = baseFetch.getMockImplementation()! as (input: RequestInfo | URL) => Promise<Response>;
+    baseFetch.mockImplementation(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/faces')) {
+            return { ok: true, json: async () => ({ faces: [
+                { id: 'openai-chat', parameters: [{ key: 'model', label: 'Model', widget: 'model' }] },
+            ] }) } as Response;
+        }
+        return original(input);
+    });
+
+    const onSelectionChange = vi.fn();
+    const { root, container } = await renderDefaultedForm(onSelectionChange as unknown as (item: PluginInputValue | null, inputName: string) => void);
+    expect(modelControlCount()).toBe(1);
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('still renders the model option for an llm slot when the face catalogue is unavailable', async () => {
+    // The fallback keeps the model select from silently disappearing if GET /faces
+    // fails (an older backend, a transient error).
+    mockFetchForDefault({ status: 'ready', models: ['a'], error: null, job_id: null });
+    const onSelectionChange = vi.fn();
+    const { root, container } = await renderDefaultedForm(onSelectionChange as unknown as (item: PluginInputValue | null, inputName: string) => void);
+    expect(modelControlCount()).toBe(1);
+    act(() => root.unmount());
+    container.remove();
+});
+
 function optionNames(): string[] {
     return Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
         .map(el => (el.textContent ?? '').trim());
