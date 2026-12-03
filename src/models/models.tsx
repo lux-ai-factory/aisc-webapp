@@ -14,6 +14,8 @@ export interface AIComponent {
     url?: string;
     protocol?: string;
     adapter?: string;
+    /** A file component's auto-picked data adapter (its `format` → adapter). */
+    data_adapter?: string;
     adapter_version?: string;
     adapter_config?: Record<string, unknown>;
     preset?: string;

@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
 import {
     AdapterOption, AdapterInputManifest, AdapterProtocol, adaptersFromCatalogue,
+    DataAdapterOption, dataAdaptersFromCatalogue,
     protocolsFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
     type ModelListingResponse,
@@ -34,6 +35,14 @@ function formatBytes(bytes?: number | null): string {
         unitIndex++;
     }
     return `${value.toFixed(value >= 10 || unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
+}
+
+/** A file's lowercase suffix, without the dot (the component's `format`). */
+function fileFormat(file?: File): string {
+    if (!file) return "";
+    const name = file.name.toLowerCase();
+    const dot = name.lastIndexOf(".");
+    return dot >= 0 ? name.slice(dot + 1) : "";
 }
 
 async function uploadWithProgress(url: string, formData: FormData, onProgress: (percent: number) => void): Promise<void> {
@@ -70,7 +79,7 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
 
 type ComponentKind =
     | "model" | "dataset" | "datashape" | "resource"
-    | "llm" | "agent" | "model-api" | "endpoint";
+    | "agent" | "model-api" | "endpoint";
 
 /** The two axes of the type selector: a file/data component, or an endpoint
  *  component. The adapter's own ``kind`` (data vs endpoint) is the authority; the
@@ -103,19 +112,21 @@ function componentTypeMenu() {
     ]);
 }
 
-/** A task-shaped preset (ADR 0009 D-10); "Custom" is the advanced payload. */
+/** A task-shaped preset (ADR 0009 D-10); "Custom" is the advanced payload.
+ *  An LLM is no longer a type: it is "Custom endpoint" + the `openai` adapter. */
 const PRESET_OF: Partial<Record<ComponentKind, string>> = {
-    llm: "llm", agent: "agent", "model-api": "model-api",
+    agent: "agent", "model-api": "model-api",
 };
 //: Presets are adapter aliases (ADR 0010): the shortcut just picks the adapter.
 const PRESET_ADAPTER: Partial<Record<ComponentKind, string>> = {
-    llm: "openai", agent: "a2a", "model-api": "oip",
+    agent: "a2a", "model-api": "oip",
 };
-const ENDPOINT_KINDS: ComponentKind[] = ["llm", "agent", "model-api", "endpoint"];
+const ENDPOINT_KINDS: ComponentKind[] = ["agent", "model-api", "endpoint"];
 
 /** The declared inputs of an adapter, or a schema-derived fallback for an older
- *  catalogue entry that predates `inputs` (ADR 0010). */
-function adapterInputs(adapter: AdapterOption | undefined): AdapterInputManifest[] {
+ *  catalogue entry that predates `inputs` (ADR 0010). Works for endpoint and
+ *  data adapters alike (both expose `inputs`/`config_schema`). */
+function adapterInputs(adapter: { inputs?: AdapterInputManifest[]; config_schema?: Record<string, unknown> } | undefined): AdapterInputManifest[] {
     if (adapter?.inputs && adapter.inputs.length > 0) return adapter.inputs;
     const properties = ((adapter?.config_schema?.properties ?? {}) as Record<string, unknown>);
     return Object.entries(properties).map(([key, raw]) => {
@@ -190,20 +201,30 @@ function JsonField({ label, value, onChange, help, required }: {
     );
 }
 
-interface EndpointDraft {
+/** The values a declared adapter input writes (ADR 0010), shared by the endpoint
+ *  and the data-adapter forms: the component's url/secret columns plus the
+ *  adapter's config. */
+interface AdapterInputDraft {
     url: string;
     secret: string;
     /** A stored project secret's key; when set the typed key is ignored. */
     secretKey: string;
-    protocol: string;
-    adapter: string;
     /** The selected adapter's config, shaped by its declared inputs (ADR 0010). */
     adapterConfig: Record<string, unknown>;
 }
 
+const EMPTY_ADAPTER_INPUT: AdapterInputDraft = {
+    url: "", secret: "", secretKey: "", adapterConfig: {},
+};
+
+interface EndpointDraft extends AdapterInputDraft {
+    protocol: string;
+    adapter: string;
+}
+
 const EMPTY_ENDPOINT: EndpointDraft = {
-    url: "", secret: "", secretKey: "",
-    protocol: "rest", adapter: "", adapterConfig: {},
+    ...EMPTY_ADAPTER_INPUT,
+    protocol: "rest", adapter: "",
 };
 
 interface ModelListing {
@@ -235,7 +256,7 @@ function secretKeyFor(name: string): string {
  * key is typed keeps a shared project secret from being overwritten by the
  * component's own key.
  */
-function endpointSecretPayload(draft: EndpointDraft): Record<string, unknown> {
+function endpointSecretPayload(draft: AdapterInputDraft): Record<string, unknown> {
     const payload: Record<string, unknown> = {};
     if (draft.secretKey) payload.secret_key = draft.secretKey;
     else if (draft.secret) payload.secret_key = "";
@@ -293,6 +314,15 @@ function referencePayload(draft: ReferenceDraft): Record<string, unknown> {
         json_value: json,
         data: "",
     };
+}
+
+/** The data-adapter part of a dataset/model payload (ADR 0009/0010): the override
+ *  (empty = keep the auto rule) and the chosen adapter's config. */
+function dataAdapterPayload(override: string, draft: AdapterInputDraft): Record<string, unknown> {
+    const payload: Record<string, unknown> = {};
+    if (override) payload.adapter = override;
+    if (Object.keys(draft.adapterConfig).length > 0) payload.adapter_config = draft.adapterConfig;
+    return payload;
 }
 
 async function listEndpointModels(
@@ -417,11 +447,16 @@ function DataShapeFeaturesEditor({ value, onChange }: {
     );
 }
 
-function EndpointFields({ draft, onChange, adapters, protocols, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
-    draft: EndpointDraft;
-    onChange: (patch: Partial<EndpointDraft>) => void;
-    adapters: AdapterOption[];
-    protocols: AdapterProtocol[];
+/** The declared-input form (ADR 0010), shared by the endpoint form and the
+ *  data-adapter form: it renders url/secret/config controls from an adapter's
+ *  ``inputs``. */
+function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+    inputs: AdapterInputManifest[];
+    draft: AdapterInputDraft;
+    onChange: (patch: Partial<AdapterInputDraft>) => void;
+    /** Distinguishes the JsonField's remount when the adapter changes. */
+    keyPrefix?: string;
+    canList?: boolean;
     secretSet?: boolean;
     componentName?: string;
     secrets?: ProjectConfig[];
@@ -436,12 +471,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
 }) {
     const secretRows = secrets ?? [];
     const listedModels = models ?? [];
-    const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
-    const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
     const knownSecret = Boolean(draft.secretKey) && !secretRows.some((s) => s.key === draft.secretKey);
-    // The adapter declares the form (ADR 0010); its inputs drive the controls.
-    const adapterOption = adapters.find(a => a.id === draft.adapter);
-    const inputs = adapterInputs(adapterOption);
     const setConfig = (key: string, value: unknown) =>
         onChange({ adapterConfig: { ...draft.adapterConfig, [key]: value } });
     const refreshOnBlur = () => { if (canList) onRefreshModels?.(); };
@@ -475,7 +505,9 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
         </Box>
     );
 
-    // The model widget: pick a listed model (with the worker-backed refresh) or type one.
+    // The model widget: pick a listed model (with the worker-backed refresh) or type
+    // one. The refresh control only appears for an endpoint (no `onRefreshModels`
+    // on the data-adapter form).
     const renderModel = (input: AdapterInputManifest, configKey: string) => {
         const value = String(draft.adapterConfig[configKey] ?? "");
         return (
@@ -494,24 +526,28 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
                             onChange={(e) => setConfig(configKey, e.target.value)}
                             placeholder="e.g. gpt-4o-mini" sx={{ flexGrow: 1, mt: 1 }} />
                     )}
-                    <Button variant="outlined" onClick={() => onRefreshModels?.(true)}
-                        disabled={Boolean(modelsLoading) || !canList}
-                        sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
-                        {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
-                    </Button>
+                    {onRefreshModels && (
+                        <Button variant="outlined" onClick={() => onRefreshModels(true)}
+                            disabled={Boolean(modelsLoading) || !canList}
+                            sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
+                            {modelsLoading ? <CircularProgress size={18} /> : "Refresh models"}
+                        </Button>
+                    )}
                 </Stack>
-                <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
-                    sx={{ display: "block", mt: 0.5 }}>
-                    {modelsWarming
-                        ? "Preparing the adapter (first time only)…"
-                        : modelsLoading
-                            ? "Loading models..."
-                            : modelsError
-                                ? modelsError
-                                : modelsLoaded
-                                    ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
-                                    : "Refresh to load models from the endpoint."}
-                </Typography>
+                {onRefreshModels && (
+                    <Typography variant="caption" color={modelsError ? "error" : "text.secondary"}
+                        sx={{ display: "block", mt: 0.5 }}>
+                        {modelsWarming
+                            ? "Preparing the adapter (first time only)…"
+                            : modelsLoading
+                                ? "Loading models..."
+                                : modelsError
+                                    ? modelsError
+                                    : modelsLoaded
+                                        ? `${listedModels.length} model${listedModels.length === 1 ? "" : "s"} loaded`
+                                        : "Refresh to load models from the endpoint."}
+                    </Typography>
+                )}
             </Box>
         );
     };
@@ -550,7 +586,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
         }
         if (input.widget === "json") {
             return (
-                <JsonField key={`${draft.adapter}:${input.key}`} label={input.label} value={value}
+                <JsonField key={`${keyPrefix ?? ""}:${input.key}`} label={input.label} value={value}
                     onChange={(next) => setConfig(configKey, next)}
                     help={input.help} required={input.required} />
             );
@@ -578,6 +614,100 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
                 helperText={input.help} sx={{ mt: 1 }} />
         );
     };
+
+    if (inputs.length === 0) {
+        return (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                This adapter takes no configuration.
+            </Typography>
+        );
+    }
+    return <>{inputs.map(renderInput)}</>;
+}
+
+/** The data adapter a format is auto-picked by (its ``reads``, else the ``*`` raw
+ *  file adapter). Mirrors the backend's ``resolve_data_adapter``. */
+function autoDataAdapter(format: string, adapters: DataAdapterOption[]): DataAdapterOption | undefined {
+    const f = (format || "").toLowerCase();
+    const exact = f ? adapters.find((a) => a.reads.includes(f)) : undefined;
+    return exact ?? adapters.find((a) => a.reads.includes("*"));
+}
+
+/** The data adapters that may read this format (for the override select). */
+function dataAdaptersForFormat(format: string, adapters: DataAdapterOption[]): DataAdapterOption[] {
+    const f = (format || "").toLowerCase();
+    return adapters.filter((a) => a.reads.includes(f) || a.reads.includes("*"));
+}
+
+/** The dataset/model form's data-adapter control (ADR 0009/0010): the adapter the
+ *  format auto-picks, an optional override, and the chosen adapter's declared
+ *  inputs (rendered by the same registry as the endpoint form). */
+function DataAdapterFields({ format, override, onOverrideChange, draft, onChange, dataAdapters, secretSet, componentName, secrets, onSaveSecret, savingSecret }: {
+    format: string;
+    override: string;
+    onOverrideChange: (id: string) => void;
+    draft: AdapterInputDraft;
+    onChange: (patch: Partial<AdapterInputDraft>) => void;
+    dataAdapters: DataAdapterOption[];
+    secretSet?: boolean;
+    componentName?: string;
+    secrets?: ProjectConfig[];
+    onSaveSecret?: () => void;
+    savingSecret?: boolean;
+}) {
+    const auto = autoDataAdapter(format, dataAdapters);
+    const chosenId = override || auto?.id || "";
+    const chosen = dataAdapters.find((a) => a.id === chosenId);
+    const inputs = adapterInputs(chosen);
+    const options = dataAdaptersForFormat(format, dataAdapters);
+    return (
+        <>
+            <TextField select label="Data adapter" value={override}
+                SelectProps={{
+                    displayEmpty: true,
+                    renderValue: (v) => {
+                        const id = String(v ?? "");
+                        if (!id) return `Auto${auto ? ` (${auto.label})` : ""}`;
+                        return options.find((o) => o.id === id)?.label ?? id;
+                    },
+                }}
+                onChange={(e) => onOverrideChange(e.target.value)}
+                helperText={format
+                    ? `Auto-picked from “${format}”${auto ? `: ${auto.label}` : ""}`
+                    : "Auto-picked from the uploaded file’s format"}
+                sx={{ mt: 1 }}>
+                <MenuItem value="">Auto{auto ? ` (${auto.label})` : ""}</MenuItem>
+                {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+            </TextField>
+            <AdapterInputFields inputs={inputs} draft={draft} onChange={onChange}
+                keyPrefix={chosenId} canList={false}
+                secretSet={secretSet} componentName={componentName} secrets={secrets}
+                onSaveSecret={onSaveSecret} savingSecret={savingSecret} />
+        </>
+    );
+}
+
+function EndpointFields({ draft, onChange, adapters, protocols, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+    draft: EndpointDraft;
+    onChange: (patch: Partial<EndpointDraft>) => void;
+    adapters: AdapterOption[];
+    protocols: AdapterProtocol[];
+    secretSet?: boolean;
+    componentName?: string;
+    secrets?: ProjectConfig[];
+    onSaveSecret?: () => void;
+    savingSecret?: boolean;
+    models?: string[];
+    modelsLoading?: boolean;
+    modelsError?: string | null;
+    modelsLoaded?: boolean;
+    modelsWarming?: boolean;
+    onRefreshModels?: (force?: boolean) => void;
+}) {
+    const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
+    const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
+    // The adapter declares the form (ADR 0010); its inputs drive the controls.
+    const inputs = adapterInputs(adapters.find(a => a.id === draft.adapter));
     return (
         <>
             <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
@@ -611,11 +741,13 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
                     {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                 </TextField>
             </Stack>
-            {inputs.length > 0
-                ? inputs.map(renderInput)
-                : <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                    This adapter takes no configuration.
-                </Typography>}
+            <AdapterInputFields inputs={inputs} draft={draft} onChange={onChange}
+                keyPrefix={draft.adapter} canList={canList}
+                secretSet={secretSet} componentName={componentName} secrets={secrets}
+                onSaveSecret={onSaveSecret} savingSecret={savingSecret}
+                models={models} modelsLoading={modelsLoading} modelsError={modelsError}
+                modelsLoaded={modelsLoaded} modelsWarming={modelsWarming}
+                onRefreshModels={onRefreshModels} />
         </>
     );
 }
@@ -638,7 +770,10 @@ export default function AISystemSettings() {
     const [secrets, setSecrets] = useState<ProjectConfig[]>([]);
     const [savingSecret, setSavingSecret] = useState(false);
     const [adapters, setAdapters] = useState<AdapterOption[]>([]);
+    const [dataAdapters, setDataAdapters] = useState<DataAdapterOption[]>([]);
     const [protocols, setProtocols] = useState<AdapterProtocol[]>([]);
+    const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
+    const [addDataAdapterId, setAddDataAdapterId] = useState("");
     const [addResourceValue, setAddResourceValue] = useState("");
     const [sourceDatasetPid, setSourceDatasetPid] = useState("");
     const [addJsonValue, setAddJsonValue] = useState<{ features?: FeatureDraft[] }>({});
@@ -658,6 +793,8 @@ export default function AISystemSettings() {
     const [editName, setEditName] = useState("");
     const [editFile, setEditFile] = useState<File | undefined>();
     const [editEndpoint, setEditEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
+    const [editDataAdapter, setEditDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
+    const [editDataAdapterId, setEditDataAdapterId] = useState("");
     const [editModels, setEditModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
     const [editSecretSet, setEditSecretSet] = useState(false);
     const [editResourceValue, setEditResourceValue] = useState("");
@@ -667,6 +804,15 @@ export default function AISystemSettings() {
     const editFileInputRef = useRef<HTMLInputElement>(null);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
+
+    // The format a dataset/model's data adapter is auto-picked from: the file's
+    // suffix, or `hf`/`url` for a reference model.
+    const addDataFormat = type === "dataset"
+        ? fileFormat(file)
+        : type === "model"
+            ? (addReference.source === "file" ? fileFormat(file) : (addReference.source === "hf" ? "hf" : "url"))
+            : "";
+    const editDataFormat = editFile ? fileFormat(editFile) : (editTarget?.format ?? "");
 
     const fetchData = useCallback(async () => {
         if (!projectUUID) return;
@@ -712,14 +858,15 @@ export default function AISystemSettings() {
         return () => { cancelled = true; };
     }, [projectUUID, open, editTarget, loadSecrets]);
 
-    // The adapter catalogue for the endpoint form (ADR 0009): the endpoint
-    // adapters and the protocol registry (the Protocol field's options).
+    // The adapter catalogue (ADR 0009/0010): the endpoint adapters, the data
+    // adapters (for the dataset/model form) and the protocol registry.
     useEffect(() => {
         fetch(`${API_URL}/adapters`)
             .then((res) => (res.ok ? res.json() : null))
             .then((body) => {
                 if (!body) return;
                 setAdapters(adaptersFromCatalogue(body));
+                setDataAdapters(dataAdaptersFromCatalogue(body));
                 setProtocols(protocolsFromCatalogue(body));
             })
             .catch(() => { /* the dropdown simply stays empty */ });
@@ -888,7 +1035,7 @@ export default function AISystemSettings() {
             if (isEndpoint) {
                 payload = { ...payload, ...endpointPayload(type, addEndpoint) };
             } else if (isReferenceModel) {
-                payload = { ...payload, ...referencePayload(addReference) };
+                payload = { ...payload, ...referencePayload(addReference), ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
             } else {
                 payload.component_type = type;
                 if (type === "resource") {
@@ -897,6 +1044,9 @@ export default function AISystemSettings() {
                 if (type === "datashape") {
                     payload.source_dataset_pid = sourceDatasetPid;
                     payload.json_value = { features: addJsonValue.features ?? [] };
+                }
+                if (type === "dataset" || type === "model") {
+                    payload = { ...payload, ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
                 }
             }
             const res = await fetch(`${API_URL}/projects/${projectUUID}/components`, {
@@ -968,6 +1118,13 @@ export default function AISystemSettings() {
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
         setEditModels(EMPTY_MODEL_LISTING);
+        setEditDataAdapter({
+            url: c.url ?? "",
+            secret: "",
+            secretKey: c.secret_key ?? "",
+            adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
+        });
+        setEditDataAdapterId(c.adapter ?? "");
         setEditResourceValue(
             typeof (c.json_value ?? {}).value === "string"
                 ? String((c.json_value as Record<string, unknown>).value)
@@ -984,7 +1141,10 @@ export default function AISystemSettings() {
         try {
             let payload: Record<string, unknown> = { name: editName.trim() };
             if (editTarget.component_type === "endpoint") {
-                const kind = (editTarget.preset || "endpoint") as ComponentKind;
+                // An existing component may still carry the legacy preset `llm`;
+                // it edits as the plain endpoint path (its stored adapter wins).
+                const preset = editTarget.preset ?? "";
+                const kind = (preset in PRESET_ADAPTER ? preset : "endpoint") as ComponentKind;
                 payload = { ...payload, ...endpointPayload(kind, editEndpoint) };
             } else if (editTarget.component_type === "resource") {
                 payload.json_value = { value: editResourceValue };
@@ -992,6 +1152,8 @@ export default function AISystemSettings() {
                 payload.source_dataset_pid = editSourceDatasetPid;
                 const current = (editTarget.json_value ?? {}) as Record<string, unknown>;
                 payload.json_value = { ...current, features: editJsonValue.features ?? [] };
+            } else if (editTarget.component_type === "model" || editTarget.component_type === "dataset") {
+                payload = { ...payload, ...dataAdapterPayload(editDataAdapterId, editDataAdapter) };
             }
             const res = await fetch(`${API_URL}/components/${editTarget.pid}`, {
                 method: "PATCH",
@@ -1287,6 +1449,23 @@ export default function AISystemSettings() {
                                 </TextField>
                             </Stack>
                         )}
+                        {(type === "dataset" || type === "model") && (
+                            <DataAdapterFields
+                                format={addDataFormat}
+                                override={addDataAdapterId}
+                                onOverrideChange={(id) => {
+                                    setAddDataAdapterId(id);
+                                    setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                }}
+                                draft={addDataAdapter}
+                                onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                dataAdapters={dataAdapters}
+                                componentName={name}
+                                secrets={secrets}
+                                onSaveSecret={saveAddSecret}
+                                savingSecret={savingSecret}
+                            />
+                        )}
                         {ENDPOINT_KINDS.includes(type) && (
                             <EndpointFields
                                 draft={addEndpoint}
@@ -1363,6 +1542,23 @@ export default function AISystemSettings() {
                                 <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => editFileInputRef.current?.click()}>
                                     {editFile ? editFile.name : (editTarget.data ? "Replace file" : "Choose file")}
                                 </Button>
+                            )}
+                            {(editTarget.component_type === "model" || editTarget.component_type === "dataset") && (
+                                <DataAdapterFields
+                                    format={editDataFormat}
+                                    override={editDataAdapterId}
+                                    onOverrideChange={(id) => {
+                                        setEditDataAdapterId(id);
+                                        setEditDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                    }}
+                                    draft={editDataAdapter}
+                                    onChange={(patch) => setEditDataAdapter(prev => ({ ...prev, ...patch }))}
+                                    dataAdapters={dataAdapters}
+                                    componentName={editName}
+                                    secrets={secrets}
+                                    onSaveSecret={saveEditSecret}
+                                    savingSecret={savingSecret}
+                                />
                             )}
                             {editTarget.component_type === "endpoint" && (
                                 <EndpointFields

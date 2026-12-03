@@ -80,6 +80,12 @@ const DEFAULT_CATALOGUE = {
                     { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_url, _secret, _model] },
+                    { id: 'csv', kind: 'data', label: 'CSV', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
+                    { id: 'parquet', kind: 'data', label: 'Parquet', reads: ['parquet'], produces: ['table', 'records'], inputs: [] },
+                    { id: 'file', kind: 'data', label: 'Raw file', reads: ['*'], produces: ['file'], inputs: [] },
+                    { id: 'long-csv', kind: 'data', label: 'Long CSV', reads: ['csv'], produces: ['table'], inputs: [
+                        { key: 'id_column', label: 'Id column', target: 'config', widget: 'text' },
+                    ] },
                 ],
             },
         },
@@ -230,6 +236,14 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
     setter.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Attach a file to the dialog's hidden file input. */
+function chooseFile(name: string) {
+    const input = document.body.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['a,b\n1,2'], name, { type: 'text/csv' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 async function openEndpointDialog(typeLabel: string) {
@@ -939,5 +953,74 @@ describe('AISystemSettings endpoint form (ADR 0010 fixes)', () => {
         expect(document.body.textContent ?? '').toContain('Invalid JSON');
         await act(async () => { setFieldValue(headers, '{"X-Test": "1"}'); });
         expect(document.body.textContent ?? '').not.toContain('Invalid JSON');
+    });
+});
+
+describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
+    async function openDatasetDialog() {
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Type'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Dataset (file upload)').click(); });
+        await act(async () => {});
+    }
+
+    it('auto-picks the data adapter from the file format, and lets you override it', async () => {
+        await renderSettings();
+        await openDatasetDialog();
+        await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+
+        // Auto-picked from `.csv`; the override menu offers the format's adapters.
+        expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        expect(optionByText('Long CSV (long-csv)')).toBeTruthy();
+        // A parquet adapter cannot read csv, so it is not offered.
+        expect(() => optionByText('Parquet (parquet)')).toThrow();
+    });
+
+    it('renders a chosen data adapter\'s declared inputs (the shared registry)', async () => {
+        await renderSettings();
+        await openDatasetDialog();
+        await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Long CSV (long-csv)').click(); });
+        await act(async () => {});
+        // `long-csv` declares an `id_column` config input; it renders like an endpoint.
+        expect(inputByLabel('Id column')).toBeTruthy();
+    });
+
+    it('persists the data-adapter override and its config', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openDatasetDialog();
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
+        await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Long CSV (long-csv)').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('Id column'), 'record_id'); });
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as {
+            component_type?: string;
+            adapter?: string;
+            adapter_config?: Record<string, unknown>;
+        };
+        expect(body.component_type).toBe('dataset');
+        expect(body.adapter).toBe('long-csv');
+        expect(body.adapter_config).toEqual({ id_column: 'record_id' });
     });
 });

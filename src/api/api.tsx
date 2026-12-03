@@ -130,25 +130,60 @@ export interface AdapterOption {
 
 /** Flatten the adapter catalogue (GET /adapters) to its endpoint adapters. */
 export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
+    return flattenAdapters(body, "endpoint").map((a) => ({
+        id: a.id,
+        label: a.label,
+        speaks: a.speaks || "",
+        serves: a.serves || [],
+        config_schema: a.config_schema,
+        inputs: a.inputs ?? [],
+    }));
+}
+
+/** One data adapter from the catalogue (ADR 0009/0010): what it reads, what it
+ *  produces, and the form it declares (``inputs``). */
+export interface DataAdapterOption {
+    id: string;
+    label: string;
+    reads: string[];
+    produces: string[];
+    config_schema?: Record<string, unknown>;
+    inputs: AdapterInputManifest[];
+}
+
+/** Flatten the adapter catalogue (GET /adapters) to its data adapters. */
+export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
+    return flattenAdapters(body, "data").map((a) => ({
+        id: a.id,
+        label: a.label,
+        reads: a.reads ?? [],
+        produces: a.produces ?? [],
+        config_schema: a.config_schema,
+        inputs: a.inputs ?? [],
+    }));
+}
+
+interface RawAdapterManifest {
+    id?: string;
+    kind?: string;
+    label?: string;
+    speaks?: string;
+    serves?: string[];
+    reads?: string[];
+    produces?: string[];
+    config_schema?: Record<string, unknown>;
+    inputs?: AdapterInputManifest[];
+}
+
+/** Every adapter manifest of a kind, from every package/version. */
+function flattenAdapters(body: unknown, kind: string): (RawAdapterManifest & { id: string; label: string })[] {
     const packages = (body as { packages?: Record<string, Record<string, { adapters?: unknown[] }>> })?.packages ?? {};
-    const out: AdapterOption[] = [];
+    const out: (RawAdapterManifest & { id: string; label: string })[] = [];
     for (const versions of Object.values(packages)) {
         for (const entry of Object.values(versions)) {
             for (const raw of entry.adapters ?? []) {
-                const a = raw as {
-                    id?: string; kind?: string; label?: string; speaks?: string; serves?: string[];
-                    config_schema?: Record<string, unknown>; inputs?: AdapterInputManifest[];
-                };
-                if (a.kind === "endpoint" && a.id) {
-                    out.push({
-                        id: a.id,
-                        label: a.label || a.id,
-                        speaks: a.speaks || "",
-                        serves: a.serves || [],
-                        config_schema: a.config_schema,
-                        inputs: a.inputs ?? [],
-                    });
-                }
+                const a = raw as RawAdapterManifest;
+                if (a.kind === kind && a.id) out.push({ ...a, id: a.id, label: a.label || a.id });
             }
         }
     }
