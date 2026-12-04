@@ -352,6 +352,32 @@ export const deleteProjectConfig = async (projectPid: string, settingPid: string
     if (!res.ok) throw new Error('Failed to delete project setting');
 };
 
+/** The result of a source-descriptor existence check (ADR 0014). */
+export interface SourceValidation {
+    exists: boolean;
+    status: number | null;
+    format: string | null;
+    error: string | null;
+}
+
+/** Check a source descriptor's target exists (a UI affordance). The token is the
+ *  typed value or a stored project secret's key; the backend decrypts it. */
+export const validateSource = async (
+    projectPid: string,
+    body: { source: string; source_config: Record<string, unknown>; secret?: string; secret_key?: string },
+): Promise<SourceValidation> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/sources/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+        const detail = (await res.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(detail?.detail ?? `Could not validate the source (HTTP ${res.status})`);
+    }
+    return await res.json() as SourceValidation;
+};
+
 export const deriveFeaturesFromDataset = async (projectPid: string, sourceDatasetPid: string): Promise<{ features?: unknown[] }> => {
     const res = await fetch(`${API_URL}/project/settings/${projectPid}/derive-features?source_dataset_pid=${sourceDatasetPid}`, {method: 'POST'});
     if (!res.ok) throw new Error('Failed to derive datashape');

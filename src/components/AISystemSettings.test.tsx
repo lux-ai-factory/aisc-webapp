@@ -49,6 +49,7 @@ interface MockOptions {
     listing?: { models: string[]; error: string | null };
     warming?: { models: string[]; error: string | null };
     catalogue?: unknown;
+    sourceValidation?: { exists: boolean; status: number | null; format: string | null; error: string | null };
 }
 
 function json(body: unknown, status = 200) {
@@ -84,7 +85,6 @@ const DEFAULT_CATALOGUE = {
                     { id: 'csv', kind: 'data', label: 'CSV', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
                     { id: 'parquet', kind: 'data', label: 'Parquet', reads: ['parquet'], produces: ['table', 'records'], inputs: [] },
                     { id: 'onnx', kind: 'data', label: 'ONNX', reads: ['onnx'], produces: ['onnx-session'], inputs: [] },
-                    { id: 'file', kind: 'data', label: 'Raw file', reads: ['*'], produces: ['file'], inputs: [] },
                     { id: 'long-csv', kind: 'data', label: 'Long CSV', reads: ['csv'], produces: ['table'], inputs: [
                         { key: 'id_column', label: 'Id column', target: 'config', widget: 'text' },
                     ] },
@@ -121,6 +121,9 @@ function mockFetch(options: MockOptions = {}) {
                 return json({ status: 'warming', models: [], error: null, job_id: 'j1' }, 202);
             }
             return json(listing);
+        }
+        if (url.includes('/sources/validate')) {
+            return json(options.sourceValidation ?? { exists: true, status: 200, format: 'onnx', error: null });
         }
         if (url.includes('/project/settings/')) {
             if (init?.method === 'POST') {
@@ -251,6 +254,11 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
     setter.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Blur a field (React's onBlur listens for the native `focusout`). */
+function blurField(el: HTMLElement) {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
 }
 
 /** Attach a file to the dialog's hidden file input. */
@@ -652,7 +660,7 @@ describe('AISystemSettings data origins', () => {
         await act(async () => {});
     }
 
-    it('creates a model from the http source, defaulting the format from the URL', async () => {
+    it('creates a model from the http source, auto-picking the reader', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
@@ -667,8 +675,12 @@ describe('AISystemSettings data origins', () => {
         // The source's declared Inputs render (URL + token).
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
         await act(async () => {});
-        // The Format select defaults from the URL extension.
-        expect(comboboxByLabel('Format').textContent ?? '').toContain('onnx');
+        // The reader is auto-picked from the format; no manual Format/Adapter in the
+        // standard path (they are under Advanced).
+        expect(() => comboboxByLabel('Format')).toThrow();
+        expect(() => comboboxByLabel('Data adapter')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Reader:');
+        expect(document.body.textContent ?? '').toContain('onnx');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -690,6 +702,46 @@ describe('AISystemSettings data origins', () => {
         )).toBe(false);
     });
 
+    it('blocks a source descriptor whose format has no reader', async () => {
+        const fetch = mockFetch();
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openDataDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'bad'); });
+        await act(async () => { openCombobox('Source'); });
+        await act(async () => {});
+        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.unknownext'); });
+        await act(async () => {});
+
+        expect(document.body.textContent ?? '').toContain('No adapter exists for this filetype');
+        expect(buttonByText('Add').disabled).toBe(true);
+    });
+
+    it('checks the source on blur and shows the result', async () => {
+        const fetch = mockFetch({
+            sourceValidation: { exists: true, status: 200, format: 'csv', error: null },
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openDataDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
+        await act(async () => { openCombobox('Source'); });
+        await act(async () => {});
+        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
+        await act(async () => {});
+        await act(async () => { blurField(inputByLabel('URL')); });
+        await act(async () => {});
+
+        expect((fetch.mock.calls as [string, RequestInit?][]).some(
+            ([url]) => url.includes('/sources/validate'),
+        )).toBe(true);
+        expect(document.body.textContent ?? '').toContain('File found');
+    });
+
     it('creates a dataset from the upload source (the default)', async () => {
         const fetch = mockFetch({});
         vi.stubGlobal('fetch', fetch);
@@ -698,6 +750,9 @@ describe('AISystemSettings data origins', () => {
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+        // The reader is auto-derived from the file suffix.
+        expect(document.body.textContent ?? '').toContain('Reader:');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -1032,7 +1087,10 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
 
-        // The select is visible (not under Advanced); auto-picked from `.csv`.
+        // The reader is auto-picked and shown; the override is under Advanced.
+        expect(document.body.textContent ?? '').toContain('Reader:');
+        await openAdvanced();
+        // The override select is auto-picked from `.csv`.
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
         // The outline label is shrunk, so it never overlaps the rendered value.
         const dataAdapterLabel = Array.from(document.body.querySelectorAll('label')).find(
@@ -1051,12 +1109,13 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
+        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
         await act(async () => {});
-        // `long-csv` declares an `id_column` config input; it renders (under
-        // Advanced) like an endpoint.
+        // `long-csv` declares an `id_column` config input; it renders (under the
+        // reader's own Advanced) like an endpoint.
         await openAdvanced();
         expect(inputByLabel('Id column')).toBeTruthy();
     });
@@ -1069,6 +1128,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
+        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
