@@ -234,18 +234,15 @@ export const DEFAULT_COMMENT_SIZE = { w: 5, h: 3 } as const;
  *  a new line (avoids squeezing charts into slivers). */
 const SCALE_MIN_COLS = 4;
 
-/** Scale a layout to another column count. Original rows are preserved; the
- *  charts of a row split the full page width evenly and wrap to a new line as
- *  soon as each would fall below SCALE_MIN_COLS. Lines always fill the page
- *  width (no leftover gaps), vertical order is kept. */
+/** Preserve proportional sizes and positions; wrap crowded rows on small screens. */
 export function scaleLayout(layout: GridItemLayout[], fromCols: number, toCols: number): GridItemLayout[] {
     if (toCols === fromCols) return layout;
     const ratio = toCols / fromCols;
-    const scaled = layout.map((l) => ({
-        ...l,
-        x: Math.round(l.x * ratio),
-        w: Math.max(l.minW ?? 2, Math.min(Math.round(l.w * ratio), toCols)),
-    }));
+    const scaled = layout.map((l) => {
+        const x = Math.round(l.x * ratio);
+        const w = Math.min(toCols, Math.max(l.minW ?? 2, Math.round((l.x + l.w) * ratio) - x));
+        return { ...l, x: Math.min(x, toCols - w), w };
+    });
     // group into rows by original start-y (scaling never changes y), keep order
     const sorted = [...scaled].sort((a, b) => a.y - b.y || a.x - b.x);
     const rows: GridItemLayout[][] = [];
@@ -258,6 +255,12 @@ export function scaleLayout(layout: GridItemLayout[], fromCols: number, toCols: 
     let y = 0;
     for (const row of rows) {
         const items = [...row].sort((a, b) => a.x - b.x);
+        y = Math.max(y, row[0].y);
+        if (items.length * SCALE_MIN_COLS <= toCols) {
+            out.push(...items.map((item) => ({ ...item, y })));
+            y += Math.max(...items.map((item) => item.h));
+            continue;
+        }
         let start = 0;
         while (start < items.length) {
             // as many charts per line as can each keep at least SCALE_MIN_COLS

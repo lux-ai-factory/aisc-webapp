@@ -164,11 +164,24 @@ describe('scaleLayout', () => {
         ]);
     });
 
-    it('lets a lone widget fill the whole page width on narrower breakpoints', () => {
+    it('preserves a lone widget’s proportional width on narrower breakpoints', () => {
         const md = scaleLayout([l('w', 0, 0, 12, 9)], 24, 12);
-        expect(md[0]).toMatchObject({ x: 0, w: 12 });
+        expect(md[0]).toMatchObject({ x: 0, w: 6 });
         const tiny = scaleLayout([l('w', 20, 0, 4, 9)], 24, 4);
         expect(tiny[0].x + tiny[0].w).toBeLessThanOrEqual(4);
+    });
+
+    it('preserves unequal widths and gaps when a row fits', () => {
+        const lg = [l('a', 0, 0, 6, 9), l('b', 12, 0, 12, 9)];
+        expect(scaleLayout(lg, 24, 12)).toEqual([
+            l('a', 0, 0, 3, 9), l('b', 6, 0, 6, 9),
+        ]);
+    });
+
+    it('keeps rounded adjacent edges together and clamps oversized minimum widths', () => {
+        const scaled = scaleLayout([l('a', 0, 0, 3, 9), l('b', 3, 0, 3, 9)], 24, 20);
+        expect(scaled[0].x + scaled[0].w).toBe(scaled[1].x);
+        expect(scaleLayout([l('w', 0, 0, 12, 9, 6)], 24, 4)[0].w).toBe(4);
     });
 
     it('wraps a packed row to new lines and refills each line instead of squeezing', () => {
