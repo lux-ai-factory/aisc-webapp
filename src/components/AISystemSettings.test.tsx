@@ -65,13 +65,6 @@ const _url = { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', 
 const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
 const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
 const _headers = { key: 'headers', label: 'Headers', target: 'config', widget: 'json' };
-const _remoteInputs = [
-    { key: 'source', label: 'Source', target: 'config', widget: 'select', options: ['hf', 'url'], default: 'url' },
-    { key: 'repo_id', label: 'Hugging Face repo id', target: 'config', widget: 'text' },
-    { key: 'url', label: 'URL', target: 'config', widget: 'url' },
-    { key: 'filename', label: 'Filename', target: 'config', widget: 'text' },
-    { key: 'token_env', label: 'Token (env var name)', target: 'config', widget: 'text' },
-];
 const DEFAULT_CATALOGUE = {
     protocols: [
         { id: 'openai-chat', label: 'OpenAI-compatible chat', face: true },
@@ -103,7 +96,6 @@ const DEFAULT_CATALOGUE = {
                 source: 'local',
                 adapters: [
                     { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
-                    { id: 'remote', kind: 'data', label: 'Remote model / dataset', reads: ['hf', 'url'], produces: ['onnx-session', 'table', 'records'], inputs: _remoteInputs },
                 ],
             },
         },
@@ -645,8 +637,8 @@ describe('AISystemSettings shared endpoint secret picker', () => {
     });
 });
 
-describe('AISystemSettings remote references', () => {
-    async function openRemoteDialog(label: string) {
+describe('AISystemSettings data origins', () => {
+    async function openDataDialog(label: string) {
         await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
@@ -655,20 +647,21 @@ describe('AISystemSettings remote references', () => {
         await act(async () => {});
     }
 
-    it('creates a Hugging Face remote model from the adapter declared inputs', async () => {
+    it('creates a model from a URL origin, defaulting the format from the URL', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openRemoteDialog('Remote model (URL / Hugging Face)');
+        await openDataDialog('Model');
 
-        // The form is the remote adapter's declared Inputs (no bespoke fields).
-        await act(async () => { setInputValue(inputByLabel('Name'), 'HF model'); });
-        await act(async () => { openCombobox('Source'); });
+        await act(async () => { setInputValue(inputByLabel('Name'), 'remote model'); });
+        await act(async () => { openCombobox('Origin'); });
         await act(async () => {});
-        await act(async () => { optionByText('hf').click(); });
+        await act(async () => { optionByText('From URL').click(); });
         await act(async () => {});
-        await act(async () => { setInputValue(inputByLabel('Hugging Face repo id'), 'acme/onnx'); });
-        await act(async () => { setInputValue(inputByLabel('Filename'), 'model.onnx'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
+        await act(async () => {});
+        // The Format select defaults from the URL extension.
+        expect(comboboxByLabel('Format').textContent ?? '').toContain('onnx');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -678,30 +671,25 @@ describe('AISystemSettings remote references', () => {
         expect(call).toBeTruthy();
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('model');
-        expect(body.format).toBe('hf');
-        expect(body.data).toBe('');
-        expect(body.adapter).toBe('remote');
-        expect(body.adapter_config).toMatchObject({
-            source: 'hf', repo_id: 'acme/onnx', filename: 'model.onnx',
-        });
-        // no file upload is attempted for a reference
+        expect(body.source).toBe('url');
+        expect(body.format).toBe('onnx');
+        expect(body.data).toBeUndefined();
+        expect(body.url).toBe('https://example.test/model.onnx');
+        // No bespoke remote adapter; no file upload for a URL origin.
+        expect(body.adapter).toBeUndefined();
         expect((fetch.mock.calls as [string, RequestInit?][]).some(
             ([url]) => url.includes('/data'),
         )).toBe(false);
     });
 
-    it('creates a URL remote dataset through the same adapter', async () => {
-        const fetch = mockFetch();
+    it('creates a dataset from an uploaded file (the default origin)', async () => {
+        const fetch = mockFetch({});
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openRemoteDialog('Remote dataset (URL / Hugging Face)');
+        await openDataDialog('Dataset');
 
-        await act(async () => { setInputValue(inputByLabel('Name'), 'URL data'); });
-        await act(async () => { openCombobox('Source'); });
-        await act(async () => {});
-        await act(async () => { optionByText('url').click(); });
-        await act(async () => {});
-        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
+        await act(async () => { chooseFile('data.csv'); });
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -710,10 +698,8 @@ describe('AISystemSettings remote references', () => {
         );
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('dataset');
-        expect(body.format).toBe('url');
-        expect(body.data).toBe('');
-        expect(body.adapter).toBe('remote');
-        expect(body.adapter_config).toMatchObject({ source: 'url', url: 'https://example.test/data.csv' });
+        expect(body.source).toBe('upload');
+        expect(body.data).toBeUndefined();
     });
 });
 
@@ -987,19 +973,19 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
             .map((el) => (el.textContent ?? '').trim());
         expect(subheaders).toContain('Data');
         expect(subheaders).toContain('Endpoint');
-        // The data type labels no longer hardcode the adapter formats (item 5).
-        expect(optionByText('Dataset file')).toBeTruthy();
-        expect(optionByText('Model file')).toBeTruthy();
-        expect(optionByText('Remote model (URL / Hugging Face)')).toBeTruthy();
-        expect(optionByText('Remote dataset (URL / Hugging Face)')).toBeTruthy();
+        // The data type labels are plain kind names (ADR 0013); origin is a toggle.
+        expect(optionByText('Dataset')).toBeTruthy();
+        expect(optionByText('Model')).toBeTruthy();
         expect(optionByText('LLM / chat endpoint')).toBeTruthy();
         expect(optionByText('Custom adapter…')).toBeTruthy();
-        // The old labels are gone.
+        // The old labels and the separate remote entries are gone.
         expect(options).not.toContain('Dataset (file upload)');
         expect(options).not.toContain('Custom endpoint');
         expect(options).not.toContain('Dataset file (CSV / TSV / Parquet)');
         expect(options).not.toContain('ONNX model (file)');
         expect(options).not.toContain('Model from a URL / Hugging Face');
+        expect(options).not.toContain('Remote model (URL / Hugging Face)');
+        expect(options).not.toContain('Remote dataset (URL / Hugging Face)');
         // The Resource component type was dropped (ADR 0012).
         expect(options).not.toContain('Resource (generic reference)');
     });
@@ -1023,7 +1009,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
         await act(async () => {});
-        await act(async () => { optionByText('Dataset file').click(); });
+        await act(async () => { optionByText('Dataset').click(); });
         await act(async () => {});
     }
 

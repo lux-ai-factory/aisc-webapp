@@ -8,6 +8,8 @@ export interface AIComponent {
     data: string;
     file_size: number | null;
     format?: string;
+    /** A data component's origin (ADR 0013): an uploaded artifact or a remote URL. */
+    source?: 'upload' | 'url';
     source_dataset_pid?: string | null;
     json_value?: Record<string, unknown>;
     // endpoint components (ADR 0009)
@@ -24,14 +26,12 @@ export interface AIComponent {
     secret_headers?: string[];
 }
 
-/** A model/dataset component that points at a source (a Hugging Face repo or a
- * download URL) instead of carrying an uploaded file. Its descriptor lives in
- * `json_value` and/or the resolved data adapter's `adapter_config`; `data` is
- * empty (ADR 0009/0012). */
+/** A model/dataset component whose bytes come from a remote URL (ADR 0013) rather
+ * than an uploaded artifact. The origin is `source`; `data` is empty. */
 export function isReferenceComponent(c: AIComponent): boolean {
     return (c.component_type === 'model' || c.component_type === 'dataset')
         && !c.data
-        && (!!c.adapter || (!!c.json_value && Object.keys(c.json_value).length > 0));
+        && (c.source === 'url' || (!!c.json_value && Object.keys(c.json_value).length > 0));
 }
 
 export interface AISystem {
