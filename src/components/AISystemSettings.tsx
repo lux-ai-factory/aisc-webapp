@@ -307,21 +307,24 @@ function rawExtension(value: string): string {
     return ext.length <= 32 && /^[a-z0-9]+$/.test(ext) ? ext : "";
 }
 
-/** The format a source descriptor implies: its filename first, then its URL. */
-function descriptorFormat(descriptor: Record<string, unknown>): string {
-    for (const candidate of [descriptor.filename, descriptor.url]) {
-        const fmt = rawExtension(String(candidate ?? ""));
-        if (fmt) return fmt;
+/** The format a source descriptor implies, and where it came from: its filename
+ *  first, then its URL. */
+function descriptorFormatInfo(descriptor: Record<string, unknown>): { format: string; from: string } {
+    for (const [key, label] of [["filename", "the file name"], ["url", "the URL"]] as const) {
+        const fmt = rawExtension(String(descriptor[key] ?? ""));
+        if (fmt) return { format: fmt, from: label };
     }
-    return "";
+    return { format: "", from: "" };
 }
 
-/** The data (reader) adapters that fit a format, best first: an exact ``reads``
- *  match, then a ``*`` catch-all. Mirrors the backend's ``resolve_data_adapter``. */
-function autoReaderAdapters(format: string, adapters: DataAdapterOption[]): DataAdapterOption[] {
-    if (!format) return [];
-    const exact = adapters.filter((a) => a.reads.includes(format));
-    return [...exact, ...adapters.filter((a) => !a.reads.includes(format) && a.reads.includes("*"))];
+/** The read-only derived format (ADR 0014). The format is not a user choice: it
+ *  comes from the file name/URL and is what the reader is auto-picked from. */
+function FormatCaption({ format, from }: { format: string; from: string }) {
+    return (
+        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
+            {format ? `Format: ${format} — from ${from}` : "Format: (unknown)"}
+        </Typography>
+    );
 }
 
 /** The source control shared by the Add and Edit data forms (ADR 0014). The source
@@ -721,9 +724,10 @@ function dataAdaptersForFormat(format: string, adapters: DataAdapterOption[]): D
     return adapters.filter((a) => a.reads.includes(f) || a.reads.includes("*"));
 }
 
-/** The dataset/model form's data-adapter control (ADR 0009/0010): the adapter the
- *  format auto-picks, an optional override, and the chosen adapter's declared
- *  inputs (rendered by the same registry as the endpoint form). */
+/** The dataset/model form's single reader control (ADR 0009/0010/0014): the
+ *  adapter the format auto-picks, defaulted to it and overridable when several
+ *  readers read the same format, plus the chosen adapter's declared inputs
+ *  (rendered by the same registry as the endpoint form, under Advanced). */
 function DataAdapterFields({ format, override, onOverrideChange, draft, onChange, dataAdapters, secretSet, componentName, secrets, onSaveSecret, savingSecret }: {
     format: string;
     override: string;
@@ -739,33 +743,23 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
 }) {
     const [showAdvanced, setShowAdvanced] = useState(false);
     const auto = autoDataAdapter(format, dataAdapters);
+    // Default the single select to the auto-picked reader; an explicit choice
+    // becomes the stored override (otherwise the backend keeps auto-picking).
     const chosenId = override || auto?.id || "";
     const chosen = dataAdapters.find((a) => a.id === chosenId);
     const inputs = adapterInputs(chosen);
     const options = dataAdaptersForFormat(format, dataAdapters);
+    if (options.length === 0) return null;
     return (
         <>
-            {/* The adapter picker is always visible (the user chooses among the
-                adapters that read the format); its declared inputs are noise and
-                stay under Advanced. */}
-            <TextField select label="Data adapter" value={override}
-                // `displayEmpty` + `renderValue` show "Auto (…)" before a choice;
-                // force the outline label to shrink so it never overlaps the value.
+            <TextField select label="Data adapter" value={chosenId}
+                // The reader is derived from the format; the user only changes it
+                // when several readers read the same format. Force the outline
+                // label to shrink so it never overlaps the value.
                 slotProps={{ inputLabel: { shrink: true } }}
-                SelectProps={{
-                    displayEmpty: true,
-                    renderValue: (v) => {
-                        const id = String(v ?? "");
-                        if (!id) return `Auto${auto ? ` (${auto.label})` : ""}`;
-                        return options.find((o) => o.id === id)?.label ?? id;
-                    },
-                }}
                 onChange={(e) => onOverrideChange(e.target.value)}
-                helperText={format
-                    ? `Auto-picked from “${format}”${auto ? `: ${auto.label}` : ""}`
-                    : "Auto-picked from the uploaded file’s format"}
+                helperText={auto ? `Auto-picked from the format: ${auto.label}` : "Reads this format"}
                 sx={{ mt: 1 }}>
-                <MenuItem value="">Auto{auto ? ` (${auto.label})` : ""}</MenuItem>
                 {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
             </TextField>
             {inputs.length > 0 && (
@@ -891,7 +885,6 @@ export default function AISystemSettings() {
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
     const [addSourceId, setAddSourceId] = useState<string>(UPLOAD_SOURCE_ID);
     const [addSourceDraft, setAddSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
-    const [addReaderAdvanced, setAddReaderAdvanced] = useState(false);
     const [addSourceCheck, setAddSourceCheck] = useState<SourceValidation | null>(null);
     const [addChecking, setAddChecking] = useState(false);
     const [sourceDatasetPid, setSourceDatasetPid] = useState("");
@@ -916,7 +909,6 @@ export default function AISystemSettings() {
     const [editDataAdapterId, setEditDataAdapterId] = useState("");
     const [editSourceId, setEditSourceId] = useState<string>(UPLOAD_SOURCE_ID);
     const [editSourceDraft, setEditSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
-    const [editReaderAdvanced, setEditReaderAdvanced] = useState(false);
     const [editSourceCheck, setEditSourceCheck] = useState<SourceValidation | null>(null);
     const [editChecking, setEditChecking] = useState(false);
     const [editModels, setEditModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
@@ -930,21 +922,22 @@ export default function AISystemSettings() {
 
     // The reader (a data adapter) is auto-picked from the format (ADR 0014): the
     // file suffix for an upload, the source descriptor's filename/URL otherwise.
-    const addReaderFormat = addSourceId === UPLOAD_SOURCE_ID
-        ? fileFormat(file)
-        : descriptorFormat(addSourceDraft.adapterConfig);
-    const addReaderOptions = autoReaderAdapters(addReaderFormat, dataAdapters);
-    const addReaderError = addReaderFormat && addReaderOptions.length === 0
+    // The format is derived, not chosen; the single adapter control defaults to it.
+    const addReaderInfo = addSourceId === UPLOAD_SOURCE_ID
+        ? { format: fileFormat(file), from: "the file name" }
+        : descriptorFormatInfo(addSourceDraft.adapterConfig);
+    const addReaderFormat = addReaderInfo.format;
+    const addReaderError = addReaderFormat
+        && dataAdaptersForFormat(addReaderFormat, dataAdapters).length === 0
         ? "No adapter exists for this filetype" : null;
-    const addReaderLabel = addReaderOptions[0]?.label ?? addReaderFormat;
 
-    const editReaderFormat = editSourceId === UPLOAD_SOURCE_ID
-        ? (editFile ? fileFormat(editFile) : (editTarget?.format ?? ""))
-        : descriptorFormat(editSourceDraft.adapterConfig);
-    const editReaderOptions = autoReaderAdapters(editReaderFormat, dataAdapters);
-    const editReaderError = editReaderFormat && editReaderOptions.length === 0
+    const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
+        ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
+        : descriptorFormatInfo(editSourceDraft.adapterConfig);
+    const editReaderFormat = editReaderInfo.format;
+    const editReaderError = editReaderFormat
+        && dataAdaptersForFormat(editReaderFormat, dataAdapters).length === 0
         ? "No adapter exists for this filetype" : null;
-    const editReaderLabel = editReaderOptions[0]?.label ?? editReaderFormat;
 
     const fetchData = useCallback(async () => {
         if (!projectUUID) return;
@@ -1173,7 +1166,6 @@ export default function AISystemSettings() {
         setAddDataAdapterId("");
         setAddSourceId(UPLOAD_SOURCE_ID);
         setAddSourceDraft(EMPTY_ADAPTER_INPUT);
-        setAddReaderAdvanced(false);
         setAddSourceCheck(null);
         setAddChecking(false);
         setSourceDatasetPid("");
@@ -1322,7 +1314,6 @@ export default function AISystemSettings() {
             secretKey: c.secret_key ?? "",
             adapterConfig: (c.source_config ?? {}) as Record<string, unknown>,
         });
-        setEditReaderAdvanced(false);
         setEditSourceCheck(null);
         setEditChecking(false);
         setEditSourceDatasetPid(c.source_dataset_pid ?? "");
@@ -1646,37 +1637,27 @@ export default function AISystemSettings() {
                                     onDescriptorBlur={checkAddSource}
                                     status={sourceStatusNode(addChecking, addSourceCheck)}
                                 />
-                                {addReaderError ? (
+                                <FormatCaption format={addReaderFormat} from={addReaderInfo.from} />
+                                {addReaderError && (
                                     <Typography variant="caption" color="error" sx={{ mt: 0.5, display: "block" }}>
                                         {addReaderError}
                                     </Typography>
-                                ) : addReaderFormat ? (
-                                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
-                                        Reader: {addReaderLabel} ({addReaderFormat})
-                                    </Typography>
-                                ) : null}
-                                <Box sx={{ mt: 0.5 }}>
-                                    <Button size="small" onClick={() => setAddReaderAdvanced(v => !v)}>
-                                        {addReaderAdvanced ? "Hide advanced" : "Advanced"}
-                                    </Button>
-                                    {addReaderAdvanced && (
-                                        <DataAdapterFields
-                                            format={addReaderFormat}
-                                            override={addDataAdapterId}
-                                            onOverrideChange={(id) => {
-                                                setAddDataAdapterId(id);
-                                                setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
-                                            }}
-                                            draft={addDataAdapter}
-                                            onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
-                                            dataAdapters={dataAdapters}
-                                            componentName={name}
-                                            secrets={secrets}
-                                            onSaveSecret={saveAddSecret}
-                                            savingSecret={savingSecret}
-                                        />
-                                    )}
-                                </Box>
+                                )}
+                                <DataAdapterFields
+                                    format={addReaderFormat}
+                                    override={addDataAdapterId}
+                                    onOverrideChange={(id) => {
+                                        setAddDataAdapterId(id);
+                                        setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                    }}
+                                    draft={addDataAdapter}
+                                    onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                    dataAdapters={dataAdapters}
+                                    componentName={name}
+                                    secrets={secrets}
+                                    onSaveSecret={saveAddSecret}
+                                    savingSecret={savingSecret}
+                                />
                             </>
                         )}
                         {ENDPOINT_KINDS.includes(type) && (
@@ -1769,37 +1750,27 @@ export default function AISystemSettings() {
                                         onDescriptorBlur={checkEditSource}
                                         status={sourceStatusNode(editChecking, editSourceCheck)}
                                     />
-                                    {editReaderError ? (
+                                    <FormatCaption format={editReaderFormat} from={editReaderInfo.from} />
+                                    {editReaderError && (
                                         <Typography variant="caption" color="error" sx={{ mt: 0.5, display: "block" }}>
                                             {editReaderError}
                                         </Typography>
-                                    ) : editReaderFormat ? (
-                                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
-                                            Reader: {editReaderLabel} ({editReaderFormat})
-                                        </Typography>
-                                    ) : null}
-                                    <Box sx={{ mt: 0.5 }}>
-                                        <Button size="small" onClick={() => setEditReaderAdvanced(v => !v)}>
-                                            {editReaderAdvanced ? "Hide advanced" : "Advanced"}
-                                        </Button>
-                                        {editReaderAdvanced && (
-                                            <DataAdapterFields
-                                                format={editReaderFormat}
-                                                override={editDataAdapterId}
-                                                onOverrideChange={(id) => {
-                                                    setEditDataAdapterId(id);
-                                                    setEditDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
-                                                }}
-                                                draft={editDataAdapter}
-                                                onChange={(patch) => setEditDataAdapter(prev => ({ ...prev, ...patch }))}
-                                                dataAdapters={dataAdapters}
-                                                componentName={editName}
-                                                secrets={secrets}
-                                                onSaveSecret={saveEditSecret}
-                                                savingSecret={savingSecret}
-                                            />
-                                        )}
-                                    </Box>
+                                    )}
+                                    <DataAdapterFields
+                                        format={editReaderFormat}
+                                        override={editDataAdapterId}
+                                        onOverrideChange={(id) => {
+                                            setEditDataAdapterId(id);
+                                            setEditDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                        }}
+                                        draft={editDataAdapter}
+                                        onChange={(patch) => setEditDataAdapter(prev => ({ ...prev, ...patch }))}
+                                        dataAdapters={dataAdapters}
+                                        componentName={editName}
+                                        secrets={secrets}
+                                        onSaveSecret={saveEditSecret}
+                                        savingSecret={savingSecret}
+                                    />
                                 </>
                             )}
                             {editTarget.component_type === "endpoint" && (

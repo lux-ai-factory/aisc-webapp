@@ -675,12 +675,11 @@ describe('AISystemSettings data origins', () => {
         // The source's declared Inputs render (URL + token).
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
         await act(async () => {});
-        // The reader is auto-picked from the format; no manual Format/Adapter in the
-        // standard path (they are under Advanced).
+        // The format is derived (read-only); the single reader control defaults to
+        // the auto-picked adapter. There is no manual Format select.
         expect(() => comboboxByLabel('Format')).toThrow();
-        expect(() => comboboxByLabel('Data adapter')).toThrow();
-        expect(document.body.textContent ?? '').toContain('Reader:');
-        expect(document.body.textContent ?? '').toContain('onnx');
+        expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('ONNX');
+        expect(document.body.textContent ?? '').toContain('Format: onnx');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -716,6 +715,8 @@ describe('AISystemSettings data origins', () => {
         await act(async () => {});
 
         expect(document.body.textContent ?? '').toContain('No adapter exists for this filetype');
+        // No reader fits, so there is no adapter control at all.
+        expect(() => comboboxByLabel('Data adapter')).toThrow();
         expect(buttonByText('Add').disabled).toBe(true);
     });
 
@@ -751,8 +752,9 @@ describe('AISystemSettings data origins', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        // The reader is auto-derived from the file suffix.
-        expect(document.body.textContent ?? '').toContain('Reader:');
+        // The format is derived from the file suffix; the reader is auto-picked.
+        expect(document.body.textContent ?? '').toContain('Format: csv');
+        expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -1087,10 +1089,10 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
 
-        // The reader is auto-picked and shown; the override is under Advanced.
-        expect(document.body.textContent ?? '').toContain('Reader:');
-        await openAdvanced();
-        // The override select is auto-picked from `.csv`.
+        // The format is derived, read-only info; the single reader control defaults
+        // to the auto-picked adapter (no manual Format select).
+        expect(() => comboboxByLabel('Format')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Format: csv');
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
         // The outline label is shrunk, so it never overlaps the rendered value.
         const dataAdapterLabel = Array.from(document.body.querySelectorAll('label')).find(
@@ -1109,13 +1111,13 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        await openAdvanced();
+        // The single reader control is visible; choose the other csv reader.
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
         await act(async () => {});
-        // `long-csv` declares an `id_column` config input; it renders (under the
-        // reader's own Advanced) like an endpoint.
+        // `long-csv` declares an `id_column` config input; it renders under the
+        // reader's own Advanced.
         await openAdvanced();
         expect(inputByLabel('Id column')).toBeTruthy();
     });
@@ -1128,7 +1130,6 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
