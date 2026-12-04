@@ -541,7 +541,9 @@ describe('AISystemSettings LLM endpoint form', () => {
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
 
-        expect(inputByLabel('Protocol').value).toBe('website');
+        // The protocol is derived from the adapter's `speaks` and shown as text.
+        expect(() => inputByLabel('Protocol')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Protocol: website');
     });
 
     it('saves a typed key as a project secret and selects it', async () => {
@@ -918,30 +920,26 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
         expect(fieldByLabel('Headers')).toBeTruthy();
     });
 
-    it('reveals the adapter picker and a derived, disabled protocol for Custom', async () => {
+    it('shows the protocol as read-only text (not a select) for Custom', async () => {
         await renderSettings();
         await openEndpointDialog('Custom adapter…');
+        // No Protocol control before an adapter is chosen; a hint explains it.
+        expect(() => comboboxByLabel('Protocol')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Protocol: chosen automatically from the adapter');
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('OpenAI-compatible (openai)').click(); });
         await act(async () => {});
-
-        const proto = comboboxByLabel('Protocol');
-        expect(proto.getAttribute('aria-disabled')).toBe('true');
-        // The value is the adapter's `speaks`.
-        expect((proto.textContent ?? '')).toContain('OpenAI-compatible chat');
+        // The adapter's protocol is now shown as plain text, never a control.
+        expect(() => comboboxByLabel('Protocol')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Protocol: OpenAI-compatible chat');
     });
 
-    it('leaves the protocol a real choice when no adapter is selected', async () => {
+    it('does not offer a protocol dropdown when no adapter is selected', async () => {
         await renderSettings();
         await openEndpointDialog('Custom adapter…');
-        const proto = comboboxByLabel('Protocol');
-        expect(proto.getAttribute('aria-disabled')).not.toBe('true');
-        // The menu lists the registry (id -> label).
-        await act(async () => { openCombobox('Protocol'); });
-        await act(async () => {});
-        expect(optionByText('REST API')).toBeTruthy();
-        expect(optionByText('A2A agent')).toBeTruthy();
+        expect(() => comboboxByLabel('Protocol')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Protocol: chosen automatically from the adapter');
     });
 
     it('stretches the API-key secret picker across the form', async () => {
@@ -1005,10 +1003,14 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        await openAdvanced();
 
-        // Auto-picked from `.csv`; the override menu offers the format's adapters.
+        // The select is visible (not under Advanced); auto-picked from `.csv`.
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
+        // The outline label is shrunk, so it never overlaps the rendered value.
+        const dataAdapterLabel = Array.from(document.body.querySelectorAll('label')).find(
+            (el) => (el.textContent ?? '').trim() === 'Data adapter',
+        );
+        expect(dataAdapterLabel?.className ?? '').toContain('MuiInputLabel-shrink');
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         expect(optionByText('Long CSV (long-csv)')).toBeTruthy();
@@ -1021,12 +1023,13 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
         await act(async () => {});
-        // `long-csv` declares an `id_column` config input; it renders like an endpoint.
+        // `long-csv` declares an `id_column` config input; it renders (under
+        // Advanced) like an endpoint.
+        await openAdvanced();
         expect(inputByLabel('Id column')).toBeTruthy();
     });
 
@@ -1038,11 +1041,11 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
-        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
         await act(async () => {});
+        await openAdvanced();
         await act(async () => { setInputValue(inputByLabel('Id column'), 'record_id'); });
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});

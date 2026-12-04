@@ -668,6 +668,7 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     onSaveSecret?: () => void;
     savingSecret?: boolean;
 }) {
+    const [showAdvanced, setShowAdvanced] = useState(false);
     const auto = autoDataAdapter(format, dataAdapters);
     const chosenId = override || auto?.id || "";
     const chosen = dataAdapters.find((a) => a.id === chosenId);
@@ -675,7 +676,13 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     const options = dataAdaptersForFormat(format, dataAdapters);
     return (
         <>
+            {/* The adapter picker is always visible (the user chooses among the
+                adapters that read the format); its declared inputs are noise and
+                stay under Advanced. */}
             <TextField select label="Data adapter" value={override}
+                // `displayEmpty` + `renderValue` show "Auto (…)" before a choice;
+                // force the outline label to shrink so it never overlaps the value.
+                slotProps={{ inputLabel: { shrink: true } }}
                 SelectProps={{
                     displayEmpty: true,
                     renderValue: (v) => {
@@ -692,10 +699,19 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
                 <MenuItem value="">Auto{auto ? ` (${auto.label})` : ""}</MenuItem>
                 {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
             </TextField>
-            <AdapterInputFields inputs={inputs} draft={draft} onChange={onChange}
-                keyPrefix={chosenId} canList={false}
-                secretSet={secretSet} componentName={componentName} secrets={secrets}
-                onSaveSecret={onSaveSecret} savingSecret={savingSecret} />
+            {inputs.length > 0 && (
+                <Box sx={{ mt: 0.5 }}>
+                    <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
+                        {showAdvanced ? "Hide advanced" : "Advanced"}
+                    </Button>
+                    {showAdvanced && (
+                        <AdapterInputFields inputs={inputs} draft={draft} onChange={onChange}
+                            keyPrefix={chosenId} canList={false}
+                            secretSet={secretSet} componentName={componentName} secrets={secrets}
+                            onSaveSecret={onSaveSecret} savingSecret={savingSecret} />
+                    )}
+                </Box>
+            )}
         </>
     );
 }
@@ -734,41 +750,35 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
         secretSet, componentName, secrets, onSaveSecret, savingSecret,
         models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels,
     };
+    // The protocol is derived from the chosen adapter (ADR 0009) and is never a
+    // user choice: show it read-only instead of a select.
+    const protocolLabel = protocols.find(p => p.id === draft.protocol)?.label ?? draft.protocol;
     return (
         <>
             {mode === "custom" && (
-                <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
-                    {protocols.length > 0 ? (
-                        <TextField select label="Protocol" value={draft.protocol}
-                            disabled={Boolean(draft.adapter)}
-                            onChange={(e) => onChange({ protocol: e.target.value })}
-                            helperText={draft.adapter ? "Set by the adapter" : "The target protocol"}
-                            sx={{ minWidth: 200 }}>
-                            {draft.protocol && !protocols.some(p => p.id === draft.protocol) && (
-                                <MenuItem value={draft.protocol}>{draft.protocol} (current)</MenuItem>
-                            )}
-                            {protocols.map(p => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
-                        </TextField>
-                    ) : (
-                        // Older backend without the protocol registry: keep the field usable.
-                        <TextField label="Protocol" value={draft.protocol}
-                            onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
-                    )}
-                    <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
-                        // Picking an adapter sets the target protocol to the one it
-                        // speaks (one adapter speaks exactly one protocol, ADR 0009) and
-                        // disables the Protocol field. The config resets so a stale key
-                        // from another adapter is never submitted.
-                        const picked = adapters.find(a => a.id === e.target.value);
-                        onChange(picked && picked.speaks
-                            ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
-                            : { adapter: e.target.value, adapterConfig: {} });
-                    }} sx={{ flexGrow: 1 }}>
-                        <MenuItem value="">default for the protocol</MenuItem>
-                        {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
-                    </TextField>
-                </Stack>
+                <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
+                    // Picking an adapter sets the target protocol to the one it
+                    // speaks (one adapter speaks exactly one protocol, ADR 0009).
+                    // The config resets so a stale key from another adapter is
+                    // never submitted.
+                    const picked = adapters.find(a => a.id === e.target.value);
+                    onChange(picked && picked.speaks
+                        ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
+                        : { adapter: e.target.value, adapterConfig: {} });
+                }} sx={{ mt: 1 }}>
+                    <MenuItem value="">default for the protocol</MenuItem>
+                    {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                </TextField>
             )}
+            {draft.adapter ? (
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                    Protocol: {protocolLabel}
+                </Typography>
+            ) : mode === "custom" ? (
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                    Protocol: chosen automatically from the adapter
+                </Typography>
+            ) : null}
             <AdapterInputFields inputs={primary} keyPrefix={draft.adapter} canList={canList} {...shared} />
             {extra.length > 0 && (
                 <Box sx={{ mt: 0.5 }}>
@@ -795,7 +805,6 @@ export default function AISystemSettings() {
     // add-dialog state
     const [name, setName] = useState("");
     const [type, setType] = useState<ComponentKind>("dataset");
-    const [addShowAdvanced, setAddShowAdvanced] = useState(false);
     const [file, setFile] = useState<File | undefined>();
     const [addEndpoint, setAddEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
     const [addReference, setAddReference] = useState<ReferenceDraft>(EMPTY_REFERENCE);
@@ -1418,7 +1427,6 @@ export default function AISystemSettings() {
                                 // only "Custom adapter…" shows the picker (ADR 0011).
                                 const next = e.target.value as ComponentKind;
                                 setType(next);
-                                setAddShowAdvanced(false);
                                 const standard = STANDARD_ENDPOINTS[next];
                                 if (standard) {
                                     const picked = adapters.find(a => a.id === standard.adapter);
@@ -1485,28 +1493,21 @@ export default function AISystemSettings() {
                             </Stack>
                         )}
                         {(type === "dataset" || type === "model" || type === "model-reference") && (
-                            <Box>
-                                <Button size="small" onClick={() => setAddShowAdvanced(v => !v)}>
-                                    {addShowAdvanced ? "Hide advanced" : "Advanced"}
-                                </Button>
-                                {addShowAdvanced && (
-                                    <DataAdapterFields
-                                        format={addDataFormat}
-                                        override={addDataAdapterId}
-                                        onOverrideChange={(id) => {
-                                            setAddDataAdapterId(id);
-                                            setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
-                                        }}
-                                        draft={addDataAdapter}
-                                        onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
-                                        dataAdapters={dataAdapters}
-                                        componentName={name}
-                                        secrets={secrets}
-                                        onSaveSecret={saveAddSecret}
-                                        savingSecret={savingSecret}
-                                    />
-                                )}
-                            </Box>
+                            <DataAdapterFields
+                                format={addDataFormat}
+                                override={addDataAdapterId}
+                                onOverrideChange={(id) => {
+                                    setAddDataAdapterId(id);
+                                    setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                }}
+                                draft={addDataAdapter}
+                                onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                dataAdapters={dataAdapters}
+                                componentName={name}
+                                secrets={secrets}
+                                onSaveSecret={saveAddSecret}
+                                savingSecret={savingSecret}
+                            />
                         )}
                         {ENDPOINT_KINDS.includes(type) && (
                             <EndpointFields
