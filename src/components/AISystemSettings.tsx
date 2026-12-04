@@ -442,16 +442,27 @@ function endpointLabel(component: AIComponent): string {
 const SEMANTIC_TYPES = ["numeric", "categorical", "datetime", "text", "boolean"];
 const ROLES = ["feature", "target", "date", "ignore"];
 
-interface FeatureDraft {
+export interface FeatureDraft {
     name: string;
     dtype?: string;
     semantic_type?: string;
     role?: string;
     category_mapping?: Record<string, string>;
     categories?: unknown[];
+    /** Example values from the source column (ADR 0013); read-only, kept on edit. */
+    samples?: unknown[];
 }
 
-function DataShapeFeaturesEditor({ value, onChange }: {
+/** One sample value as compact text (objects/arrays as JSON). */
+function formatSample(sample: unknown): string {
+    if (sample === null || sample === undefined) return "—";
+    if (typeof sample === "object") {
+        try { return JSON.stringify(sample); } catch { return String(sample); }
+    }
+    return String(sample);
+}
+
+export function DataShapeFeaturesEditor({ value, onChange }: {
     value: { features?: FeatureDraft[] } | undefined;
     onChange: (v: { features: FeatureDraft[] }) => void;
 }) {
@@ -480,6 +491,14 @@ function DataShapeFeaturesEditor({ value, onChange }: {
                         <Stack direction="row" alignItems="center" justifyContent="space-between">
                             <Typography variant="body2" fontWeight={600}>{f.name} <Chip size="small" label={f.dtype ?? ''} /></Typography>
                         </Stack>
+                        {f.samples && f.samples.length > 0 && (
+                            <Tooltip title={`${f.name}: ${f.samples.map(formatSample).join(", ")}`} arrow>
+                                <Typography variant="caption" color="text.secondary"
+                                    sx={{ display: "block", mt: 0.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
+                                    Examples: {f.samples.map(formatSample).join(", ")}
+                                </Typography>
+                            </Tooltip>
+                        )}
                         <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap" }}>
                             <TextField select size="small" label="Type" value={f.semantic_type ?? "numeric"} sx={{ minWidth: 140 }}
                                 onChange={(e) => update(i, { semantic_type: e.target.value })}>
