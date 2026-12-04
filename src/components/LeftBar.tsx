@@ -310,7 +310,6 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
                           collapsed={isCollapsedView}
                           onNavigate={onNavigate}
                            items={[
-                               { text: 'Start evaluation', icon: <ScienceIcon />, target: `/projects/${projectName}/plugins/evaluation` },
                                { text: 'Sandbox', icon: <ScienceIcon />, target: `/projects/${projectName}/sandbox` },
                                { text: 'Collect evidence', icon: <LibraryBooksIcon />, target: `/projects/${projectName}/evidence` },
                            ]}

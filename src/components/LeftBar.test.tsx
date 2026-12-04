@@ -31,7 +31,7 @@ afterEach(async () => {
     vi.clearAllMocks();
 });
 
-it('links to the Start evaluation page', async () => {
+it('links to the Sandbox (which starts an evaluation) and not the duplicate', async () => {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/projects/myproj/overview']}>
@@ -40,9 +40,10 @@ it('links to the Start evaluation page', async () => {
         );
     });
 
-    const link = Array.from(document.querySelectorAll('a')).find(
-        (a) => (a.textContent ?? '').includes('Start evaluation'),
-    );
-    expect(link).toBeTruthy();
-    expect(link?.getAttribute('href')).toBe('/projects/myproj/plugins/evaluation');
+    const links = Array.from(document.querySelectorAll('a'));
+    const sandbox = links.find((a) => (a.textContent ?? '').includes('Sandbox'));
+    expect(sandbox).toBeTruthy();
+    expect(sandbox?.getAttribute('href')).toBe('/projects/myproj/sandbox');
+    // The duplicate "Start evaluation" entry is gone.
+    expect(links.some((a) => (a.textContent ?? '').includes('Start evaluation'))).toBe(false);
 });
