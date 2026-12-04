@@ -6,11 +6,50 @@ import { API_VERSION_PREFIX } from "../../config.tsx";
 import toast from "react-hot-toast";
 import { useQueryClient } from '@tanstack/react-query';
 import Form from './CustomFormTemplates.tsx';
-import { FormControl, InputLabel, MenuItem, Select, Typography, Box } from '@mui/material';
+import { FormControl, InputLabel, MenuItem, Select, Typography, Box, Button } from '@mui/material';
 import { ProjectConfig, ProjectConfigSelection, ProjectConfigDefinition } from '../../models/models';
 import './PluginConfigForm.css';
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
+
+/** Config fields hidden behind "Advanced" (the primary fields stay visible). */
+const ADVANCED_CONFIG_KEYS = new Set(['system_prompt', 'temperature', 'max_tokens']);
+/** A hint shown under a field (e.g. the primary MCP server URL). */
+const CONFIG_FIELD_HELP: Record<string, string> = {
+    mcp_servers: 'MCP server URL, e.g. http://dev-targets:8090/mcp',
+};
+
+/**
+ * The RJSF `uiSchema` the form renders: hide the advanced fields (unless
+ * ``showAdvanced``) and add the primary-field hints. Pure, so it is unit-tested
+ * without the form library (unresolvable under vitest).
+ */
+export function buildEffectiveUiSchema(
+    formSchema: object,
+    uiSchema: object,
+    showAdvanced: boolean,
+): { uiSchema: Record<string, unknown>; hasAdvanced: boolean } {
+    const schemaProps = (formSchema as { properties?: Record<string, unknown> })?.properties ?? {};
+    const effective: Record<string, unknown> = { ...(uiSchema as Record<string, unknown>) };
+    for (const key of ADVANCED_CONFIG_KEYS) {
+        if (key in schemaProps) {
+            effective[key] = {
+                ...((effective[key] as Record<string, unknown>) ?? {}),
+                ...(showAdvanced ? {} : { 'ui:widget': 'hidden' }),
+            };
+        }
+    }
+    for (const [key, help] of Object.entries(CONFIG_FIELD_HELP)) {
+        if (key in schemaProps) {
+            effective[key] = {
+                ...((effective[key] as Record<string, unknown>) ?? {}),
+                'ui:help': help,
+            };
+        }
+    }
+    const hasAdvanced = Object.keys(schemaProps).some((key) => ADVANCED_CONFIG_KEYS.has(key));
+    return { uiSchema: effective, hasAdvanced };
+}
 
 interface PluginConfigFormProps {
     pluginPID: string;
@@ -50,6 +89,11 @@ const PluginConfigForm = React.forwardRef<any, PluginConfigFormProps>(function P
     projectSettingSelections = [],
 }: PluginConfigFormProps, ref) {
     const [settingSelections, setSettingSelections] = useState<Record<string, string>>({});
+    // "Advanced" hides the noisy fields; the primary ones (prompt/task, the MCP
+    // server URL) stay visible (ADR 0011 UX). The RJSF form is unchanged.
+    const [showAdvanced, setShowAdvanced] = useState(false);
+    const { uiSchema: effectiveUiSchema, hasAdvanced } =
+        buildEffectiveUiSchema(formSchema, uiSchema, showAdvanced);
 
     const settingSelectionsToPayload = (selections: Record<string, string>): ProjectConfigSelection[] =>
         Object.entries(selections).map(([plugin_config_key, project_config_pid]) => ({ plugin_config_key, project_config_pid }));
@@ -244,12 +288,19 @@ const PluginConfigForm = React.forwardRef<any, PluginConfigFormProps>(function P
         </Box>
         </>
         )}
-        <Typography variant="h6" sx={{ mb: 2 }}>Plugin Configuration</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>Plugin Configuration</Typography>
+            {hasAdvanced && (
+                <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
+                    {showAdvanced ? 'Hide advanced' : 'Advanced'}
+                </Button>
+            )}
+        </Box>
         <Form
             ref={formRefInternal}
             key={pluginPID}
             schema={formSchema}
-            uiSchema={uiSchema}
+            uiSchema={effectiveUiSchema}
             validator={validator}
             formData={config}
             onChange={handleChange}

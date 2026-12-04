@@ -262,13 +262,9 @@ async function openEndpointDialog(typeLabel: string) {
 }
 
 async function openLlmDialog() {
-    // The legacy "LLM" type is gone: an LLM endpoint is "Custom endpoint" with the
-    // `openai` adapter (which speaks openai-chat).
-    await openEndpointDialog('Custom endpoint');
-    await act(async () => { openCombobox('Adapter'); });
-    await act(async () => {});
-    await act(async () => { optionByText('OpenAI-compatible (openai)').click(); });
-    await act(async () => {});
+    // "LLM / chat endpoint" is a standard choice: the openai adapter is derived
+    // and hidden; only URL / API key / Model are shown (ADR 0011).
+    await openEndpointDialog('LLM / chat endpoint');
 }
 
 describe('AISystemSettings component cards', () => {
@@ -510,9 +506,9 @@ describe('AISystemSettings LLM endpoint form', () => {
             adapter?: string;
             adapter_config?: { model?: string };
         };
-        // An LLM endpoint is "Custom endpoint" + the `openai` adapter (ADR 0010):
-        // it submits the adapter plus the declared model input, no legacy preset.
-        expect(body.preset).toBeUndefined();
+        // "LLM / chat endpoint" derives the `openai` adapter and keeps the friendly
+        // `llm` preset label; it submits the adapter + the declared model input.
+        expect(body.preset).toBe('llm');
         expect(body.adapter).toBe('openai');
         expect(body.adapter_config?.model).toBe('custom-model');
     });
@@ -538,7 +534,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
         await act(async () => {});
-        await act(async () => { optionByText('Custom endpoint').click(); });
+        await act(async () => { optionByText('Custom adapter…').click(); });
         await act(async () => {});
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
@@ -639,7 +635,7 @@ describe('AISystemSettings reference model sources', () => {
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
         await act(async () => {});
-        await act(async () => { optionByText('Model (file or reference)').click(); });
+        await act(async () => { optionByText('Model from a URL / Hugging Face').click(); });
         await act(async () => {});
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'HF model'); });
@@ -686,7 +682,7 @@ describe('AISystemSettings reference model sources', () => {
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
         await act(async () => {});
-        await act(async () => { optionByText('Model (file or reference)').click(); });
+        await act(async () => { optionByText('Model from a URL / Hugging Face').click(); });
         await act(async () => {});
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'URL model'); });
@@ -775,7 +771,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
     it('renders fields from the selected adapter config_schema', async () => {
         vi.stubGlobal('fetch', mockFetch({ catalogue }));
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
@@ -789,7 +785,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         const fetch = mockFetch({ catalogue });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
         await act(async () => { openCombobox('Adapter'); });
@@ -815,7 +811,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         const fetch = mockFetch({ catalogue: catalogueWithModel });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'My endpoint'); });
         await act(async () => { openCombobox('Adapter'); });
@@ -841,7 +837,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         // wrote adapter_config.model, showing two dropdowns.
         vi.stubGlobal('fetch', mockFetch({ catalogue: catalogueWithModel }));
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
@@ -857,7 +853,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
     it('shows a message when the adapter takes no configuration', async () => {
         vi.stubGlobal('fetch', mockFetch({ catalogue: { packages: {} } }));
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         expect(document.body.textContent ?? '').toContain('This adapter takes no configuration.');
     });
@@ -875,7 +871,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
 
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
@@ -896,10 +892,39 @@ describe('AISystemSettings custom endpoint adapter config', () => {
     });
 });
 
-describe('AISystemSettings endpoint form (ADR 0010 fixes)', () => {
-    it('renders the protocol as a select, derived and disabled from the adapter', async () => {
+describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
+    it('hides the adapter/protocol for a standard choice and shows only url/key/model', async () => {
         await renderSettings();
-        await openLlmDialog();  // LLM -> adapter openai (speaks openai-chat)
+        await openLlmDialog();  // standard: openai derived
+
+        // No Protocol / Adapter controls in the standard form.
+        expect(() => comboboxByLabel('Protocol')).toThrow();
+        expect(() => comboboxByLabel('Adapter')).toThrow();
+        expect(inputByLabel('Endpoint URL')).toBeTruthy();
+        expect(inputByLabel('Model')).toBeTruthy();
+        expect(comboboxByLabel('API key')).toBeTruthy();
+        // The inferred Headers / Secret Header are under Advanced, not shown yet.
+        expect(() => fieldByLabel('Headers')).toThrow();
+        expect(buttonByText('Advanced')).toBeTruthy();
+    });
+
+    it('reveals the extra fields under Advanced', async () => {
+        await renderSettings();
+        await openLlmDialog();
+        // The inferred Headers / Secret Header are hidden until Advanced.
+        expect(() => fieldByLabel('Headers')).toThrow();
+        await act(async () => { buttonByText('Advanced').click(); });
+        await act(async () => {});
+        expect(fieldByLabel('Headers')).toBeTruthy();
+    });
+
+    it('reveals the adapter picker and a derived, disabled protocol for Custom', async () => {
+        await renderSettings();
+        await openEndpointDialog('Custom adapter…');
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('OpenAI-compatible (openai)').click(); });
+        await act(async () => {});
 
         const proto = comboboxByLabel('Protocol');
         expect(proto.getAttribute('aria-disabled')).toBe('true');
@@ -909,7 +934,7 @@ describe('AISystemSettings endpoint form (ADR 0010 fixes)', () => {
 
     it('leaves the protocol a real choice when no adapter is selected', async () => {
         await renderSettings();
-        await openEndpointDialog('Custom endpoint');
+        await openEndpointDialog('Custom adapter…');
         const proto = comboboxByLabel('Protocol');
         expect(proto.getAttribute('aria-disabled')).not.toBe('true');
         // The menu lists the registry (id -> label).
@@ -939,15 +964,19 @@ describe('AISystemSettings endpoint form (ADR 0010 fixes)', () => {
             .map((el) => (el.textContent ?? '').trim());
         expect(subheaders).toContain('Data');
         expect(subheaders).toContain('Endpoint');
-        expect(optionByText('Dataset (file upload)')).toBeTruthy();
-        expect(optionByText('Custom endpoint')).toBeTruthy();
-        // The legacy "LLM" type is gone; an LLM is endpoint + the openai adapter.
-        expect(options).not.toContain('LLM (OpenAI-compatible)');
+        expect(optionByText('Dataset file (CSV / TSV / Parquet)')).toBeTruthy();
+        expect(optionByText('LLM / chat endpoint')).toBeTruthy();
+        expect(optionByText('Custom adapter…')).toBeTruthy();
+        // The old mixed labels are gone.
+        expect(options).not.toContain('Dataset (file upload)');
+        expect(options).not.toContain('Custom endpoint');
     });
 
     it('shows an inline error for invalid JSON and clears it when valid', async () => {
         await renderSettings();
-        await openLlmDialog();  // openai declares `headers` (json)
+        await openLlmDialog();  // openai declares `headers` (json, under Advanced)
+        await act(async () => { buttonByText('Advanced').click(); });
+        await act(async () => {});
         const headers = fieldByLabel('Headers');
         await act(async () => { setFieldValue(headers, '{ not json'); });
         expect(document.body.textContent ?? '').toContain('Invalid JSON');
@@ -962,7 +991,12 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => {});
         await act(async () => { openCombobox('Type'); });
         await act(async () => {});
-        await act(async () => { optionByText('Dataset (file upload)').click(); });
+        await act(async () => { optionByText('Dataset file (CSV / TSV / Parquet)').click(); });
+        await act(async () => {});
+    }
+
+    async function openAdvanced() {
+        await act(async () => { buttonByText('Advanced').click(); });
         await act(async () => {});
     }
 
@@ -971,6 +1005,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
+        await openAdvanced();
 
         // Auto-picked from `.csv`; the override menu offers the format's adapters.
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
@@ -986,6 +1021,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await openDatasetDialog();
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
+        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });
@@ -1002,6 +1038,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { chooseFile('data.csv'); });
         await act(async () => {});
+        await openAdvanced();
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Long CSV (long-csv)').click(); });

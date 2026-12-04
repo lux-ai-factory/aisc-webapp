@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
-import { Box, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
+import { Box, Button, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useProject } from "../../context/ProjectContext.tsx";
 import { useState, useEffect, useRef } from "react";
+import AppDialog from "../AppDialog";
+import PluginConfigPage, { PluginConfigHandle } from "../../pages/PluginsConfig";
 import './PluginEvaluationForm.css';
 
 const API_URL = import.meta.env.VITE_API_URL + '/api/v1';
@@ -153,6 +155,9 @@ export default function PluginEvaluationForm({
 }: PluginEvaluationFormProps) {
     const { projectUUID } = useProject();
     const [selectedConfig, setSelectedConfig] = useState<number | null>(selectedConfigId ?? null);
+    // Inline "Edit config": the plugin's config form in a dialog, no page bounce.
+    const [editConfigOpen, setEditConfigOpen] = useState(false);
+    const configFormRef = useRef<PluginConfigHandle>(null);
 
     const { data: displayIcon } = useQuery({
         queryKey: ['pluginDisplayIcon', plugin.pid],
@@ -596,6 +601,8 @@ export default function PluginEvaluationForm({
                             );
                         })}
 
+                        {isActive && (
+                        <Stack direction="row" spacing={1} alignItems="flex-start">
                         {configs && configs.length > 0 && (
                             <FormControl
                                 fullWidth
@@ -644,15 +651,54 @@ export default function PluginEvaluationForm({
                                 </Select>
                             </FormControl>
                         )}
+                        <Button variant="outlined" size="small"
+                            sx={{ whiteSpace: 'nowrap', height: 40, mt: 0.5 }}
+                            onClick={() => setEditConfigOpen(true)}>
+                            {configs && configs.length > 0 ? 'Edit config' : 'Add config'}
+                        </Button>
+                        </Stack>
+                        )}
                     </Box>
                 )}
             </CardContent>
         </Card>
     );
 
-    return backendConfigured ? card : (
-        <Tooltip title="Plugin not configured" placement="top">
-            {card}
-        </Tooltip>
+    // The inline config editor (reuses the PluginsConfig form): no page bounce.
+    const configDialog = (
+        <AppDialog
+            open={editConfigOpen}
+            onClose={() => setEditConfigOpen(false)}
+            maxWidth="md"
+            fullWidth
+            title={`${plugin.display_name || plugin.name} configuration`}
+            actions={
+                <>
+                    <Button onClick={() => setEditConfigOpen(false)}>Cancel</Button>
+                    <Button variant="contained" className="gradient-btn" onClick={() => configFormRef.current?.submit()}>
+                        Save
+                    </Button>
+                </>
+            }
+        >
+            <PluginConfigPage
+                ref={configFormRef}
+                pluginName={plugin.name}
+                showToolbar={false}
+                showHeader={false}
+                onSaved={() => setEditConfigOpen(false)}
+            />
+        </AppDialog>
+    );
+
+    return (
+        <>
+            {backendConfigured ? card : (
+                <Tooltip title="Plugin not configured" placement="top">
+                    {card}
+                </Tooltip>
+            )}
+            {configDialog}
+        </>
     );
 }

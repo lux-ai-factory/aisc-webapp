@@ -304,3 +304,18 @@ it('does not offer an endpoint whose adapter does not serve the slot face', asyn
     act(() => root.unmount());
     container.remove();
 });
+
+it('offers an inline Edit config control next to the Config picker', async () => {
+    const { root, container } = await renderForm();
+
+    // With no saved configs the control reads "Add config"; the config form is
+    // only mounted when opened (no bounce to a separate page).
+    const button = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => /Edit config|Add config/.test(b.textContent ?? ''),
+    );
+    expect(button).toBeTruthy();
+    expect(document.body.textContent ?? '').not.toContain('Plugin Configuration');
+
+    act(() => root.unmount());
+    container.remove();
+});

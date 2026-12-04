@@ -77,31 +77,32 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
     });
 }
 
+/** The Add-component choices, in user terms. A standard choice DERIVES the
+ *  adapter and protocol (they are not shown); only "Custom adapter…" shows the
+ *  adapter picker and its full declared form (ADR 0011). */
 type ComponentKind =
-    | "model" | "dataset" | "datashape" | "resource"
-    | "agent" | "endpoint";
+    | "dataset" | "model" | "model-reference" | "datashape" | "resource"
+    | "llm" | "agent" | "rest" | "custom";
 
-/** The two axes of the type selector: a file/data component, or an endpoint
- *  component. The adapter's own ``kind`` (data vs endpoint) is the authority; the
- *  selector groups by it so "what is this" reads the same as the catalogue. */
+/** The two axes of the "what is it?" list: a file/data component, or an endpoint
+ *  component. The adapter's own ``kind`` (data vs endpoint) is the authority. */
 type ComponentGroup = "Data" | "Endpoint";
 
 const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGroup }[] = [
-    { value: "dataset", label: "Dataset (file upload)", group: "Data" },
-    { value: "model", label: "Model (file or reference)", group: "Data" },
-    { value: "datashape", label: "DataShape (from dataset)", group: "Data" },
+    { value: "dataset", label: "Dataset file (CSV / TSV / Parquet)", group: "Data" },
+    { value: "model", label: "ONNX model (file)", group: "Data" },
+    { value: "model-reference", label: "Model from a URL / Hugging Face", group: "Data" },
+    { value: "datashape", label: "DataShape (from a dataset)", group: "Data" },
     { value: "resource", label: "Resource (generic reference)", group: "Data" },
-    // An endpoint kind is a preset adapter alias (ADR 0010); "Custom endpoint"
-    // opens the adapter-plus-config form. The legacy `llm` type is not offered:
-    // an LLM is an endpoint with the `openai` adapter, so it is created as
-    // "Custom endpoint" + that adapter (or by protocol).
+    { value: "llm", label: "LLM / chat endpoint", group: "Endpoint" },
     { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
-    { value: "endpoint", label: "Custom endpoint", group: "Endpoint" },
+    { value: "rest", label: "REST API", group: "Endpoint" },
+    { value: "custom", label: "Custom adapter…", group: "Endpoint" },
 ];
 
 const COMPONENT_GROUPS: ComponentGroup[] = ["Data", "Endpoint"];
 
-/** The type menu, grouped into Data and Endpoint with a subheader each. */
+/** The "what is it?" menu, grouped into Data and Endpoint with a subheader each. */
 function componentTypeMenu() {
     return COMPONENT_GROUPS.flatMap((group) => [
         <ListSubheader key={`group-${group}`} sx={{ lineHeight: 2, fontWeight: 700 }}>{group}</ListSubheader>,
@@ -111,18 +112,27 @@ function componentTypeMenu() {
     ]);
 }
 
-/** A task-shaped preset (ADR 0009 D-10); "Custom" is the advanced payload.
- *  An LLM is no longer a type: it is "Custom endpoint" + the `openai` adapter.
- *  ADR 0011 removed the `model-api` preset (its `oip` adapter is now a custom
- *  example in aisc-plugin-example). */
-const PRESET_OF: Partial<Record<ComponentKind, string>> = {
-    agent: "agent",
+/** A standard endpoint choice: the adapter+protocol it derives (hidden in the
+ *  form) and, for an existing preset, the id that keeps its friendly label. */
+const STANDARD_ENDPOINTS: Partial<Record<ComponentKind, { adapter: string; protocol: string; preset?: string }>> = {
+    llm: { adapter: "openai", protocol: "openai-chat", preset: "llm" },
+    agent: { adapter: "a2a", protocol: "agent", preset: "agent" },
+    rest: { adapter: "rest", protocol: "rest" },
 };
-//: Presets are adapter aliases (ADR 0010): the shortcut just picks the adapter.
-const PRESET_ADAPTER: Partial<Record<ComponentKind, string>> = {
-    agent: "a2a",
-};
-const ENDPOINT_KINDS: ComponentKind[] = ["agent", "endpoint"];
+const ENDPOINT_KINDS: ComponentKind[] = ["llm", "agent", "rest", "custom"];
+
+/** Standard endpoint kinds hide the adapter picker; custom shows it. */
+const endpointModeFor = (kind: ComponentKind): "standard" | "custom" =>
+    kind === "custom" ? "custom" : "standard";
+
+/** The inputs that belong under "Advanced" for a standard endpoint (noise for the
+ *  common case). REST keeps path/method/response_path visible; A2A keeps only
+ *  url/secret/model visible (path/version under Advanced). */
+function advancedKeysFor(adapterId: string): Set<string> {
+    if (adapterId === "rest") return new Set(["body_template", "refusal", "headers", "secret_header"]);
+    if (adapterId === "a2a") return new Set(["path", "protocol_version", "headers", "secret_header"]);
+    return new Set(["headers", "secret_header"]);
+}
 
 /** The declared inputs of an adapter, or a schema-derived fallback for an older
  *  catalogue entry that predates `inputs` (ADR 0010). Works for endpoint and
@@ -267,16 +277,18 @@ function endpointSecretPayload(draft: AdapterInputDraft): Record<string, unknown
 
 function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<string, unknown> {
     const secret = endpointSecretPayload(draft);
-    const adapter = (PRESET_ADAPTER[kind] ?? draft.adapter).trim();
+    // A standard kind derives its adapter+protocol; custom uses the picker's value.
+    const standard = STANDARD_ENDPOINTS[kind];
+    const adapter = (standard?.adapter ?? draft.adapter).trim();
+    const protocol = (standard?.protocol ?? draft.protocol).trim();
     return {
         component_type: "endpoint",
         url: draft.url.trim(),
-        protocol: draft.protocol.trim(),
+        protocol,
         adapter,
         adapter_config: draft.adapterConfig,
-        // The preset stays the chosen shortcut (ADR 0010); the advanced payload
-        // above is authoritative and overrides it on the backend.
-        ...(PRESET_OF[kind] ? { preset: PRESET_OF[kind] } : {}),
+        // Keep the friendly label for an existing preset (llm/agent).
+        ...(standard?.preset ? { preset: standard.preset } : {}),
         ...secret,
     };
 }
@@ -688,11 +700,14 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     );
 }
 
-function EndpointFields({ draft, onChange, adapters, protocols, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
     adapters: AdapterOption[];
     protocols: AdapterProtocol[];
+    /** "standard" hides the adapter picker (derived from the choice); "custom"
+     *  shows it and the full declared form (ADR 0011). */
+    mode: "standard" | "custom";
     secretSet?: boolean;
     componentName?: string;
     secrets?: ProjectConfig[];
@@ -705,50 +720,66 @@ function EndpointFields({ draft, onChange, adapters, protocols, secretSet, compo
     modelsWarming?: boolean;
     onRefreshModels?: (force?: boolean) => void;
 }) {
+    const [showAdvanced, setShowAdvanced] = useState(false);
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
     const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
     // The adapter declares the form (ADR 0010); its inputs drive the controls.
     const inputs = adapterInputs(adapters.find(a => a.id === draft.adapter));
+    // Custom shows the whole form; a standard choice hides the noise under Advanced.
+    const advanced = mode === "custom" ? new Set<string>() : advancedKeysFor(draft.adapter);
+    const primary = inputs.filter((i) => !advanced.has(i.key));
+    const extra = inputs.filter((i) => advanced.has(i.key));
+    const shared = {
+        draft, onChange,
+        secretSet, componentName, secrets, onSaveSecret, savingSecret,
+        models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels,
+    };
     return (
         <>
-            <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
-                {protocols.length > 0 ? (
-                    <TextField select label="Protocol" value={draft.protocol}
-                        disabled={Boolean(draft.adapter)}
-                        onChange={(e) => onChange({ protocol: e.target.value })}
-                        helperText={draft.adapter ? "Set by the adapter" : "The target protocol"}
-                        sx={{ minWidth: 200 }}>
-                        {draft.protocol && !protocols.some(p => p.id === draft.protocol) && (
-                            <MenuItem value={draft.protocol}>{draft.protocol} (current)</MenuItem>
-                        )}
-                        {protocols.map(p => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
+            {mode === "custom" && (
+                <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
+                    {protocols.length > 0 ? (
+                        <TextField select label="Protocol" value={draft.protocol}
+                            disabled={Boolean(draft.adapter)}
+                            onChange={(e) => onChange({ protocol: e.target.value })}
+                            helperText={draft.adapter ? "Set by the adapter" : "The target protocol"}
+                            sx={{ minWidth: 200 }}>
+                            {draft.protocol && !protocols.some(p => p.id === draft.protocol) && (
+                                <MenuItem value={draft.protocol}>{draft.protocol} (current)</MenuItem>
+                            )}
+                            {protocols.map(p => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
+                        </TextField>
+                    ) : (
+                        // Older backend without the protocol registry: keep the field usable.
+                        <TextField label="Protocol" value={draft.protocol}
+                            onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
+                    )}
+                    <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
+                        // Picking an adapter sets the target protocol to the one it
+                        // speaks (one adapter speaks exactly one protocol, ADR 0009) and
+                        // disables the Protocol field. The config resets so a stale key
+                        // from another adapter is never submitted.
+                        const picked = adapters.find(a => a.id === e.target.value);
+                        onChange(picked && picked.speaks
+                            ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
+                            : { adapter: e.target.value, adapterConfig: {} });
+                    }} sx={{ flexGrow: 1 }}>
+                        <MenuItem value="">default for the protocol</MenuItem>
+                        {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                     </TextField>
-                ) : (
-                    // Older backend without the protocol registry: keep the field usable.
-                    <TextField label="Protocol" value={draft.protocol}
-                        onChange={(e) => onChange({ protocol: e.target.value })} sx={{ minWidth: 160 }} />
-                )}
-                <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
-                    // Picking an adapter sets the target protocol to the one it
-                    // speaks (one adapter speaks exactly one protocol, ADR 0009) and
-                    // disables the Protocol field. The config resets so a stale key
-                    // from another adapter is never submitted.
-                    const picked = adapters.find(a => a.id === e.target.value);
-                    onChange(picked && picked.speaks
-                        ? { adapter: e.target.value, protocol: picked.speaks, adapterConfig: {} }
-                        : { adapter: e.target.value, adapterConfig: {} });
-                }} sx={{ flexGrow: 1 }}>
-                    <MenuItem value="">default for the protocol</MenuItem>
-                    {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
-                </TextField>
-            </Stack>
-            <AdapterInputFields inputs={inputs} draft={draft} onChange={onChange}
-                keyPrefix={draft.adapter} canList={canList}
-                secretSet={secretSet} componentName={componentName} secrets={secrets}
-                onSaveSecret={onSaveSecret} savingSecret={savingSecret}
-                models={models} modelsLoading={modelsLoading} modelsError={modelsError}
-                modelsLoaded={modelsLoaded} modelsWarming={modelsWarming}
-                onRefreshModels={onRefreshModels} />
+                </Stack>
+            )}
+            <AdapterInputFields inputs={primary} keyPrefix={draft.adapter} canList={canList} {...shared} />
+            {extra.length > 0 && (
+                <Box sx={{ mt: 0.5 }}>
+                    <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
+                        {showAdvanced ? "Hide advanced" : "Advanced"}
+                    </Button>
+                    {showAdvanced && (
+                        <AdapterInputFields inputs={extra} keyPrefix={`${draft.adapter}:adv`} canList={canList} {...shared} />
+                    )}
+                </Box>
+            )}
         </>
     );
 }
@@ -763,7 +794,8 @@ export default function AISystemSettings() {
 
     // add-dialog state
     const [name, setName] = useState("");
-    const [type, setType] = useState<ComponentKind>("model");
+    const [type, setType] = useState<ComponentKind>("dataset");
+    const [addShowAdvanced, setAddShowAdvanced] = useState(false);
     const [file, setFile] = useState<File | undefined>();
     const [addEndpoint, setAddEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
     const [addReference, setAddReference] = useState<ReferenceDraft>(EMPTY_REFERENCE);
@@ -808,10 +840,10 @@ export default function AISystemSettings() {
 
     // The format a dataset/model's data adapter is auto-picked from: the file's
     // suffix, or `hf`/`url` for a reference model.
-    const addDataFormat = type === "dataset"
+    const addDataFormat = (type === "dataset" || type === "model")
         ? fileFormat(file)
-        : type === "model"
-            ? (addReference.source === "file" ? fileFormat(file) : (addReference.source === "hf" ? "hf" : "url"))
+        : type === "model-reference"
+            ? (addReference.source === "hf" ? "hf" : "url")
             : "";
     const editDataFormat = editFile ? fileFormat(editFile) : (editTarget?.format ?? "");
 
@@ -1021,15 +1053,15 @@ export default function AISystemSettings() {
     const addComponent = async () => {
         if (!projectUUID || name.trim().length < 1) return;
         const isEndpoint = ENDPOINT_KINDS.includes(type);
-        const isReferenceModel = type === "model" && addReference.source !== "file";
-        const needsFile = type === "dataset" || (type === "model" && addReference.source === "file");
+        const isReferenceModel = type === "model-reference";
+        const needsFile = type === "dataset" || type === "model";
         if (isEndpoint && !addEndpoint.url.trim()) return;
         if (type === "resource" && !addResourceValue.trim()) return;
         if (type === "datashape" && !sourceDatasetPid) return;
         if (needsFile && !file) return;
-        if (type === "model" && addReference.source === "hf"
+        if (isReferenceModel && addReference.source === "hf"
             && !(addReference.repoId.trim() && addReference.filename.trim())) return;
-        if (type === "model" && addReference.source === "url" && !addReference.url.trim()) return;
+        if (isReferenceModel && addReference.source === "url" && !addReference.url.trim()) return;
         setSaving(true);
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
@@ -1142,11 +1174,9 @@ export default function AISystemSettings() {
         try {
             let payload: Record<string, unknown> = { name: editName.trim() };
             if (editTarget.component_type === "endpoint") {
-                // An existing component may still carry the legacy preset `llm`;
-                // it edits as the plain endpoint path (its stored adapter wins).
-                const preset = editTarget.preset ?? "";
-                const kind = (preset in PRESET_ADAPTER ? preset : "endpoint") as ComponentKind;
-                payload = { ...payload, ...endpointPayload(kind, editEndpoint) };
+                // Editing keeps the component's stored adapter/protocol exactly
+                // (kind "custom" -> the draft's values, no preset override).
+                payload = { ...payload, ...endpointPayload("custom", editEndpoint) };
             } else if (editTarget.component_type === "resource") {
                 payload.json_value = { value: editResourceValue };
             } else if (editTarget.component_type === "datashape") {
@@ -1255,11 +1285,10 @@ export default function AISystemSettings() {
     };
 
     const canAdd = name.trim().length > 0
-        && !(type === "dataset" && !file)
-        && !(type === "model" && addReference.source === "file" && !file)
-        && !(type === "model" && addReference.source === "hf"
+        && !((type === "dataset" || type === "model") && !file)
+        && !(type === "model-reference" && addReference.source === "hf"
             && !(addReference.repoId.trim() && addReference.filename.trim()))
-        && !(type === "model" && addReference.source === "url" && !addReference.url.trim())
+        && !(type === "model-reference" && addReference.source === "url" && !addReference.url.trim())
         && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
         && !(type === "resource" && !addResourceValue.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
@@ -1385,39 +1414,44 @@ export default function AISystemSettings() {
                         <Stack direction="row" spacing={2}>
                             <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus sx={{ flexGrow: 1, minWidth: 0 }} />
                             <TextField select label="Type" value={type} onChange={(e) => {
-                                // A preset kind is an adapter alias (ADR 0010): choosing
-                                // it selects the adapter; the form is generated from it.
+                                // A standard choice DERIVES its adapter+protocol (hidden);
+                                // only "Custom adapter…" shows the picker (ADR 0011).
                                 const next = e.target.value as ComponentKind;
                                 setType(next);
-                                const presetAdapter = PRESET_ADAPTER[next];
-                                if (presetAdapter) {
-                                    const picked = adapters.find(a => a.id === presetAdapter);
+                                setAddShowAdvanced(false);
+                                const standard = STANDARD_ENDPOINTS[next];
+                                if (standard) {
+                                    const picked = adapters.find(a => a.id === standard.adapter);
                                     setAddEndpoint(prev => ({
                                         ...prev,
-                                        adapter: presetAdapter,
-                                        protocol: picked?.speaks ?? prev.protocol,
+                                        adapter: standard.adapter,
+                                        protocol: picked?.speaks ?? standard.protocol,
                                         adapterConfig: {},
                                     }));
+                                } else if (next === "custom") {
+                                    setAddEndpoint(prev => ({ ...prev, adapter: "", protocol: "rest", adapterConfig: {} }));
+                                }
+                                if (next === "model-reference" && addReference.source === "file") {
+                                    setAddReference(prev => ({ ...prev, source: "url" }));
                                 }
                             }} sx={{ minWidth: 180 }}>
                                 {componentTypeMenu()}
                             </TextField>
                         </Stack>
-                        {type === "model" && (
-                            <TextField select label="Source" value={addReference.source}
-                                onChange={(e) => setAddReference(prev => ({ ...prev, source: e.target.value as ReferenceSource }))}
-                                helperText="Upload a file, or point at a Hugging Face repo or a download URL.">
-                                <MenuItem value="file">Upload file</MenuItem>
-                                <MenuItem value="hf">Hugging Face</MenuItem>
-                                <MenuItem value="url">Download URL</MenuItem>
-                            </TextField>
-                        )}
-                        {((type === "model" && addReference.source === "file") || type === "dataset") && (
+                        {(type === "dataset" || type === "model") && (
                             <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => fileInputRef.current?.click()}>
                                 {file ? file.name : "Choose file"}
                             </Button>
                         )}
-                        {type === "model" && addReference.source === "hf" && (
+                        {type === "model-reference" && (
+                            <TextField select label="Source" value={addReference.source}
+                                onChange={(e) => setAddReference(prev => ({ ...prev, source: e.target.value as ReferenceSource }))}
+                                helperText="Point at a Hugging Face repo or a download URL.">
+                                <MenuItem value="hf">Hugging Face</MenuItem>
+                                <MenuItem value="url">Download URL</MenuItem>
+                            </TextField>
+                        )}
+                        {type === "model-reference" && addReference.source === "hf" && (
                             <Stack spacing={2}>
                                 <TextField label="Repository id" value={addReference.repoId}
                                     onChange={(e) => setAddReference(prev => ({ ...prev, repoId: e.target.value }))}
@@ -1435,7 +1469,7 @@ export default function AISystemSettings() {
                                 </TextField>
                             </Stack>
                         )}
-                        {type === "model" && addReference.source === "url" && (
+                        {type === "model-reference" && addReference.source === "url" && (
                             <Stack spacing={2}>
                                 <TextField label="Download URL" value={addReference.url}
                                     onChange={(e) => setAddReference(prev => ({ ...prev, url: e.target.value }))}
@@ -1450,22 +1484,29 @@ export default function AISystemSettings() {
                                 </TextField>
                             </Stack>
                         )}
-                        {(type === "dataset" || type === "model") && (
-                            <DataAdapterFields
-                                format={addDataFormat}
-                                override={addDataAdapterId}
-                                onOverrideChange={(id) => {
-                                    setAddDataAdapterId(id);
-                                    setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
-                                }}
-                                draft={addDataAdapter}
-                                onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
-                                dataAdapters={dataAdapters}
-                                componentName={name}
-                                secrets={secrets}
-                                onSaveSecret={saveAddSecret}
-                                savingSecret={savingSecret}
-                            />
+                        {(type === "dataset" || type === "model" || type === "model-reference") && (
+                            <Box>
+                                <Button size="small" onClick={() => setAddShowAdvanced(v => !v)}>
+                                    {addShowAdvanced ? "Hide advanced" : "Advanced"}
+                                </Button>
+                                {addShowAdvanced && (
+                                    <DataAdapterFields
+                                        format={addDataFormat}
+                                        override={addDataAdapterId}
+                                        onOverrideChange={(id) => {
+                                            setAddDataAdapterId(id);
+                                            setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                        }}
+                                        draft={addDataAdapter}
+                                        onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                        dataAdapters={dataAdapters}
+                                        componentName={name}
+                                        secrets={secrets}
+                                        onSaveSecret={saveAddSecret}
+                                        savingSecret={savingSecret}
+                                    />
+                                )}
+                            </Box>
                         )}
                         {ENDPOINT_KINDS.includes(type) && (
                             <EndpointFields
@@ -1473,6 +1514,7 @@ export default function AISystemSettings() {
                                 onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
                                 adapters={adapters}
                                 protocols={protocols}
+                                mode={endpointModeFor(type)}
                                 componentName={name}
                                 secrets={secrets}
                                 onSaveSecret={saveAddSecret}
@@ -1567,6 +1609,7 @@ export default function AISystemSettings() {
                                     onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
                                     adapters={adapters}
                                     protocols={protocols}
+                                    mode="custom"
                                     secretSet={editSecretSet}
                                     componentName={editName}
                                     secrets={secrets}
