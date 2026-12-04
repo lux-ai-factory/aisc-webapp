@@ -1,4 +1,4 @@
-export type AIComponentType = 'dataset' | 'model' | 'datashape' | 'resource' | 'endpoint';
+export type AIComponentType = 'dataset' | 'model' | 'datashape' | 'endpoint';
 
 export interface AIComponent {
     pid: string;

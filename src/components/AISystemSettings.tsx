@@ -81,7 +81,7 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
  *  adapter and protocol (they are not shown); only "Custom adapter…" shows the
  *  adapter picker and its full declared form (ADR 0011). */
 type ComponentKind =
-    | "dataset" | "model" | "model-reference" | "datashape" | "resource"
+    | "dataset" | "model" | "model-reference" | "datashape"
     | "llm" | "agent" | "rest" | "custom";
 
 /** The two axes of the "what is it?" list: a file/data component, or an endpoint
@@ -93,7 +93,6 @@ const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGr
     { value: "model", label: "ONNX model (file)", group: "Data" },
     { value: "model-reference", label: "Model from a URL / Hugging Face", group: "Data" },
     { value: "datashape", label: "DataShape (from a dataset)", group: "Data" },
-    { value: "resource", label: "Resource (generic reference)", group: "Data" },
     { value: "llm", label: "LLM / chat endpoint", group: "Endpoint" },
     { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
     { value: "rest", label: "REST API", group: "Endpoint" },
@@ -816,7 +815,6 @@ export default function AISystemSettings() {
     const [protocols, setProtocols] = useState<AdapterProtocol[]>([]);
     const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
-    const [addResourceValue, setAddResourceValue] = useState("");
     const [sourceDatasetPid, setSourceDatasetPid] = useState("");
     const [addJsonValue, setAddJsonValue] = useState<{ features?: FeatureDraft[] }>({});
     const [addDeriving, setAddDeriving] = useState(false);
@@ -839,7 +837,6 @@ export default function AISystemSettings() {
     const [editDataAdapterId, setEditDataAdapterId] = useState("");
     const [editModels, setEditModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
     const [editSecretSet, setEditSecretSet] = useState(false);
-    const [editResourceValue, setEditResourceValue] = useState("");
     const [editSourceDatasetPid, setEditSourceDatasetPid] = useState("");
     const [editJsonValue, setEditJsonValue] = useState<{ features?: FeatureDraft[] }>({});
     const [editSaving, setEditSaving] = useState(false);
@@ -1027,7 +1024,6 @@ export default function AISystemSettings() {
         setAddEndpoint(EMPTY_ENDPOINT);
         setAddReference(EMPTY_REFERENCE);
         setAddModels(EMPTY_MODEL_LISTING);
-        setAddResourceValue("");
         setSourceDatasetPid("");
         setAddJsonValue({});
         setAddDeriveError(null);
@@ -1065,7 +1061,6 @@ export default function AISystemSettings() {
         const isReferenceModel = type === "model-reference";
         const needsFile = type === "dataset" || type === "model";
         if (isEndpoint && !addEndpoint.url.trim()) return;
-        if (type === "resource" && !addResourceValue.trim()) return;
         if (type === "datashape" && !sourceDatasetPid) return;
         if (needsFile && !file) return;
         if (isReferenceModel && addReference.source === "hf"
@@ -1080,9 +1075,6 @@ export default function AISystemSettings() {
                 payload = { ...payload, ...referencePayload(addReference), ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
             } else {
                 payload.component_type = type;
-                if (type === "resource") {
-                    payload.json_value = { value: addResourceValue.trim() };
-                }
                 if (type === "datashape") {
                     payload.source_dataset_pid = sourceDatasetPid;
                     payload.json_value = { features: addJsonValue.features ?? [] };
@@ -1167,11 +1159,6 @@ export default function AISystemSettings() {
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
         setEditDataAdapterId(c.adapter ?? "");
-        setEditResourceValue(
-            typeof (c.json_value ?? {}).value === "string"
-                ? String((c.json_value as Record<string, unknown>).value)
-                : "",
-        );
         setEditSourceDatasetPid(c.source_dataset_pid ?? "");
         setEditJsonValue((c.json_value as { features?: FeatureDraft[] }) ?? {});
     };
@@ -1186,8 +1173,6 @@ export default function AISystemSettings() {
                 // Editing keeps the component's stored adapter/protocol exactly
                 // (kind "custom" -> the draft's values, no preset override).
                 payload = { ...payload, ...endpointPayload("custom", editEndpoint) };
-            } else if (editTarget.component_type === "resource") {
-                payload.json_value = { value: editResourceValue };
             } else if (editTarget.component_type === "datashape") {
                 payload.source_dataset_pid = editSourceDatasetPid;
                 const current = (editTarget.json_value ?? {}) as Record<string, unknown>;
@@ -1245,8 +1230,6 @@ export default function AISystemSettings() {
                 return "no file";
             case "endpoint":
                 return `${c.url || "no endpoint"} · ${c.adapter || "no adapter"}${c.has_secret ? " · key set" : " · no key"}`;
-            case "resource":
-                return json.value ? `value: ${String(json.value)}` : "no value";
             case "datashape": {
                 const features = (json.features as unknown[]) ?? [];
                 return c.source_dataset_pid ? `${features.length} features from dataset` : "no source dataset";
@@ -1261,7 +1244,6 @@ export default function AISystemSettings() {
         model: { bg: "#f3e5f5", fg: "#7b1fa2" },
         endpoint: { bg: "#c8e6c9", fg: "#1b5e20" },
         datashape: { bg: "#ffe0b2", fg: "#e65100" },
-        resource: { bg: "#b2dfdb", fg: "#004d40" },
     };
 
     const handleCardDownload = async (c: AIComponent) => {
@@ -1299,7 +1281,6 @@ export default function AISystemSettings() {
             && !(addReference.repoId.trim() && addReference.filename.trim()))
         && !(type === "model-reference" && addReference.source === "url" && !addReference.url.trim())
         && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
-        && !(type === "resource" && !addResourceValue.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
 
     return (
@@ -1528,10 +1509,6 @@ export default function AISystemSettings() {
                                 onRefreshModels={refreshAddModels}
                             />
                         )}
-                        {type === "resource" && (
-                            <TextField label="Resource reference" value={addResourceValue} onChange={(e) => setAddResourceValue(e.target.value)}
-                                placeholder="e.g. user/hf-model-name" />
-                        )}
                         {type === "datashape" && (
                             <>
                                 <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -1623,10 +1600,6 @@ export default function AISystemSettings() {
                                     modelsWarming={editModels.warming}
                                     onRefreshModels={refreshEditModels}
                                 />
-                            )}
-                            {editTarget.component_type === "resource" && (
-                                <TextField label="Resource reference" value={editResourceValue} onChange={(e) => setEditResourceValue(e.target.value)}
-                                    placeholder="e.g. user/hf-model-name" />
                             )}
                             {editTarget.component_type === "datashape" && (
                                 <>

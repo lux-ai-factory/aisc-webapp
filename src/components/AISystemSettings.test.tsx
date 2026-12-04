@@ -968,6 +968,8 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
         // The old mixed labels are gone.
         expect(options).not.toContain('Dataset (file upload)');
         expect(options).not.toContain('Custom endpoint');
+        // The Resource component type was dropped (ADR 0012).
+        expect(options).not.toContain('Resource (generic reference)');
     });
 
     it('shows an inline error for invalid JSON and clears it when valid', async () => {
