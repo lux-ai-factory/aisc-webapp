@@ -170,6 +170,28 @@ export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
     }));
 }
 
+/** One **source** adapter from the catalogue (ADR 0014): a data component's origin
+ *  (``upload``/``http``/…), its descriptor form (``inputs``). */
+export interface SourceAdapterOption {
+    id: string;
+    label: string;
+    /** Where the adapter comes from: ``builtin`` or a plugin package. */
+    source: string;
+    config_schema?: Record<string, unknown>;
+    inputs: AdapterInputManifest[];
+}
+
+/** Flatten the adapter catalogue (GET /adapters) to its source adapters. */
+export function sourceAdaptersFromCatalogue(body: unknown): SourceAdapterOption[] {
+    return flattenAdapters(body, "source").map((a) => ({
+        id: a.id,
+        label: a.label,
+        source: a.source || "",
+        config_schema: a.config_schema,
+        inputs: a.inputs ?? [],
+    }));
+}
+
 interface RawAdapterManifest {
     id?: string;
     kind?: string;

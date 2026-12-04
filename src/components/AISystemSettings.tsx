@@ -13,6 +13,7 @@ import { useProject } from "../context/ProjectContext";
 import {
     AdapterOption, AdapterInputManifest, AdapterProtocol, adaptersFromCatalogue,
     DataAdapterOption, dataAdaptersFromCatalogue,
+    SourceAdapterOption, sourceAdaptersFromCatalogue,
     protocolsFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
     type ModelListingResponse,
@@ -291,8 +292,8 @@ function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<stri
     };
 }
 
-/** A data component's origin (ADR 0013): an uploaded file or a remote URL. */
-type DataOrigin = "upload" | "url";
+/** The built-in upload source id (ADR 0014). */
+const UPLOAD_SOURCE_ID = "upload";
 
 /** The URL's file extension when it names an installed format (else ""). */
 function urlFormat(url: string, formats: string[]): string {
@@ -303,49 +304,55 @@ function urlFormat(url: string, formats: string[]): string {
     return formats.includes(ext) ? ext : "";
 }
 
-/** The origin control shared by the Add and Edit data forms (ADR 0013). */
-function DataOriginFields({ origin, onOriginChange, file, onChooseFile, url, onUrlChange, secretKey, onSecretKeyChange, format, onFormatChange, formats, secrets }: {
-    origin: DataOrigin;
-    onOriginChange: (origin: DataOrigin) => void;
+/** The source + format control shared by the Add and Edit data forms (ADR 0014).
+ *  The source is a source-adapter id; its declared Inputs render through the same
+ *  widget registry as an endpoint. ``upload`` keeps the file picker. */
+function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, format, onFormatChange, formats, componentName, onSaveSecret, savingSecret }: {
+    sources: SourceAdapterOption[];
+    sourceId: string;
+    onSourceChange: (id: string) => void;
+    secrets: ProjectConfig[];
+    draft: AdapterInputDraft;
+    onDraftChange: (patch: Partial<AdapterInputDraft>) => void;
     file?: File;
     onChooseFile: () => void;
-    url: string;
-    onUrlChange: (url: string) => void;
-    secretKey: string;
-    onSecretKeyChange: (key: string) => void;
     format: string;
     onFormatChange: (format: string) => void;
     formats: string[];
-    secrets: ProjectConfig[];
+    componentName?: string;
+    onSaveSecret?: () => void;
+    savingSecret?: boolean;
 }) {
+    const source = sources.find((s) => s.id === sourceId);
+    const isUpload = sourceId === UPLOAD_SOURCE_ID;
+    // Keep the current value selectable even if the catalogue omits it (e.g. a
+    // partial catalogue), so MUI never sees an out-of-range value.
+    const options = sources.some((s) => s.id === sourceId)
+        ? sources
+        : [{ id: sourceId, label: sourceId, source: "", inputs: [] } as SourceAdapterOption, ...sources];
     return (
         <>
-            <TextField select label="Origin" value={origin}
-                onChange={(e) => onOriginChange(e.target.value as DataOrigin)}
-                helperText="Upload a file, or fetch it from a URL at run time."
-                sx={{ mt: 1 }}>
-                <MenuItem value="upload">Upload file</MenuItem>
-                <MenuItem value="url">From URL</MenuItem>
+            <TextField select label="Source" value={sourceId}
+                onChange={(e) => onSourceChange(e.target.value)}
+                helperText="Where the bytes come from (an origin adapter)." sx={{ mt: 1 }}>
+                {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
             </TextField>
-            {origin === "upload" ? (
+            {isUpload ? (
                 <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={onChooseFile}>
                     {file ? file.name : "Choose file"}
                 </Button>
             ) : (
                 <>
-                    <TextField label="URL" value={url} onChange={(e) => onUrlChange(e.target.value)}
-                        required placeholder="https://example.com/data.csv" sx={{ mt: 1 }}
-                        helperText="Fetched by the run's worker, not your browser." />
+                    {source && (
+                        <AdapterInputFields inputs={adapterInputs(source)} draft={draft}
+                            onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={false}
+                            componentName={componentName} secrets={secrets}
+                            onSaveSecret={onSaveSecret} savingSecret={savingSecret} />
+                    )}
                     <TextField select label="Format" value={format}
                         onChange={(e) => onFormatChange(e.target.value)} required sx={{ mt: 1 }}
-                        helperText="The file format the format adapter reads.">
+                        helperText="The file format the reader adapter reads.">
                         {formats.map((f) => <MenuItem key={f} value={f}>{f}</MenuItem>)}
-                    </TextField>
-                    <TextField select label="Access token (optional)" value={secretKey}
-                        onChange={(e) => onSecretKeyChange(e.target.value)} sx={{ mt: 1 }}
-                        helperText="A project secret, sent as a bearer token for the download.">
-                        <MenuItem value="">None</MenuItem>
-                        {secrets.map((s) => <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>)}
                     </TextField>
                 </>
             )}
@@ -859,13 +866,13 @@ export default function AISystemSettings() {
     const [savingSecret, setSavingSecret] = useState(false);
     const [adapters, setAdapters] = useState<AdapterOption[]>([]);
     const [dataAdapters, setDataAdapters] = useState<DataAdapterOption[]>([]);
+    const [sourceAdapters, setSourceAdapters] = useState<SourceAdapterOption[]>([]);
     const [protocols, setProtocols] = useState<AdapterProtocol[]>([]);
     const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
-    const [addSource, setAddSource] = useState<DataOrigin>("upload");
-    const [addUrl, setAddUrl] = useState("");
+    const [addSourceId, setAddSourceId] = useState<string>(UPLOAD_SOURCE_ID);
+    const [addSourceDraft, setAddSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addUrlFormat, setAddUrlFormat] = useState("");
-    const [addUrlSecretKey, setAddUrlSecretKey] = useState("");
     const [sourceDatasetPid, setSourceDatasetPid] = useState("");
     const [addJsonValue, setAddJsonValue] = useState<{ features?: FeatureDraft[] }>({});
     const [addDeriving, setAddDeriving] = useState(false);
@@ -886,10 +893,9 @@ export default function AISystemSettings() {
     const [editEndpoint, setEditEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
     const [editDataAdapter, setEditDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editDataAdapterId, setEditDataAdapterId] = useState("");
-    const [editSource, setEditSource] = useState<DataOrigin>("upload");
-    const [editUrl, setEditUrl] = useState("");
+    const [editSourceId, setEditSourceId] = useState<string>(UPLOAD_SOURCE_ID);
+    const [editSourceDraft, setEditSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editUrlFormat, setEditUrlFormat] = useState("");
-    const [editUrlSecretKey, setEditUrlSecretKey] = useState("");
     const [editModels, setEditModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
     const [editSecretSet, setEditSecretSet] = useState(false);
     const [editSourceDatasetPid, setEditSourceDatasetPid] = useState("");
@@ -962,6 +968,7 @@ export default function AISystemSettings() {
                 if (!body) return;
                 setAdapters(adaptersFromCatalogue(body));
                 setDataAdapters(dataAdaptersFromCatalogue(body));
+                setSourceAdapters(sourceAdaptersFromCatalogue(body));
                 setProtocols(protocolsFromCatalogue(body));
             })
             .catch(() => { /* the dropdown simply stays empty */ });
@@ -1040,10 +1047,10 @@ export default function AISystemSettings() {
         void refreshModels(editEndpoint, setEditModels, force);
     }, [refreshModels, editEndpoint]);
 
-    const saveSecret = async (
+    const saveSecret = async <T extends AdapterInputDraft>(
         componentName: string,
-        draft: EndpointDraft,
-        setDraft: (update: (prev: EndpointDraft) => EndpointDraft) => void,
+        draft: AdapterInputDraft,
+        setDraft: (update: (prev: T) => T) => void,
     ) => {
         const key = secretKeyFor(componentName);
         if (!projectUUID || !componentName.trim() || !key || !draft.secret.trim()) return;
@@ -1073,6 +1080,14 @@ export default function AISystemSettings() {
         void saveSecret(editName, editEndpoint, setEditEndpoint);
     };
 
+    const saveAddSourceSecret = () => {
+        void saveSecret(name, addSourceDraft, setAddSourceDraft);
+    };
+
+    const saveEditSourceSecret = () => {
+        void saveSecret(editName, editSourceDraft, setEditSourceDraft);
+    };
+
     const openDialog = async () => {
         setName("");
         setType("model");
@@ -1081,10 +1096,9 @@ export default function AISystemSettings() {
         setAddModels(EMPTY_MODEL_LISTING);
         setAddDataAdapter(EMPTY_ADAPTER_INPUT);
         setAddDataAdapterId("");
-        setAddSource("upload");
-        setAddUrl("");
+        setAddSourceId(UPLOAD_SOURCE_ID);
+        setAddSourceDraft(EMPTY_ADAPTER_INPUT);
         setAddUrlFormat("");
-        setAddUrlSecretKey("");
         setSourceDatasetPid("");
         setAddJsonValue({});
         setAddDeriveError(null);
@@ -1120,11 +1134,12 @@ export default function AISystemSettings() {
         if (!projectUUID || name.trim().length < 1) return;
         const isEndpoint = ENDPOINT_KINDS.includes(type);
         const isData = type === "dataset" || type === "model";
-        const needsFile = isData && addSource === "upload";
+        const isUpload = addSourceId === UPLOAD_SOURCE_ID;
+        const needsFile = isData && isUpload;
         if (isEndpoint && !addEndpoint.url.trim()) return;
         if (type === "datashape" && !sourceDatasetPid) return;
         if (needsFile && !file) return;
-        if (isData && addSource === "url" && (!addUrl.trim() || !addUrlFormat)) return;
+        if (isData && !isUpload && !addUrlFormat) return;
         setSaving(true);
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
@@ -1137,14 +1152,13 @@ export default function AISystemSettings() {
                     payload.json_value = { features: addJsonValue.features ?? [] };
                 }
                 if (isData) {
-                    payload.source = addSource;
-                    if (addSource === "url") {
-                        payload.url = addUrl.trim();
+                    payload.source = addSourceId;
+                    if (!isUpload) {
+                        payload.source_config = addSourceDraft.adapterConfig;
                         payload.format = addUrlFormat;
-                        if (addUrlSecretKey) payload.secret_key = addUrlSecretKey;
-                    } else {
-                        payload = { ...payload, ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
+                        if (addSourceDraft.secretKey) payload.secret_key = addSourceDraft.secretKey;
                     }
+                    payload = { ...payload, ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
                 }
             }
             const res = await fetch(`${API_URL}/projects/${projectUUID}/components`, {
@@ -1223,10 +1237,14 @@ export default function AISystemSettings() {
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
         setEditDataAdapterId(c.adapter ?? "");
-        setEditSource((c.source === "url" ? "url" : "upload") as DataOrigin);
-        setEditUrl(c.url ?? "");
+        setEditSourceId(c.source || UPLOAD_SOURCE_ID);
+        setEditSourceDraft({
+            url: "",
+            secret: "",
+            secretKey: c.secret_key ?? "",
+            adapterConfig: (c.source_config ?? {}) as Record<string, unknown>,
+        });
         setEditUrlFormat(c.format ?? "");
-        setEditUrlSecretKey(c.secret_key ?? "");
         setEditSourceDatasetPid(c.source_dataset_pid ?? "");
         setEditJsonValue((c.json_value as { features?: FeatureDraft[] }) ?? {});
     };
@@ -1246,14 +1264,13 @@ export default function AISystemSettings() {
                 const current = (editTarget.json_value ?? {}) as Record<string, unknown>;
                 payload.json_value = { ...current, features: editJsonValue.features ?? [] };
             } else if (editTarget.component_type === "model" || editTarget.component_type === "dataset") {
-                payload.source = editSource;
-                if (editSource === "url") {
-                    payload.url = editUrl.trim();
+                payload.source = editSourceId;
+                if (editSourceId !== UPLOAD_SOURCE_ID) {
+                    payload.source_config = editSourceDraft.adapterConfig;
                     payload.format = editUrlFormat;
-                    payload.secret_key = editUrlSecretKey;
-                } else {
-                    payload = { ...payload, ...dataAdapterPayload(editDataAdapterId, editDataAdapter) };
+                    payload.secret_key = editSourceDraft.secretKey;
                 }
+                payload = { ...payload, ...dataAdapterPayload(editDataAdapterId, editDataAdapter) };
             }
             const res = await fetch(`${API_URL}/components/${editTarget.pid}`, {
                 method: "PATCH",
@@ -1299,7 +1316,10 @@ export default function AISystemSettings() {
         const json = (c.json_value ?? {}) as Record<string, unknown>;
         switch (c.component_type) {
             case "model": case "dataset":
-                if (c.source === "url") return `URL: ${c.url || "(none)"}${c.format ? ` · ${c.format}` : ""}`;
+                if (c.source && c.source !== "upload") {
+                    const cfg = (c.source_config ?? {}) as Record<string, unknown>;
+                    return `${c.source}: ${String(cfg.url ?? cfg.repo_id ?? "(none)")}${c.format ? ` · ${c.format}` : ""}`;
+                }
                 if (c.data) return `file: ${c.data}`;
                 if (json.repo_id) return `Hugging Face: ${String(json.repo_id)}`;
                 if (json.url) return `URL: ${String(json.url)}`;
@@ -1352,8 +1372,8 @@ export default function AISystemSettings() {
     };
 
     const canAdd = name.trim().length > 0
-        && !((type === "dataset" || type === "model") && addSource === "upload" && !file)
-        && !((type === "dataset" || type === "model") && addSource === "url" && (!addUrl.trim() || !addUrlFormat))
+        && !((type === "dataset" || type === "model") && addSourceId === UPLOAD_SOURCE_ID && !file)
+        && !((type === "dataset" || type === "model") && addSourceId !== UPLOAD_SOURCE_ID && !addUrlFormat)
         && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
 
@@ -1504,25 +1524,33 @@ export default function AISystemSettings() {
                         </Stack>
                         {(type === "dataset" || type === "model") && (
                             <>
-                                <DataOriginFields
-                                    origin={addSource}
-                                    onOriginChange={setAddSource}
+                                <DataSourceFields
+                                    sources={sourceAdapters}
+                                    sourceId={addSourceId}
+                                    onSourceChange={(id) => {
+                                        setAddSourceId(id);
+                                        setAddSourceDraft(EMPTY_ADAPTER_INPUT);
+                                    }}
+                                    secrets={secrets}
+                                    draft={addSourceDraft}
+                                    onDraftChange={(patch) => {
+                                        const next = { ...addSourceDraft, ...patch };
+                                        setAddSourceDraft(next);
+                                        if (!addUrlFormat) {
+                                            setAddUrlFormat(urlFormat(String(next.adapterConfig.url ?? ""), dataFormats));
+                                        }
+                                    }}
                                     file={file}
                                     onChooseFile={() => fileInputRef.current?.click()}
-                                    url={addUrl}
-                                    onUrlChange={(next) => {
-                                        setAddUrl(next);
-                                        if (!addUrlFormat) setAddUrlFormat(urlFormat(next, dataFormats));
-                                    }}
-                                    secretKey={addUrlSecretKey}
-                                    onSecretKeyChange={setAddUrlSecretKey}
                                     format={addUrlFormat}
                                     onFormatChange={setAddUrlFormat}
                                     formats={dataFormats}
-                                    secrets={secrets}
+                                    componentName={name}
+                                    onSaveSecret={saveAddSourceSecret}
+                                    savingSecret={savingSecret}
                                 />
                                 <DataAdapterFields
-                                    format={addSource === "url" ? addUrlFormat : addDataFormat}
+                                    format={addSourceId === UPLOAD_SOURCE_ID ? addDataFormat : addUrlFormat}
                                     override={addDataAdapterId}
                                     onOverrideChange={(id) => {
                                         setAddDataAdapterId(id);
@@ -1609,25 +1637,33 @@ export default function AISystemSettings() {
                             <TextField label="Name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
                             {(editTarget.component_type === "model" || editTarget.component_type === "dataset") && (
                                 <>
-                                    <DataOriginFields
-                                        origin={editSource}
-                                        onOriginChange={setEditSource}
+                                    <DataSourceFields
+                                        sources={sourceAdapters}
+                                        sourceId={editSourceId}
+                                        onSourceChange={(id) => {
+                                            setEditSourceId(id);
+                                            setEditSourceDraft(EMPTY_ADAPTER_INPUT);
+                                        }}
+                                        secrets={secrets}
+                                        draft={editSourceDraft}
+                                        onDraftChange={(patch) => {
+                                            const next = { ...editSourceDraft, ...patch };
+                                            setEditSourceDraft(next);
+                                            if (!editUrlFormat) {
+                                                setEditUrlFormat(urlFormat(String(next.adapterConfig.url ?? ""), dataFormats));
+                                            }
+                                        }}
                                         file={editFile}
                                         onChooseFile={() => editFileInputRef.current?.click()}
-                                        url={editUrl}
-                                        onUrlChange={(next) => {
-                                            setEditUrl(next);
-                                            if (!editUrlFormat) setEditUrlFormat(urlFormat(next, dataFormats));
-                                        }}
-                                        secretKey={editUrlSecretKey}
-                                        onSecretKeyChange={setEditUrlSecretKey}
                                         format={editUrlFormat}
                                         onFormatChange={setEditUrlFormat}
                                         formats={dataFormats}
-                                        secrets={secrets}
+                                        componentName={editName}
+                                        onSaveSecret={saveEditSourceSecret}
+                                        savingSecret={savingSecret}
                                     />
                                     <DataAdapterFields
-                                        format={editSource === "url" ? editUrlFormat : editDataFormat}
+                                        format={editSourceId === UPLOAD_SOURCE_ID ? editDataFormat : editUrlFormat}
                                         override={editDataAdapterId}
                                         onOverrideChange={(id) => {
                                             setEditDataAdapterId(id);

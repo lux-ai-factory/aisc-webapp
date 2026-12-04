@@ -8,8 +8,10 @@ export interface AIComponent {
     data: string;
     file_size: number | null;
     format?: string;
-    /** A data component's origin (ADR 0013): an uploaded artifact or a remote URL. */
-    source?: 'upload' | 'url';
+    /** A data component's origin (ADR 0014): a source-adapter id. */
+    source?: string;
+    /** The source adapter's descriptor (e.g. `{"url": ...}`). */
+    source_config?: Record<string, unknown>;
     source_dataset_pid?: string | null;
     json_value?: Record<string, unknown>;
     // endpoint components (ADR 0009)
@@ -31,7 +33,7 @@ export interface AIComponent {
 export function isReferenceComponent(c: AIComponent): boolean {
     return (c.component_type === 'model' || c.component_type === 'dataset')
         && !c.data
-        && (c.source === 'url' || (!!c.json_value && Object.keys(c.json_value).length > 0));
+        && (!!c.source && c.source !== 'upload');
 }
 
 export interface AISystem {

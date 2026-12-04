@@ -88,6 +88,11 @@ const DEFAULT_CATALOGUE = {
                     { id: 'long-csv', kind: 'data', label: 'Long CSV', reads: ['csv'], produces: ['table'], inputs: [
                         { key: 'id_column', label: 'Id column', target: 'config', widget: 'text' },
                     ] },
+                    { id: 'upload', kind: 'source', label: 'Uploaded file', inputs: [] },
+                    { id: 'http', kind: 'source', label: 'HTTP(S) URL', inputs: [
+                        { key: 'url', label: 'URL', target: 'config', widget: 'url', required: true },
+                        { key: 'token', label: 'Access token', target: 'secret', widget: 'secret', secret: true },
+                    ] },
                 ],
             },
         },
@@ -647,24 +652,23 @@ describe('AISystemSettings data origins', () => {
         await act(async () => {});
     }
 
-    it('creates a model from a URL origin, defaulting the format from the URL', async () => {
+    it('creates a model from the http source, defaulting the format from the URL', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
         await openDataDialog('Model');
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'remote model'); });
-        await act(async () => { openCombobox('Origin'); });
+        // Pick the source adapter (a source-adapter kind, ADR 0014).
+        await act(async () => { openCombobox('Source'); });
         await act(async () => {});
-        await act(async () => { optionByText('From URL').click(); });
+        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
         await act(async () => {});
+        // The source's declared Inputs render (URL + token).
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
         await act(async () => {});
         // The Format select defaults from the URL extension.
         expect(comboboxByLabel('Format').textContent ?? '').toContain('onnx');
-        // The Hugging Face URL helper is gone (a plain URL covers HF).
-        expect(document.body.textContent ?? '').not.toContain('Build HF URL');
-        expect(document.body.textContent ?? '').not.toContain('Hugging Face repo id');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
@@ -674,18 +678,19 @@ describe('AISystemSettings data origins', () => {
         expect(call).toBeTruthy();
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('model');
-        expect(body.source).toBe('url');
+        expect(body.source).toBe('http');
+        expect(body.source_config).toMatchObject({ url: 'https://example.test/model.onnx' });
         expect(body.format).toBe('onnx');
         expect(body.data).toBeUndefined();
-        expect(body.url).toBe('https://example.test/model.onnx');
-        // No bespoke remote adapter; no file upload for a URL origin.
+        expect(body.url).toBeUndefined();
+        // The reader is auto-picked by format (no explicit override).
         expect(body.adapter).toBeUndefined();
         expect((fetch.mock.calls as [string, RequestInit?][]).some(
             ([url]) => url.includes('/data'),
         )).toBe(false);
     });
 
-    it('creates a dataset from an uploaded file (the default origin)', async () => {
+    it('creates a dataset from the upload source (the default)', async () => {
         const fetch = mockFetch({});
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
