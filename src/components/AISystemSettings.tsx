@@ -303,14 +303,6 @@ function urlFormat(url: string, formats: string[]): string {
     return formats.includes(ext) ? ext : "";
 }
 
-/** Build a Hugging Face resolve URL from a repo id and filename. */
-function huggingFaceUrl(repoId: string, filename: string): string {
-    const repo = repoId.trim().replace(/^\/+|\/+$/g, "");
-    const file = filename.trim().replace(/^\/+/, "");
-    if (!repo || !file) return "";
-    return `https://huggingface.co/${repo}/resolve/main/${file}`;
-}
-
 /** The origin control shared by the Add and Edit data forms (ADR 0013). */
 function DataOriginFields({ origin, onOriginChange, file, onChooseFile, url, onUrlChange, secretKey, onSecretKeyChange, format, onFormatChange, formats, secrets }: {
     origin: DataOrigin;
@@ -326,9 +318,6 @@ function DataOriginFields({ origin, onOriginChange, file, onChooseFile, url, onU
     formats: string[];
     secrets: ProjectConfig[];
 }) {
-    const [repoId, setRepoId] = useState("");
-    const [filename, setFilename] = useState("");
-    const hfUrl = huggingFaceUrl(repoId, filename);
     return (
         <>
             <TextField select label="Origin" value={origin}
@@ -347,19 +336,6 @@ function DataOriginFields({ origin, onOriginChange, file, onChooseFile, url, onU
                     <TextField label="URL" value={url} onChange={(e) => onUrlChange(e.target.value)}
                         required placeholder="https://example.com/data.csv" sx={{ mt: 1 }}
                         helperText="Fetched by the run's worker, not your browser." />
-                    <Stack direction="row" spacing={1} alignItems="flex-start">
-                        <TextField label="Hugging Face repo id" value={repoId}
-                            onChange={(e) => setRepoId(e.target.value)} placeholder="e.g. onnx-community/model"
-                            sx={{ flexGrow: 1, mt: 1 }} />
-                        <TextField label="Filename" value={filename}
-                            onChange={(e) => setFilename(e.target.value)} placeholder="e.g. model.onnx"
-                            sx={{ flexGrow: 1, mt: 1 }} />
-                        <Button variant="outlined" disabled={!hfUrl}
-                            onClick={() => onUrlChange(hfUrl)}
-                            sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
-                            Build HF URL
-                        </Button>
-                    </Stack>
                     <TextField select label="Format" value={format}
                         onChange={(e) => onFormatChange(e.target.value)} required sx={{ mt: 1 }}
                         helperText="The file format the format adapter reads.">

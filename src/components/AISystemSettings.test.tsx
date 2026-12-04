@@ -662,6 +662,9 @@ describe('AISystemSettings data origins', () => {
         await act(async () => {});
         // The Format select defaults from the URL extension.
         expect(comboboxByLabel('Format').textContent ?? '').toContain('onnx');
+        // The Hugging Face URL helper is gone (a plain URL covers HF).
+        expect(document.body.textContent ?? '').not.toContain('Build HF URL');
+        expect(document.body.textContent ?? '').not.toContain('Hugging Face repo id');
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
 
