@@ -124,6 +124,9 @@ export interface AdapterOption {
     label: string;
     speaks: string;
     serves: string[];
+    /** Where the adapter comes from: ``builtin`` (the standard library) or a
+     *  plugin package (``local``/``registry``). ADR 0011/0012. */
+    source: string;
     config_schema?: Record<string, unknown>;
     inputs: AdapterInputManifest[];
 }
@@ -135,6 +138,7 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
         label: a.label,
         speaks: a.speaks || "",
         serves: a.serves || [],
+        source: a.source || "",
         config_schema: a.config_schema,
         inputs: a.inputs ?? [],
     }));
@@ -147,6 +151,8 @@ export interface DataAdapterOption {
     label: string;
     reads: string[];
     produces: string[];
+    /** Where the adapter comes from: ``builtin`` or a plugin package. */
+    source: string;
     config_schema?: Record<string, unknown>;
     inputs: AdapterInputManifest[];
 }
@@ -158,6 +164,7 @@ export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
         label: a.label,
         reads: a.reads ?? [],
         produces: a.produces ?? [],
+        source: a.source || "",
         config_schema: a.config_schema,
         inputs: a.inputs ?? [],
     }));
@@ -171,19 +178,21 @@ interface RawAdapterManifest {
     serves?: string[];
     reads?: string[];
     produces?: string[];
+    /** The package's source (``builtin``/``local``/``registry``), from the entry. */
+    source?: string;
     config_schema?: Record<string, unknown>;
     inputs?: AdapterInputManifest[];
 }
 
 /** Every adapter manifest of a kind, from every package/version. */
 function flattenAdapters(body: unknown, kind: string): (RawAdapterManifest & { id: string; label: string })[] {
-    const packages = (body as { packages?: Record<string, Record<string, { adapters?: unknown[] }>> })?.packages ?? {};
+    const packages = (body as { packages?: Record<string, Record<string, { source?: string; adapters?: unknown[] }>> })?.packages ?? {};
     const out: (RawAdapterManifest & { id: string; label: string })[] = [];
     for (const versions of Object.values(packages)) {
         for (const entry of Object.values(versions)) {
             for (const raw of entry.adapters ?? []) {
                 const a = raw as RawAdapterManifest;
-                if (a.kind === kind && a.id) out.push({ ...a, id: a.id, label: a.label || a.id });
+                if (a.kind === kind && a.id) out.push({ ...a, source: entry.source || "", id: a.id, label: a.label || a.id });
             }
         }
     }

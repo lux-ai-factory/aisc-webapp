@@ -81,7 +81,7 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
  *  adapter and protocol (they are not shown); only "Custom adapter…" shows the
  *  adapter picker and its full declared form (ADR 0011). */
 type ComponentKind =
-    | "dataset" | "model" | "model-reference" | "datashape"
+    | "dataset" | "model" | "remote-model" | "remote-dataset" | "datashape"
     | "llm" | "agent" | "rest" | "custom";
 
 /** The two axes of the "what is it?" list: a file/data component, or an endpoint
@@ -89,9 +89,10 @@ type ComponentKind =
 type ComponentGroup = "Data" | "Endpoint";
 
 const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGroup }[] = [
-    { value: "dataset", label: "Dataset file (CSV / TSV / Parquet)", group: "Data" },
-    { value: "model", label: "ONNX model (file)", group: "Data" },
-    { value: "model-reference", label: "Model from a URL / Hugging Face", group: "Data" },
+    { value: "dataset", label: "Dataset file", group: "Data" },
+    { value: "model", label: "Model file", group: "Data" },
+    { value: "remote-model", label: "Remote model (URL / Hugging Face)", group: "Data" },
+    { value: "remote-dataset", label: "Remote dataset (URL / Hugging Face)", group: "Data" },
     { value: "datashape", label: "DataShape (from a dataset)", group: "Data" },
     { value: "llm", label: "LLM / chat endpoint", group: "Endpoint" },
     { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
@@ -292,40 +293,36 @@ function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<stri
     };
 }
 
-/** Where a model component's bytes come from (ADR 0009). A reference (Hugging
- * Face or a download URL) carries a descriptor instead of a stored file. */
-type ReferenceSource = "file" | "hf" | "url";
+/** The plugin-shipped remote adapter (ADR 0012): a model/dataset reference read
+ *  from a Hugging Face repo or a download URL. Its form is its declared Inputs. */
+const REMOTE_ADAPTER_ID = "remote";
 
-interface ReferenceDraft {
-    source: ReferenceSource;
-    repoId: string;
-    filename: string;
-    url: string;
-    /** A stored project secret's key, exported to the run as AISC_SECRET_<KEY>. */
-    tokenKey: string;
+/** A remote reference's `format`: the adapter reads `hf`/`url`, chosen by its
+ *  declared `source` input. */
+function remoteReferenceFormat(draft: AdapterInputDraft): string {
+    return draft.adapterConfig.source === "hf" ? "hf" : "url";
 }
 
-const EMPTY_REFERENCE: ReferenceDraft = {
-    source: "file", repoId: "", filename: "", url: "", tokenKey: "",
-};
-
-/** The create payload for a reference model: no file, a format and a descriptor.
- *
- * The optional token names a project secret (its `key`), which the worker exports
- * to the plugin as ``AISC_SECRET_<KEY>`` — the plugin reads it via
- * ``get_secret(token_env)``.
- */
-function referencePayload(draft: ReferenceDraft): Record<string, unknown> {
-    const json: Record<string, unknown> = draft.source === "hf"
-        ? { repo_id: draft.repoId.trim(), filename: draft.filename.trim() }
-        : { url: draft.url.trim() };
-    if (draft.tokenKey) json.token_env = draft.tokenKey;
+/** The create payload for a remote reference (a data component with the remote
+ *  adapter): no file; `adapter` + `adapter_config` carry the descriptor, so the
+ *  run hands the adapter's declared inputs to the worker. */
+function remoteReferencePayload(kind: "remote-model" | "remote-dataset", draft: AdapterInputDraft): Record<string, unknown> {
     return {
-        component_type: "model",
-        format: draft.source === "hf" ? "hf" : "url",
-        json_value: json,
+        component_type: kind === "remote-model" ? "model" : "dataset",
+        format: remoteReferenceFormat(draft),
         data: "",
+        adapter: REMOTE_ADAPTER_ID,
+        adapter_config: draft.adapterConfig,
     };
+}
+
+/** Whether a remote reference's declared inputs miss the source-specific fields
+ *  (the adapter validates the rest at run time). */
+function remoteReferenceIncomplete(draft: AdapterInputDraft): boolean {
+    const text = (key: string) => String(draft.adapterConfig[key] ?? "").trim();
+    return draft.adapterConfig.source === "hf"
+        ? !(text("repo_id") && text("filename"))
+        : !text("url");
 }
 
 /** The data-adapter part of a dataset/model payload (ADR 0009/0010): the override
@@ -579,7 +576,7 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
         const value = draft.adapterConfig[configKey];
         if (input.widget === "select") {
             return (
-                <TextField key={input.key} select label={input.label} value={String(value ?? "")}
+                <TextField key={input.key} select fullWidth label={input.label} value={String(value ?? "")}
                     onChange={(e) => setConfig(configKey, e.target.value)} required={input.required}
                     helperText={input.help} sx={{ mt: 1 }}>
                     {(input.options ?? []).map((o) => <MenuItem key={o} value={o}>{o}</MenuItem>)}
@@ -588,7 +585,7 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
         }
         if (input.widget === "boolean") {
             return (
-                <TextField key={input.key} select label={input.label} value={value ? "true" : "false"}
+                <TextField key={input.key} select fullWidth label={input.label} value={value ? "true" : "false"}
                     onChange={(e) => setConfig(configKey, e.target.value === "true")}
                     helperText={input.help} sx={{ mt: 1 }}>
                     <MenuItem value="true">Yes</MenuItem>
@@ -614,14 +611,14 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
         }
         if (input.widget === "number") {
             return (
-                <TextField key={input.key} label={input.label} type="number"
+                <TextField key={input.key} fullWidth label={input.label} type="number"
                     value={value === undefined || value === null || value === "" ? "" : String(value)}
                     onChange={(e) => setConfig(configKey, e.target.value === "" ? undefined : Number(e.target.value))}
                     helperText={input.help} sx={{ mt: 1 }} />
             );
         }
         return (
-            <TextField key={input.key} label={input.label} value={String(value ?? "")}
+            <TextField key={input.key} fullWidth label={input.label} value={String(value ?? "")}
                 onChange={(e) => setConfig(configKey, e.target.value)} required={input.required}
                 helperText={input.help} sx={{ mt: 1 }} />
         );
@@ -752,6 +749,10 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     // The protocol is derived from the chosen adapter (ADR 0009) and is never a
     // user choice: show it read-only instead of a select.
     const protocolLabel = protocols.find(p => p.id === draft.protocol)?.label ?? draft.protocol;
+    // "Custom adapter…" offers only the non-standard (plugin-shipped) adapters
+    // (ADR 0011/0012); the standard ones have their own type entries. Keep the
+    // component's current adapter visible when editing a standard one.
+    const customAdapters = adapters.filter(a => a.source !== "builtin" || a.id === draft.adapter);
     return (
         <>
             {mode === "custom" && (
@@ -766,7 +767,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
                         : { adapter: e.target.value, adapterConfig: {} });
                 }} sx={{ mt: 1 }}>
                     <MenuItem value="">default for the protocol</MenuItem>
-                    {adapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                    {customAdapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                 </TextField>
             )}
             {draft.adapter ? (
@@ -806,7 +807,6 @@ export default function AISystemSettings() {
     const [type, setType] = useState<ComponentKind>("dataset");
     const [file, setFile] = useState<File | undefined>();
     const [addEndpoint, setAddEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
-    const [addReference, setAddReference] = useState<ReferenceDraft>(EMPTY_REFERENCE);
     const [addModels, setAddModels] = useState<ModelListing>(EMPTY_MODEL_LISTING);
     const [secrets, setSecrets] = useState<ProjectConfig[]>([]);
     const [savingSecret, setSavingSecret] = useState(false);
@@ -843,14 +843,14 @@ export default function AISystemSettings() {
     const editFileInputRef = useRef<HTMLInputElement>(null);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
+    // The plugin-shipped remote adapter (ADR 0012); its declared Inputs are the
+    // whole form for a remote model/dataset reference.
+    const remoteAdapter = dataAdapters.find((a) => a.id === REMOTE_ADAPTER_ID);
 
     // The format a dataset/model's data adapter is auto-picked from: the file's
-    // suffix, or `hf`/`url` for a reference model.
-    const addDataFormat = (type === "dataset" || type === "model")
-        ? fileFormat(file)
-        : type === "model-reference"
-            ? (addReference.source === "hf" ? "hf" : "url")
-            : "";
+    // suffix. A remote reference's format is derived from the remote adapter's
+    // declared `source` input (see `remoteReferenceFormat`).
+    const addDataFormat = (type === "dataset" || type === "model") ? fileFormat(file) : "";
     const editDataFormat = editFile ? fileFormat(editFile) : (editTarget?.format ?? "");
 
     const fetchData = useCallback(async () => {
@@ -1022,7 +1022,6 @@ export default function AISystemSettings() {
         setType("model");
         setFile(undefined);
         setAddEndpoint(EMPTY_ENDPOINT);
-        setAddReference(EMPTY_REFERENCE);
         setAddModels(EMPTY_MODEL_LISTING);
         setSourceDatasetPid("");
         setAddJsonValue({});
@@ -1058,21 +1057,19 @@ export default function AISystemSettings() {
     const addComponent = async () => {
         if (!projectUUID || name.trim().length < 1) return;
         const isEndpoint = ENDPOINT_KINDS.includes(type);
-        const isReferenceModel = type === "model-reference";
+        const isRemote = type === "remote-model" || type === "remote-dataset";
         const needsFile = type === "dataset" || type === "model";
         if (isEndpoint && !addEndpoint.url.trim()) return;
         if (type === "datashape" && !sourceDatasetPid) return;
         if (needsFile && !file) return;
-        if (isReferenceModel && addReference.source === "hf"
-            && !(addReference.repoId.trim() && addReference.filename.trim())) return;
-        if (isReferenceModel && addReference.source === "url" && !addReference.url.trim()) return;
+        if (isRemote && remoteReferenceIncomplete(addDataAdapter)) return;
         setSaving(true);
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
             if (isEndpoint) {
                 payload = { ...payload, ...endpointPayload(type, addEndpoint) };
-            } else if (isReferenceModel) {
-                payload = { ...payload, ...referencePayload(addReference), ...dataAdapterPayload(addDataAdapterId, addDataAdapter) };
+            } else if (isRemote) {
+                payload = { ...payload, ...remoteReferencePayload(type, addDataAdapter) };
             } else {
                 payload.component_type = type;
                 if (type === "datashape") {
@@ -1227,6 +1224,10 @@ export default function AISystemSettings() {
                 if (c.data) return `file: ${c.data}`;
                 if (json.repo_id) return `Hugging Face: ${String(json.repo_id)}`;
                 if (json.url) return `URL: ${String(json.url)}`;
+                // A remote reference keeps its descriptor in adapter_config (ADR 0012).
+                if (c.adapter_config?.repo_id) return `Hugging Face: ${String(c.adapter_config.repo_id)}`;
+                if (c.adapter_config?.url) return `URL: ${String(c.adapter_config.url)}`;
+                if (c.adapter) return `remote: ${c.adapter}`;
                 return "no file";
             case "endpoint":
                 return `${c.url || "no endpoint"} · ${c.adapter || "no adapter"}${c.has_secret ? " · key set" : " · no key"}`;
@@ -1277,9 +1278,7 @@ export default function AISystemSettings() {
 
     const canAdd = name.trim().length > 0
         && !((type === "dataset" || type === "model") && !file)
-        && !(type === "model-reference" && addReference.source === "hf"
-            && !(addReference.repoId.trim() && addReference.filename.trim()))
-        && !(type === "model-reference" && addReference.source === "url" && !addReference.url.trim())
+        && !((type === "remote-model" || type === "remote-dataset") && remoteReferenceIncomplete(addDataAdapter))
         && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
 
@@ -1420,8 +1419,8 @@ export default function AISystemSettings() {
                                 } else if (next === "custom") {
                                     setAddEndpoint(prev => ({ ...prev, adapter: "", protocol: "rest", adapterConfig: {} }));
                                 }
-                                if (next === "model-reference" && addReference.source === "file") {
-                                    setAddReference(prev => ({ ...prev, source: "url" }));
+                                if (next === "remote-model" || next === "remote-dataset") {
+                                    setAddDataAdapter(EMPTY_ADAPTER_INPUT);
                                 }
                             }} sx={{ minWidth: 180 }}>
                                 {componentTypeMenu()}
@@ -1432,48 +1431,26 @@ export default function AISystemSettings() {
                                 {file ? file.name : "Choose file"}
                             </Button>
                         )}
-                        {type === "model-reference" && (
-                            <TextField select label="Source" value={addReference.source}
-                                onChange={(e) => setAddReference(prev => ({ ...prev, source: e.target.value as ReferenceSource }))}
-                                helperText="Point at a Hugging Face repo or a download URL.">
-                                <MenuItem value="hf">Hugging Face</MenuItem>
-                                <MenuItem value="url">Download URL</MenuItem>
-                            </TextField>
+                        {(type === "remote-model" || type === "remote-dataset") && (
+                            remoteAdapter ? (
+                                <AdapterInputFields
+                                    inputs={adapterInputs(remoteAdapter)}
+                                    draft={addDataAdapter}
+                                    onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                    keyPrefix={REMOTE_ADAPTER_ID}
+                                    canList={false}
+                                    componentName={name}
+                                    secrets={secrets}
+                                    onSaveSecret={saveAddSecret}
+                                    savingSecret={savingSecret}
+                                />
+                            ) : (
+                                <Typography variant="body2" color="text.secondary">
+                                    The “remote” adapter is not installed. Install a plugin that ships it (for example aisc-plugin-example).
+                                </Typography>
+                            )
                         )}
-                        {type === "model-reference" && addReference.source === "hf" && (
-                            <Stack spacing={2}>
-                                <TextField label="Repository id" value={addReference.repoId}
-                                    onChange={(e) => setAddReference(prev => ({ ...prev, repoId: e.target.value }))}
-                                    placeholder="e.g. onnx-community/model" required />
-                                <TextField label="Filename" value={addReference.filename}
-                                    onChange={(e) => setAddReference(prev => ({ ...prev, filename: e.target.value }))}
-                                    placeholder="e.g. model.onnx" required />
-                                <TextField select label="Access token (optional)" value={addReference.tokenKey}
-                                    onChange={(e) => setAddReference(prev => ({ ...prev, tokenKey: e.target.value }))}
-                                    helperText="A project secret, exported to the run as AISC_SECRET_<KEY>.">
-                                    <MenuItem value="">None</MenuItem>
-                                    {secrets.map((s) => (
-                                        <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
-                                    ))}
-                                </TextField>
-                            </Stack>
-                        )}
-                        {type === "model-reference" && addReference.source === "url" && (
-                            <Stack spacing={2}>
-                                <TextField label="Download URL" value={addReference.url}
-                                    onChange={(e) => setAddReference(prev => ({ ...prev, url: e.target.value }))}
-                                    placeholder="https://example.com/model.onnx" required />
-                                <TextField select label="Access token (optional)" value={addReference.tokenKey}
-                                    onChange={(e) => setAddReference(prev => ({ ...prev, tokenKey: e.target.value }))}
-                                    helperText="A project secret, exported to the run as AISC_SECRET_<KEY>.">
-                                    <MenuItem value="">None</MenuItem>
-                                    {secrets.map((s) => (
-                                        <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
-                                    ))}
-                                </TextField>
-                            </Stack>
-                        )}
-                        {(type === "dataset" || type === "model" || type === "model-reference") && (
+                        {(type === "dataset" || type === "model") && (
                             <DataAdapterFields
                                 format={addDataFormat}
                                 override={addDataAdapterId}

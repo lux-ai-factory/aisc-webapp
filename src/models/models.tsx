@@ -26,10 +26,12 @@ export interface AIComponent {
 
 /** A model/dataset component that points at a source (a Hugging Face repo or a
  * download URL) instead of carrying an uploaded file. Its descriptor lives in
- * `json_value`; `data` is empty (ADR 0009). */
+ * `json_value` and/or the resolved data adapter's `adapter_config`; `data` is
+ * empty (ADR 0009/0012). */
 export function isReferenceComponent(c: AIComponent): boolean {
     return (c.component_type === 'model' || c.component_type === 'dataset')
-        && !c.data && !!c.json_value && Object.keys(c.json_value).length > 0;
+        && !c.data
+        && (!!c.adapter || (!!c.json_value && Object.keys(c.json_value).length > 0));
 }
 
 export interface AISystem {
