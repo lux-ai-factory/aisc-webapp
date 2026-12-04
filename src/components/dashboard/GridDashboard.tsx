@@ -1,5 +1,5 @@
 import { fetchDashboard, flushDashboardSave, scheduleDashboardSave } from '../../lib/dashboardStorage';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Button, { type ButtonProps } from '@mui/material/Button';
@@ -25,6 +25,7 @@ import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import AppDialog from '../AppDialog';
 import './GridDashboard.css';
 import { Responsive, noCompactor, useContainerWidth, type ResponsiveLayouts } from 'react-grid-layout';
+import { getBreakpointFromWidth } from 'react-grid-layout/core';
 import { useDashboardDrag } from './useDashboardDrag';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -162,6 +163,10 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
     const { containerRef, width, mounted } = useContainerWidth();
     const gridRef = containerRef as unknown as Ref<HTMLDivElement>;
     const compactToolbar = mounted && width > 0 && width < TOOLBAR_COMPACT_WIDTH;
+    const saveLayout = (layout: readonly GridItemLayout[]) => {
+        const cols = BREAKPOINT_COLS[getBreakpointFromWidth(DASHBOARD_BREAKPOINTS, width)];
+        setLayouts((prev) => ({ ...prev, lg: scaleLayout([...layout], cols, BREAKPOINT_COLS.lg) }));
+    };
 
     // per-(evaluation, plugin) rows, accumulated on demand (cached per session)
     const [rowMap, setRowMap] = useState<Record<string, EvalRow>>({});
@@ -243,7 +248,7 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
         () => (layouts.lg ?? []).map((l) => `${l.i}:${l.x},${l.y},${l.w},${l.h}`).join('|'),
         [layouts.lg],
     );
-    useEffect(() => {
+    useLayoutEffect(() => {
         setLayouts((prev) => {
             const lg = prev.lg ?? [];
             if (!lg.length) return prev;
@@ -612,12 +617,10 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
                             // No compaction: other widgets never move to fill gaps.
                             compactor={{ ...noCompactor, allowOverlap: dragging, preventCollision: !dragging }}
                             onDragStart={onDragStart}
-                            onDragStop={onDragStop}
+                            onDragStop={(...args) => { onDragStop(...args); saveLayout(args[0]); }}
+                            onResizeStop={saveLayout}
                             dragConfig={{ enabled: canEdit, handle: '.widget-drag-handle' }}
                             resizeConfig={{ enabled: canEdit }}
-                            onLayoutChange={(_layout, all) =>
-                                setLayouts(all as unknown as Record<string, GridItemLayout[] | undefined>)
-                            }
                         >
                             {widgets.map((widget) => (
                                 <div key={widget.key} data-scroll-target={scrollTarget?.key === widget.key ? '' : undefined}>

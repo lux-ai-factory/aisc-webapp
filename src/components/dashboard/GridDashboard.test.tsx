@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ResponsiveProps } from 'react-grid-layout';
 import { cloneLayout, getAllCollisions, moveElement } from 'react-grid-layout/core';
 
-const grid = vi.hoisted(() => ({ current: null as ResponsiveProps | null }));
+const grid = vi.hoisted(() => ({ current: null as ResponsiveProps | null, width: 1000 }));
 
 import GridDashboard from './GridDashboard';
 import { saveDashboard, flushDashboardSave } from '../../lib/dashboardStorage';
@@ -28,7 +28,7 @@ vi.mock('react-grid-layout', async () => {
     return {
         useContainerWidth: () => ({
             containerRef: { current: null },
-            width: 1000,
+            width: grid.width,
             mounted: true,
             measureWidth: () => {},
         }),
@@ -61,6 +61,7 @@ async function nextFrame() {
 }
 
 beforeEach(() => {
+    grid.width = 1000;
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
     scrollIntoView.mockClear();
     vi.mocked(saveDashboard).mockClear();
@@ -121,6 +122,33 @@ async function renderDashboard(projectUUID = 'p1') {
 }
 
 describe('GridDashboard', () => {
+    it.each([[1300, 8], [1000, 10]])('keeps resized widths across sidebar changes and refresh at width %i', async (width, expected) => {
+        grid.width = width;
+        const initial = { i: 'a', x: 0, y: 0, w: 12, h: 3 };
+        localStorage.setItem('dashboard_grid_p1', JSON.stringify({
+            widgets: [{ key: 'a', kind: 'text', text: 'a' }], layouts: { lg: [initial] },
+        }));
+        await renderDashboard();
+        const resized = [{ ...initial, w: 8, h: 5 }];
+        await act(async () => {
+            grid.current!.onResizeStop!(resized, initial, resized[0], null,
+                new MouseEvent('mouseup'), document.createElement('div'));
+        });
+        await act(async () => { await flushDashboardSave('p1'); });
+        const calls = vi.mocked(saveDashboard).mock.calls;
+        const saved = calls[calls.length - 1][1];
+        expect(saved.layouts.lg![0]).toMatchObject({ w: expected, h: 5 });
+        grid.width = 800;
+        await renderDashboard();
+        expect(grid.current!.layouts!.sm![0].w).toBe(expected / 2);
+        localStorage.setItem('dashboard_grid_p1', JSON.stringify(saved));
+        await act(async () => root.unmount());
+        root = createRoot(container);
+        grid.width = 1300;
+        await renderDashboard();
+        expect(grid.current!.layouts!.lg![0].w).toBe(expected);
+    });
+
     it('reveals a new comment once, then leaves edits and saves in place', async () => {
         await renderDashboard();
         await nextFrame();
@@ -456,6 +484,7 @@ describe('evaluation freshness', () => {
 });
 
 describe('dashboard dragging', () => {
+    beforeEach(() => { grid.width = 1300; });
     for (const occupied of [false, true]) {
         it(`crosses cards freely, then ${occupied ? 'restores an occupied drop' : 'persists a free drop'}`, async () => {
             const initial = [
@@ -489,9 +518,8 @@ describe('dashboard dragging', () => {
             }
             const final = compactor.compact(moved, 24);
             await act(async () => {
-                // RGL calls onDragStop before committing and reporting this same array.
+                // RGL calls onDragStop with the final layout.
                 grid.current!.onDragStop!(final, original, final[1], null, event, node);
-                grid.current!.onLayoutChange!(final, { ...grid.current!.layouts, lg: final });
             });
             expect(getAllCollisions(final, final[1])).toHaveLength(0);
             expect(final[0]).toMatchObject(initial[0]);
