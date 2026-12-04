@@ -1121,6 +1121,7 @@ export default function AISystemSettings() {
             const result = await validateSource(projectUUID, {
                 source: addSourceId,
                 source_config: addSourceDraft.adapterConfig,
+                component_type: type,
                 secret: addSourceDraft.secret || undefined,
                 secret_key: addSourceDraft.secretKey || undefined,
             });
@@ -1142,6 +1143,7 @@ export default function AISystemSettings() {
             const result = await validateSource(projectUUID, {
                 source: editSourceId,
                 source_config: editSourceDraft.adapterConfig,
+                component_type: editTarget?.component_type,
                 secret: editSourceDraft.secret || undefined,
                 secret_key: editSourceDraft.secretKey || undefined,
             });

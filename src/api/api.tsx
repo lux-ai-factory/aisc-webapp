@@ -364,7 +364,7 @@ export interface SourceValidation {
  *  typed value or a stored project secret's key; the backend decrypts it. */
 export const validateSource = async (
     projectPid: string,
-    body: { source: string; source_config: Record<string, unknown>; secret?: string; secret_key?: string },
+    body: { source: string; source_config: Record<string, unknown>; component_type?: string; secret?: string; secret_key?: string },
 ): Promise<SourceValidation> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/sources/validate`, {
         method: 'POST',
