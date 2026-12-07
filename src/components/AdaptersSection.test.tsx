@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-// The Adapters section (ADR 0016): ordered by role (source → reader →
-// translator), one entry per adapter class, named by its class (label as a
-// subtitle); a composite class shows its Source and facet parts separately.
+// The Adapters section (ADR 0016): grouped by PACKAGE, then by CLASS. Each class
+// entry is named by its class (the label is a subtitle), carries its role tags
+// (Source/Reader/Translator) and, when it fills both roles, shows its Source part
+// and its facet part separated and labelled.
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AdaptersSection, {
-    adapterRows, adapterRoleSections, sectionRoleOf, adapterRoles, roleOf,
+    adapterRows, adapterPackages, adapterRoles, roleOf,
 } from './AdaptersSection';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,11 +71,11 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-it('orders the catalogue by role: source → reader → translator, then package/class', () => {
+it('flattens the catalogue to one row per class, standard first, then package/class', () => {
     const rows = adapterRows(CATALOGUE as never);
-    // http is a source; csv a reader; kaggle a source+reader (its facet is reader);
-    // openai a translator.
-    expect(rows.map(r => r.className)).toEqual(['HttpSourceAdapter', 'CsvDataAdapter', 'KaggleAdapter', 'OpenAiEndpointAdapter']);
+    expect(rows.map(r => r.className)).toEqual([
+        'CsvDataAdapter', 'HttpSourceAdapter', 'OpenAiEndpointAdapter', 'KaggleAdapter',
+    ]);
 });
 
 it('keeps exactly one entry per adapter class', () => {
@@ -94,14 +95,11 @@ it('keeps exactly one entry per adapter class', () => {
     expect(adapterRows(dup as never)).toHaveLength(1);
 });
 
-it('groups the catalogue into the three role sections', () => {
-    const sections = adapterRoleSections(adapterRows(CATALOGUE as never));
-    expect(sections.map(s => s.label)).toEqual(['Sources', 'Readers', 'Translators']);
-    expect(sections[0].rows.map(r => r.className)).toEqual(['HttpSourceAdapter']);
-    expect(sections[1].rows.map(r => r.className)).toEqual(['CsvDataAdapter', 'KaggleAdapter']);
-    expect(sections[2].rows.map(r => r.className)).toEqual(['OpenAiEndpointAdapter']);
-    // A composite sits under its facet role (reader).
-    expect(sectionRoleOf(adapterRows(CATALOGUE as never).find(r => r.className === 'KaggleAdapter')!)).toBe('reader');
+it('groups the catalogue by package, then class', () => {
+    const groups = adapterPackages(adapterRows(CATALOGUE as never));
+    expect(groups.map(g => g.packageName)).toEqual(['aisc-plugin-interface', 'aisc-plugin-example']);
+    expect(groups[0].rows.map(r => r.className)).toEqual(['CsvDataAdapter', 'HttpSourceAdapter', 'OpenAiEndpointAdapter']);
+    expect(groups[1].rows.map(r => r.className)).toEqual(['KaggleAdapter']);
 });
 
 it('classifies the three adapter roles', () => {
@@ -112,7 +110,7 @@ it('classifies the three adapter roles', () => {
     expect(adapterRoles(KAGGLE as never)).toEqual(['source', 'reader']);
 });
 
-it('renders by role, names each entry by class, and separates a composite', async () => {
+it('renders by package then class, with role tags and the composite split', async () => {
     await act(async () => {
         root.render(
             <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -124,20 +122,21 @@ it('renders by role, names each entry by class, and separates a composite', asyn
         await act(async () => { await new Promise(r => setTimeout(r, 10)); });
     }
     const text = container.textContent ?? '';
-    // Role sections, in order.
-    expect(text.indexOf('Sources')).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf('Sources')).toBeLessThan(text.indexOf('Readers'));
-    expect(text.indexOf('Readers')).toBeLessThan(text.indexOf('Translators'));
+    // One card per package (name + version).
+    expect(text).toContain('aisc-plugin-interface');
+    expect(text).toContain('v0.8.0');
+    expect(text).toContain('aisc-plugin-example');
+    expect(text).toContain('v0.3.1');
     // Entries are named by the class, with the label as a subtitle.
     expect(text).toContain('CsvDataAdapter');
     expect(text).toContain('CSV');
-    expect(text).toContain('HttpSourceAdapter');
     expect(text).toContain('KaggleAdapter');
     expect(text).toContain('Kaggle dataset');
     expect(text).toContain('OpenAiEndpointAdapter');
-    // Package + version are visible.
-    expect(text).toContain('aisc-plugin-interface · 0.8.0');
-    expect(text).toContain('aisc-plugin-example · 0.3.1');
+    // Role tags.
+    expect(text).toContain('Source');
+    expect(text).toContain('Reader');
+    expect(text).toContain('Translator');
     // The composite shows both parts, labelled and separated.
     expect(text).toContain('+ facet');
     expect(text).toContain('fetches bytes');
