@@ -271,7 +271,9 @@ export interface AdapterManifest {
     class?: string;
     module?: string;
     label?: string;
-    kind: 'data' | 'endpoint';
+    /** The adapter role (ADR 0015): a source (fetches bytes), a reader (`data`:
+     *  parses bytes) or an endpoint (talks to a live service). */
+    kind: 'data' | 'endpoint' | 'source';
     version?: string;
     package?: string;
     package_version?: string;
@@ -284,6 +286,8 @@ export interface AdapterManifest {
     serves?: string[];
     passthrough?: boolean;
     capabilities?: Record<string, boolean>;
+    // the declared form (ADR 0010)
+    inputs?: AdapterInputManifest[];
     config_schema?: Record<string, unknown>;
 }
 
