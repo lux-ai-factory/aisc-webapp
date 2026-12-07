@@ -18,7 +18,7 @@ import {
     SourceAdapterOption, sourceAdaptersFromCatalogue,
     protocolsFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
-    validateSource,
+    validateSource, adapterOrigin,
     type ModelListingResponse, type SourceValidation,
 } from "../api/api";
 import keycloak from "../auth/keycloak";
@@ -309,6 +309,19 @@ function FormatCaption({ format, from }: { format: string; from: string }) {
 /** The source control shared by the Add and Edit data forms (ADR 0014). The source
  *  is a source-adapter id; its declared Inputs render through the same widget
  *  registry as an endpoint. ``upload`` keeps the file picker. */
+/** The provenance of a selected adapter (ADR 0016): package · class · version,
+ *  visible in the common case so the user knows what is backing a picker. */
+function ProvenanceCaption({ option }: { option?: { packageName?: string; className?: string; packageVersion?: string } }) {
+    const origin = option ? adapterOrigin(option) : "";
+    if (!origin) return null;
+    return (
+        <Typography variant="caption" color="text.secondary"
+            sx={{ display: "block", mt: 0.5, fontFamily: "monospace", wordBreak: "break-all" }}>
+            {origin}
+        </Typography>
+    );
+}
+
 function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, status }: {
     sources: SourceAdapterOption[];
     sourceId: string;
@@ -344,6 +357,7 @@ function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, o
                 helperText="Where the bytes come from (an origin adapter)." sx={{ mt: 1 }}>
                 {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
             </TextField>
+            <ProvenanceCaption option={source} />
             {isUpload ? (
                 <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={onChooseFile}>
                     {file ? file.name : "Choose file"}
@@ -748,6 +762,7 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
                 sx={{ mt: 1 }}>
                 {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
             </TextField>
+            <ProvenanceCaption option={chosen} />
             {inputs.length > 0 && (
                 <Box sx={{ mt: 0.5 }}>
                     <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
@@ -824,6 +839,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     const showTranslator = section !== "source";
     const sourceInputs = primary.filter(isSourceInput);
     const configInputs = primary.filter(i => !isSourceInput(i));
+    const translator = adapters.find(a => a.id === draft.adapter);
     return (
         <>
             {showTranslator && showAdapterPicker && (
@@ -841,6 +857,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
                     {selectableAdapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                 </TextField>
             )}
+            {showTranslator && showAdapterPicker && <ProvenanceCaption option={translator} />}
             {showTranslator && draft.adapter ? (
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                     Protocol: {protocolLabel}

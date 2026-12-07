@@ -82,14 +82,14 @@ const DEFAULT_CATALOGUE = {
                     { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
                     { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_url, _secret, _model] },
-                    { id: 'csv', kind: 'data', label: 'CSV', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
+                    { id: 'csv', kind: 'data', label: 'CSV', class: 'CsvDataAdapter', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
                     { id: 'parquet', kind: 'data', label: 'Parquet', reads: ['parquet'], produces: ['table', 'records'], inputs: [] },
                     { id: 'onnx', kind: 'data', label: 'ONNX', reads: ['onnx'], produces: ['onnx-session'], inputs: [] },
-                    { id: 'long-csv', kind: 'data', label: 'Long CSV', reads: ['csv'], produces: ['table'], inputs: [
+                    { id: 'long-csv', kind: 'data', label: 'Long CSV', class: 'LongCsvAdapter', reads: ['csv'], produces: ['table'], inputs: [
                         { key: 'id_column', label: 'Id column', target: 'config', widget: 'text' },
                     ] },
                     { id: 'upload', kind: 'source', label: 'Uploaded file', inputs: [] },
-                    { id: 'http', kind: 'source', label: 'HTTP(S) URL', inputs: [
+                    { id: 'http', kind: 'source', label: 'HTTP(S) URL', class: 'HttpSourceAdapter', inputs: [
                         { key: 'url', label: 'URL', target: 'config', widget: 'url', required: true },
                         { key: 'token', label: 'Access token', target: 'secret', widget: 'secret', secret: true },
                     ] },
@@ -1205,5 +1205,25 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         expect(body.component_type).toBe('endpoint');
         expect(body.adapter).toBe('openai');
         expect(body.url).toBe('https://api.test/v1');
+    });
+
+    it('shows the package · class · version of the source and the reader', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'Iris'); });
+        // The http source, whose declared input names the file.
+        await act(async () => { openCombobox('Source'); });
+        await act(async () => {});
+        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
+        await act(async () => {});
+
+        const text = document.body.textContent ?? '';
+        // Both pickers show where the adapter comes from (visible, not Advanced).
+        expect(text).toContain('aisc-plugin-interface · HttpSourceAdapter · 2');
+        expect(text).toContain('aisc-plugin-interface · CsvDataAdapter · 2');
     });
 });

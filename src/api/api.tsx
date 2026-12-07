@@ -127,6 +127,12 @@ export interface AdapterOption {
     /** Where the adapter comes from: ``builtin`` (the standard library) or a
      *  plugin package (``local``/``registry``). ADR 0011/0012. */
     source: string;
+    /** The defining class name (e.g. ``OpenAiEndpointAdapter``). */
+    className?: string;
+    /** The package that ships it (e.g. ``aisc-plugin-interface``). */
+    packageName?: string;
+    /** The package version. */
+    packageVersion?: string;
     config_schema?: Record<string, unknown>;
     inputs: AdapterInputManifest[];
 }
@@ -139,6 +145,9 @@ export function adaptersFromCatalogue(body: unknown): AdapterOption[] {
         speaks: a.speaks || "",
         serves: a.serves || [],
         source: a.source || "",
+        className: a.className,
+        packageName: a.packageName,
+        packageVersion: a.packageVersion,
         config_schema: a.config_schema,
         inputs: a.inputs ?? [],
     }));
@@ -153,6 +162,12 @@ export interface DataAdapterOption {
     produces: string[];
     /** Where the adapter comes from: ``builtin`` or a plugin package. */
     source: string;
+    /** The defining class name (e.g. ``CsvDataAdapter``). */
+    className?: string;
+    /** The package that ships it (e.g. ``aisc-plugin-interface``). */
+    packageName?: string;
+    /** The package version. */
+    packageVersion?: string;
     config_schema?: Record<string, unknown>;
     inputs: AdapterInputManifest[];
 }
@@ -165,6 +180,9 @@ export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
         reads: a.reads ?? [],
         produces: a.produces ?? [],
         source: a.source || "",
+        className: a.className,
+        packageName: a.packageName,
+        packageVersion: a.packageVersion,
         config_schema: a.config_schema,
         inputs: a.inputs ?? [],
     }));
@@ -177,6 +195,12 @@ export interface SourceAdapterOption {
     label: string;
     /** Where the adapter comes from: ``builtin`` or a plugin package. */
     source: string;
+    /** The defining class name (e.g. ``HttpSourceAdapter``). */
+    className?: string;
+    /** The package that ships it (e.g. ``aisc-plugin-interface``). */
+    packageName?: string;
+    /** The package version. */
+    packageVersion?: string;
     config_schema?: Record<string, unknown>;
     inputs: AdapterInputManifest[];
 }
@@ -187,9 +211,17 @@ export function sourceAdaptersFromCatalogue(body: unknown): SourceAdapterOption[
         id: a.id,
         label: a.label,
         source: a.source || "",
+        className: a.className,
+        packageName: a.packageName,
+        packageVersion: a.packageVersion,
         config_schema: a.config_schema,
         inputs: a.inputs ?? [],
     }));
+}
+
+/** The provenance of an adapter option: package · class · version (ADR 0016). */
+export function adapterOrigin(a: { packageName?: string; className?: string; packageVersion?: string }): string {
+    return [a.packageName, a.className, a.packageVersion].filter(Boolean).join(" · ");
 }
 
 interface RawAdapterManifest {
@@ -198,12 +230,17 @@ interface RawAdapterManifest {
     /** Every role this adapter fills (ADR 0016); falls back to ``[kind]``. */
     roles?: string[];
     label?: string;
+    /** The defining class name (the plugin-manager emits it as ``class``). */
+    class?: string;
     speaks?: string;
     serves?: string[];
     reads?: string[];
     produces?: string[];
     /** The package's source (``builtin``/``local``/``registry``), from the entry. */
     source?: string;
+    /** The manifest's own package/version (the entry keys are the fallback). */
+    package?: string;
+    package_version?: string;
     config_schema?: Record<string, unknown>;
     inputs?: AdapterInputManifest[];
 }
@@ -216,15 +253,33 @@ function manifestRoles(a: RawAdapterManifest): string[] {
     return raw.map((r) => (r === "data" ? "reader" : r));
 }
 
+interface FlattenedAdapter extends RawAdapterManifest {
+    id: string;
+    label: string;
+    className: string;
+    packageName: string;
+    packageVersion: string;
+}
+
 /** Every adapter manifest with the given role, from every package/version. */
-function flattenAdapters(body: unknown, role: string): (RawAdapterManifest & { id: string; label: string })[] {
+function flattenAdapters(body: unknown, role: string): FlattenedAdapter[] {
     const packages = (body as { packages?: Record<string, Record<string, { source?: string; adapters?: unknown[] }>> })?.packages ?? {};
-    const out: (RawAdapterManifest & { id: string; label: string })[] = [];
-    for (const versions of Object.values(packages)) {
-        for (const entry of Object.values(versions)) {
+    const out: FlattenedAdapter[] = [];
+    for (const [packageName, versions] of Object.entries(packages)) {
+        for (const [packageVersion, entry] of Object.entries(versions)) {
             for (const raw of entry.adapters ?? []) {
                 const a = raw as RawAdapterManifest;
-                if (a.id && manifestRoles(a).includes(role)) out.push({ ...a, source: entry.source || "", id: a.id, label: a.label || a.id });
+                if (a.id && manifestRoles(a).includes(role)) {
+                    out.push({
+                        ...a,
+                        source: entry.source || "",
+                        id: a.id,
+                        label: a.label || a.id,
+                        className: a.class || "",
+                        packageName: a.package || packageName,
+                        packageVersion: a.package_version || packageVersion,
+                    });
+                }
             }
         }
     }
