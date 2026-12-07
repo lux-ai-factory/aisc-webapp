@@ -269,19 +269,28 @@ function chooseFile(name: string) {
     input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-async function openEndpointDialog(typeLabel: string) {
+/** A shortcut chip (ADR 0016) by its label. */
+function chipByText(text: string): HTMLElement {
+    const chip = Array.from(document.querySelectorAll('.MuiChip-root')).find(
+        (c) => (c.textContent ?? '').trim() === text,
+    );
+    if (!chip) throw new Error(`chip not found: ${text}`);
+    return chip as HTMLElement;
+}
+
+async function openShortcutDialog(label: string) {
     await act(async () => {
         buttonByText('Add component').click();
     });
     await act(async () => {});
     await act(async () => {
-        openCombobox('Type');
+        chipByText(label).click();
     });
     await act(async () => {});
-    await act(async () => {
-        optionByText(typeLabel).click();
-    });
-    await act(async () => {});
+}
+
+async function openEndpointDialog(typeLabel: string) {
+    await openShortcutDialog(typeLabel);
 }
 
 async function openLlmDialog() {
@@ -553,12 +562,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
 
-        await act(async () => { buttonByText('Add component').click(); });
-        await act(async () => {});
-        await act(async () => { openCombobox('Type'); });
-        await act(async () => {});
-        await act(async () => { optionByText('Custom adapter…').click(); });
-        await act(async () => {});
+        await openShortcutDialog('Custom adapter…');
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
@@ -652,12 +656,7 @@ describe('AISystemSettings shared endpoint secret picker', () => {
 
 describe('AISystemSettings data origins', () => {
     async function openDataDialog(label: string) {
-        await act(async () => { buttonByText('Add component').click(); });
-        await act(async () => {});
-        await act(async () => { openCombobox('Type'); });
-        await act(async () => {});
-        await act(async () => { optionByText(label).click(); });
-        await act(async () => {});
+        await openShortcutDialog(label);
     }
 
     it('creates a model from the http source, auto-picking the reader', async () => {
@@ -956,16 +955,18 @@ describe('AISystemSettings custom endpoint adapter config', () => {
 });
 
 describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
-    it('hides the adapter/protocol for a standard choice and shows only url/key/model', async () => {
+    it('shows the translator (openai) for the LLM shortcut, with a read-only protocol', async () => {
         await renderSettings();
-        await openLlmDialog();  // standard: openai derived
+        await openLlmDialog();  // the openai translator is pre-filled
 
-        // No Protocol / Adapter controls in the standard form.
+        // The translator is the facet; the protocol is derived, never a control.
+        expect((comboboxByLabel('Adapter').textContent ?? '')).toContain('OpenAI');
         expect(() => comboboxByLabel('Protocol')).toThrow();
-        expect(() => comboboxByLabel('Adapter')).toThrow();
+        expect(document.body.textContent ?? '').toContain('Protocol: OpenAI-compatible chat');
+        // The source column shows the address + key; the translator its config.
         expect(inputByLabel('Endpoint URL')).toBeTruthy();
-        expect(inputByLabel('Model')).toBeTruthy();
         expect(comboboxByLabel('API key')).toBeTruthy();
+        expect(inputByLabel('Model')).toBeTruthy();
         // The inferred Headers / Secret Header are under Advanced, not shown yet.
         expect(() => fieldByLabel('Headers')).toThrow();
         expect(buttonByText('Advanced')).toBeTruthy();
@@ -996,19 +997,17 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
         expect(document.body.textContent ?? '').toContain('Protocol: website');
     });
 
-    it('offers only non-standard adapters under Custom adapter', async () => {
+    it('offers every translator adapter in the two-column form', async () => {
         await renderSettings();
         await openEndpointDialog('Custom adapter…');
         await act(async () => { openCombobox('Adapter'); });
         await act(async () => {});
         const options = Array.from(document.body.querySelectorAll('[role="option"]'))
             .map((el) => (el.textContent ?? '').trim());
-        // The plugin-shipped adapter is offered; the builtin ones are not (they
-        // have their own standard type entries).
+        // The translator is the facet: the user may pick any installed adapter.
         expect(options).toContain('dev-targets chat (dev-targets-chat)');
-        expect(options).not.toContain('OpenAI-compatible (openai)');
-        expect(options).not.toContain('A2A agent (a2a)');
-        expect(options).not.toContain('REST API (rest)');
+        expect(options).toContain('OpenAI-compatible (openai)');
+        expect(options).toContain('REST API (rest)');
     });
 
     it('does not offer a protocol dropdown when no adapter is selected', async () => {
@@ -1026,33 +1025,19 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
         expect(formControl?.className ?? '').toContain('MuiFormControl-fullWidth');
     });
 
-    it('groups the type menu into Data and Endpoint', async () => {
+    it('presents the two-column source + facet model with shortcuts', async () => {
         await renderSettings();
-        await act(async () => { buttonByText('Add component').click(); });
-        await act(async () => {});
-        await act(async () => { openCombobox('Type'); });
-        await act(async () => {});
-        const subheaders = Array.from(document.body.querySelectorAll('.MuiListSubheader-root'))
-            .map((el) => (el.textContent ?? '').trim());
-        const options = Array.from(document.body.querySelectorAll('[role="option"]'))
-            .map((el) => (el.textContent ?? '').trim());
-        expect(subheaders).toContain('Data');
-        expect(subheaders).toContain('Endpoint');
-        // The data type labels are plain kind names (ADR 0013); origin is a toggle.
-        expect(optionByText('Dataset')).toBeTruthy();
-        expect(optionByText('Model')).toBeTruthy();
-        expect(optionByText('LLM / chat endpoint')).toBeTruthy();
-        expect(optionByText('Custom adapter…')).toBeTruthy();
-        // The old labels and the separate remote entries are gone.
-        expect(options).not.toContain('Dataset (file upload)');
-        expect(options).not.toContain('Custom endpoint');
-        expect(options).not.toContain('Dataset file (CSV / TSV / Parquet)');
-        expect(options).not.toContain('ONNX model (file)');
-        expect(options).not.toContain('Model from a URL / Hugging Face');
-        expect(options).not.toContain('Remote model (URL / Hugging Face)');
-        expect(options).not.toContain('Remote dataset (URL / Hugging Face)');
-        // The Resource component type was dropped (ADR 0012).
-        expect(options).not.toContain('Resource (generic reference)');
+        await openShortcutDialog('Dataset');
+        const text = document.body.textContent ?? '';
+        // Two columns: a Source and a Reader/Translator facet.
+        expect(text).toContain('Source');
+        expect(text).toContain('Reader');
+        expect(text).toContain('A component is a');
+        // The shortcuts pre-fill both columns (the legacy Type select is gone).
+        expect(chipByText('Dataset')).toBeTruthy();
+        expect(chipByText('LLM / chat endpoint')).toBeTruthy();
+        expect(chipByText('Custom adapter…')).toBeTruthy();
+        expect(() => comboboxByLabel('Type')).toThrow();
     });
 
     it('shows an inline error for invalid JSON and clears it when valid', async () => {
@@ -1070,12 +1055,7 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
 
 describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
     async function openDatasetDialog() {
-        await act(async () => { buttonByText('Add component').click(); });
-        await act(async () => {});
-        await act(async () => { openCombobox('Type'); });
-        await act(async () => {});
-        await act(async () => { optionByText('Dataset').click(); });
-        await act(async () => {});
+        await openShortcutDialog('Dataset');
     }
 
     async function openAdvanced() {
@@ -1151,5 +1131,79 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         expect(body.component_type).toBe('dataset');
         expect(body.adapter).toBe('long-csv');
         expect(body.adapter_config).toEqual({ id_column: 'record_id' });
+    });
+});
+
+describe('AISystemSettings two-column model (ADR 0016)', () => {
+    it('derives the reader and the type from the uploaded file (dataset)', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'Iris'); });
+        await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+
+        // The Reader column shows the derived reader; the type is derived from it.
+        expect(document.body.textContent ?? '').toContain('Component type: dataset');
+        expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.component_type).toBe('dataset');
+        expect(body.source).toBe('upload');
+        // The reader is auto-picked by format (no explicit override).
+        expect(body.adapter).toBeUndefined();
+    });
+
+    it('derives a model from an onnx reader', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'Net'); });
+        await act(async () => { chooseFile('model.onnx'); });
+        await act(async () => {});
+
+        expect(document.body.textContent ?? '').toContain('Component type: model');
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        // The type is derived from the reader (an onnx reader produces a
+        // model-session); the format itself is derived server-side from the file.
+        expect(body.component_type).toBe('model');
+        expect(body.source).toBe('upload');
+    });
+
+    it('composes an endpoint from a source + a translator', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('LLM / chat endpoint');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'gpt'); });
+        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1'); });
+        await act(async () => {});
+
+        // The Translator column is the facet; the type is the endpoint.
+        expect(document.body.textContent ?? '').toContain('Translator');
+        expect(document.body.textContent ?? '').toContain('Component type: endpoint');
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.component_type).toBe('endpoint');
+        expect(body.adapter).toBe('openai');
+        expect(body.url).toBe('https://api.test/v1');
     });
 });

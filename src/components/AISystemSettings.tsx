@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     Box, Button, Card, CardContent, Chip, CircularProgress,
-    Divider, Icon, IconButton, List, ListSubheader,
+    Divider, Icon, IconButton, List,
     MenuItem, Stack, TextField, Tooltip, Typography,
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
@@ -81,38 +81,21 @@ async function uploadWithProgress(url: string, formData: FormData, onProgress: (
     });
 }
 
-/** The Add-component choices, in user terms. A standard choice DERIVES the
- *  adapter and protocol (they are not shown); only "Custom adapter…" shows the
- *  adapter picker and its full declared form (ADR 0011). */
+/** The Add-component shortcuts (ADR 0016), in user terms. Each pre-fills both
+ *  columns; the component type is DERIVED from the facet, not chosen here. */
 type ComponentKind =
     | "dataset" | "model" | "datashape"
     | "llm" | "agent" | "rest" | "custom";
 
-/** The two axes of the "what is it?" list: a file/data component, or an endpoint
- *  component. The adapter's own ``kind`` (data vs endpoint) is the authority. */
-type ComponentGroup = "Data" | "Endpoint";
-
-const COMPONENT_TYPES: { value: ComponentKind; label: string; group: ComponentGroup }[] = [
-    { value: "dataset", label: "Dataset", group: "Data" },
-    { value: "model", label: "Model", group: "Data" },
-    { value: "datashape", label: "DataShape (from a dataset)", group: "Data" },
-    { value: "llm", label: "LLM / chat endpoint", group: "Endpoint" },
-    { value: "agent", label: "Agent (A2A)", group: "Endpoint" },
-    { value: "rest", label: "REST API", group: "Endpoint" },
-    { value: "custom", label: "Custom adapter…", group: "Endpoint" },
+const COMPONENT_TYPES: { value: ComponentKind; label: string }[] = [
+    { value: "dataset", label: "Dataset" },
+    { value: "model", label: "Model" },
+    { value: "datashape", label: "DataShape (from a dataset)" },
+    { value: "llm", label: "LLM / chat endpoint" },
+    { value: "agent", label: "Agent (A2A)" },
+    { value: "rest", label: "REST API" },
+    { value: "custom", label: "Custom adapter…" },
 ];
-
-const COMPONENT_GROUPS: ComponentGroup[] = ["Data", "Endpoint"];
-
-/** The "what is it?" menu, grouped into Data and Endpoint with a subheader each. */
-function componentTypeMenu() {
-    return COMPONENT_GROUPS.flatMap((group) => [
-        <ListSubheader key={`group-${group}`} sx={{ lineHeight: 2, fontWeight: 700 }}>{group}</ListSubheader>,
-        ...COMPONENT_TYPES.filter((t) => t.group === group).map((t) => (
-            <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
-        )),
-    ]);
-}
 
 /** A standard endpoint choice: the adapter+protocol it derives (hidden in the
  *  form) and, for an existing preset, the id that keeps its friendly label. */
@@ -122,10 +105,6 @@ const STANDARD_ENDPOINTS: Partial<Record<ComponentKind, { adapter: string; proto
     rest: { adapter: "rest", protocol: "rest" },
 };
 const ENDPOINT_KINDS: ComponentKind[] = ["llm", "agent", "rest", "custom"];
-
-/** Standard endpoint kinds hide the adapter picker; custom shows it. */
-const endpointModeFor = (kind: ComponentKind): "standard" | "custom" =>
-    kind === "custom" ? "custom" : "standard";
 
 /** The inputs that belong under "Advanced" for a standard endpoint (noise for the
  *  common case). REST keeps path/method/response_path visible; A2A keeps only
@@ -724,6 +703,13 @@ function dataAdaptersForFormat(format: string, adapters: DataAdapterOption[]): D
     return adapters.filter((a) => a.reads.includes(f) || a.reads.includes("*"));
 }
 
+/** The component type a reader derives (ADR 0016): a reader that produces a model
+ *  value type (``onnx-session``) is a **model**; otherwise a **dataset**. The
+ *  stored ``component_type`` is this derived value, kept for slot-fit. */
+function dataTypeFor(reader: DataAdapterOption | undefined): "model" | "dataset" {
+    return reader?.produces?.includes("onnx-session") ? "model" : "dataset";
+}
+
 /** The dataset/model form's single reader control (ADR 0009/0010/0014): the
  *  adapter the format auto-picks, defaulted to it and overridable when several
  *  readers read the same format, plus the chosen adapter's declared inputs
@@ -779,7 +765,7 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     );
 }
 
-function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels, section: sectionProp }: {
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
     adapters: AdapterOption[];
@@ -798,16 +784,27 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     modelsLoaded?: boolean;
     modelsWarming?: boolean;
     onRefreshModels?: (force?: boolean) => void;
+    /** Which column to render (ADR 0016): the endpoint's **source** (url/key) or
+     *  its **translator** (adapter/protocol/config). "all" keeps the legacy layout. */
+    section?: "all" | "source" | "translator";
 }) {
     const [showAdvanced, setShowAdvanced] = useState(false);
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
     const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
     // The adapter declares the form (ADR 0010); its inputs drive the controls.
     const inputs = adapterInputs(adapters.find(a => a.id === draft.adapter));
-    // Custom shows the whole form; a standard choice hides the noise under Advanced.
-    const advanced = mode === "custom" ? new Set<string>() : advancedKeysFor(draft.adapter);
+    // The two-column translator always shows the picker; the legacy "custom" shows
+    // it too. A standard adapter hides its noise under Advanced; the legacy custom
+    // form (the edit dialog) keeps showing everything.
+    const section = sectionProp ?? "all";
+    const showAdapterPicker = section === "translator" || mode === "custom";
+    const advanced = mode === "custom" && section !== "translator"
+        ? new Set<string>() : advancedKeysFor(draft.adapter);
     const primary = inputs.filter((i) => !advanced.has(i.key));
     const extra = inputs.filter((i) => advanced.has(i.key));
+    // The source inputs are the address/key (targets url/secret); the rest are the
+    // translator's config. ADR 0016 splits the endpoint into the two columns.
+    const isSourceInput = (i: AdapterInputManifest) => i.target === "url" || i.target === "secret";
     const shared = {
         draft, onChange,
         secretSet, componentName, secrets, onSaveSecret, savingSecret,
@@ -820,9 +817,16 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     // (ADR 0011/0012); the standard ones have their own type entries. Keep the
     // component's current adapter visible when editing a standard one.
     const customAdapters = adapters.filter(a => a.source !== "builtin" || a.id === draft.adapter);
+    // The two-column translator lists every adapter (the user picks the facet);
+    // the legacy "Custom adapter…" list keeps the non-standard filter (ADR 0011).
+    const selectableAdapters = section === "translator" ? adapters : customAdapters;
+    const showSource = section !== "translator";
+    const showTranslator = section !== "source";
+    const sourceInputs = primary.filter(isSourceInput);
+    const configInputs = primary.filter(i => !isSourceInput(i));
     return (
         <>
-            {mode === "custom" && (
+            {showTranslator && showAdapterPicker && (
                 <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
                     // Picking an adapter sets the target protocol to the one it
                     // speaks (one adapter speaks exactly one protocol, ADR 0009).
@@ -834,20 +838,21 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
                         : { adapter: e.target.value, adapterConfig: {} });
                 }} sx={{ mt: 1 }}>
                     <MenuItem value="">default for the protocol</MenuItem>
-                    {customAdapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                    {selectableAdapters.map(a => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
                 </TextField>
             )}
-            {draft.adapter ? (
+            {showTranslator && draft.adapter ? (
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                     Protocol: {protocolLabel}
                 </Typography>
-            ) : mode === "custom" ? (
+            ) : showTranslator && mode === "custom" ? (
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                     Protocol: chosen automatically from the adapter
                 </Typography>
             ) : null}
-            <AdapterInputFields inputs={primary} keyPrefix={draft.adapter} canList={canList} {...shared} />
-            {extra.length > 0 && (
+            {showSource && <AdapterInputFields inputs={sourceInputs} keyPrefix={`${draft.adapter}:src`} canList={canList} {...shared} />}
+            {showTranslator && <AdapterInputFields inputs={configInputs} keyPrefix={draft.adapter} canList={canList} {...shared} />}
+            {showTranslator && extra.length > 0 && (
                 <Box sx={{ mt: 0.5 }}>
                     <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
                         {showAdvanced ? "Hide advanced" : "Advanced"}
@@ -930,6 +935,18 @@ export default function AISystemSettings() {
     const addReaderError = addReaderFormat
         && dataAdaptersForFormat(addReaderFormat, dataAdapters).length === 0
         ? "No adapter exists for this filetype" : null;
+    // The chosen reader (a data adapter): the override, else the auto-pick.
+    const addReader = dataAdapters.find(
+        (a) => a.id === (addDataAdapterId || autoDataAdapter(addReaderFormat, dataAdapters)?.id || ""),
+    );
+    // Two columns (ADR 0016): the composition picks which facet column shows; the
+    // component type is DERIVED from the facet (reader `produces`, or a translator).
+    const addComposition: "data" | "endpoint" | "datashape" =
+        type === "datashape" ? "datashape" : ENDPOINT_KINDS.includes(type) ? "endpoint" : "data";
+    const addDerivedType: "dataset" | "model" | "endpoint" | "datashape" =
+        addComposition === "endpoint" ? "endpoint"
+        : addComposition === "datashape" ? "datashape"
+        : dataTypeFor(addReader);
 
     const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
         ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
@@ -1178,6 +1195,34 @@ export default function AISystemSettings() {
         setOpen(true);
     };
 
+    /** A shortcut (ADR 0016) pre-fills both columns: the source (upload for a
+     *  file, an address for an endpoint) and the facet (a reader or a translator).
+     *  The component type is DERIVED from the facet, never chosen here. */
+    const applyShortcut = (next: ComponentKind) => {
+        setType(next);
+        const standard = STANDARD_ENDPOINTS[next];
+        if (standard) {
+            const picked = adapters.find(a => a.id === standard.adapter);
+            setAddEndpoint(prev => ({
+                ...prev,
+                adapter: standard.adapter,
+                protocol: picked?.speaks ?? standard.protocol,
+                adapterConfig: {},
+            }));
+        } else if (next === "custom") {
+            setAddEndpoint(prev => ({ ...prev, adapter: "", protocol: "rest", adapterConfig: {} }));
+        }
+        if (next === "dataset" || next === "model") {
+            // Source = upload; the reader derives from the file, and the component
+            // type derives from the reader's `produces` (ADR 0016).
+            setAddSourceId(UPLOAD_SOURCE_ID);
+            setAddSourceDraft(EMPTY_ADAPTER_INPUT);
+            setAddSourceCheck(null);
+            setAddDataAdapter(EMPTY_ADAPTER_INPUT);
+            setAddDataAdapterId("");
+        }
+    };
+
     const handleDatashapeImport = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -1218,8 +1263,9 @@ export default function AISystemSettings() {
             if (isEndpoint) {
                 payload = { ...payload, ...endpointPayload(type, addEndpoint) };
             } else {
-                payload.component_type = type;
-                if (type === "datashape") {
+                // The stored type is DERIVED from the facet (ADR 0016).
+                payload.component_type = addDerivedType;
+                if (addDerivedType === "datashape") {
                     payload.source_dataset_pid = sourceDatasetPid;
                     payload.json_value = { features: addJsonValue.features ?? [] };
                 }
@@ -1591,95 +1637,125 @@ export default function AISystemSettings() {
                 }
             >
                 <Stack spacing={2}>
-                        <Stack direction="row" spacing={2}>
-                            <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus sx={{ flexGrow: 1, minWidth: 0 }} />
-                            <TextField select label="Type" value={type} onChange={(e) => {
-                                // A standard choice DERIVES its adapter+protocol (hidden);
-                                // only "Custom adapter…" shows the picker (ADR 0011).
-                                const next = e.target.value as ComponentKind;
-                                setType(next);
-                                const standard = STANDARD_ENDPOINTS[next];
-                                if (standard) {
-                                    const picked = adapters.find(a => a.id === standard.adapter);
-                                    setAddEndpoint(prev => ({
-                                        ...prev,
-                                        adapter: standard.adapter,
-                                        protocol: picked?.speaks ?? standard.protocol,
-                                        adapterConfig: {},
-                                    }));
-                                } else if (next === "custom") {
-                                    setAddEndpoint(prev => ({ ...prev, adapter: "", protocol: "rest", adapterConfig: {} }));
-                                }
-                                if (next === "dataset" || next === "model") {
-                                    setAddDataAdapter(EMPTY_ADAPTER_INPUT);
-                                    setAddDataAdapterId("");
-                                }
-                            }} sx={{ minWidth: 180 }}>
-                                {componentTypeMenu()}
-                            </TextField>
+                        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+                        {/* Shortcuts pre-fill both columns (ADR 0016); the type is derived. */}
+                        <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>Start from:</Typography>
+                            {COMPONENT_TYPES.map((t) => (
+                                <Chip key={t.value} size="small" label={t.label}
+                                    variant={type === t.value ? "filled" : "outlined"}
+                                    color={type === t.value ? "primary" : "default"}
+                                    onClick={() => applyShortcut(t.value)} />
+                            ))}
                         </Stack>
-                        {(type === "dataset" || type === "model") && (
-                            <>
-                                <DataSourceFields
-                                    sources={sourceAdapters}
-                                    sourceId={addSourceId}
-                                    onSourceChange={(id) => {
-                                        setAddSourceId(id);
-                                        setAddSourceDraft(EMPTY_ADAPTER_INPUT);
-                                        setAddSourceCheck(null);
-                                    }}
-                                    secrets={secrets}
-                                    draft={addSourceDraft}
-                                    onDraftChange={(patch) => setAddSourceDraft(prev => ({ ...prev, ...patch }))}
-                                    file={file}
-                                    onChooseFile={() => fileInputRef.current?.click()}
-                                    componentName={name}
-                                    onSaveSecret={saveAddSourceSecret}
-                                    savingSecret={savingSecret}
-                                    onDescriptorBlur={checkAddSource}
-                                    status={sourceStatusNode(addChecking, addSourceCheck)}
-                                />
-                                <FormatCaption format={addReaderFormat} from={addReaderInfo.from} />
-                                {addReaderError && (
-                                    <Typography variant="caption" color="error" sx={{ mt: 0.5, display: "block" }}>
-                                        {addReaderError}
-                                    </Typography>
-                                )}
-                                <DataAdapterFields
-                                    format={addReaderFormat}
-                                    override={addDataAdapterId}
-                                    onOverrideChange={(id) => {
-                                        setAddDataAdapterId(id);
-                                        setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
-                                    }}
-                                    draft={addDataAdapter}
-                                    onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
-                                    dataAdapters={dataAdapters}
-                                    componentName={name}
-                                    secrets={secrets}
-                                    onSaveSecret={saveAddSecret}
-                                    savingSecret={savingSecret}
-                                />
-                            </>
-                        )}
-                        {ENDPOINT_KINDS.includes(type) && (
-                            <EndpointFields
-                                draft={addEndpoint}
-                                onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
-                                adapters={adapters}
-                                protocols={protocols}
-                                mode={endpointModeFor(type)}
-                                componentName={name}
-                                secrets={secrets}
-                                onSaveSecret={saveAddSecret}
-                                savingSecret={savingSecret}
-                                models={addModels.models}
-                                modelsLoading={addModels.loading}
-                                modelsError={addModels.error}
-                                modelsLoaded={addModels.loaded}
-                                modelsWarming={addModels.warming}
-                                onRefreshModels={refreshAddModels}
-                            />
+                        <Typography variant="body2" color="text.secondary">
+                            A component is a <b>source</b> (where it is reached) + a <b>facet</b> — a <b>reader</b>
+                            {" "}(parses bytes) or a <b>translator</b> (talks to a live service). The type follows from the facet.
+                        </Typography>
+                        {type !== "datashape" && (
+                            <Grid container spacing={2}>
+                                <Grid size={{ xs: 12, md: 6 }}>
+                                    <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1, height: "100%" }}>
+                                        <Typography variant="subtitle2">Source</Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                                            {addComposition === "endpoint" ? "The address it is reached at." : "Where the bytes come from."}
+                                        </Typography>
+                                        {addComposition === "data" ? (
+                                            <DataSourceFields
+                                                sources={sourceAdapters}
+                                                sourceId={addSourceId}
+                                                onSourceChange={(id) => {
+                                                    setAddSourceId(id);
+                                                    setAddSourceDraft(EMPTY_ADAPTER_INPUT);
+                                                    setAddSourceCheck(null);
+                                                }}
+                                                secrets={secrets}
+                                                draft={addSourceDraft}
+                                                onDraftChange={(patch) => setAddSourceDraft(prev => ({ ...prev, ...patch }))}
+                                                file={file}
+                                                onChooseFile={() => fileInputRef.current?.click()}
+                                                componentName={name}
+                                                onSaveSecret={saveAddSourceSecret}
+                                                savingSecret={savingSecret}
+                                                onDescriptorBlur={checkAddSource}
+                                                status={sourceStatusNode(addChecking, addSourceCheck)}
+                                            />
+                                        ) : (
+                                            <EndpointFields
+                                                draft={addEndpoint}
+                                                onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
+                                                adapters={adapters}
+                                                protocols={protocols}
+                                                mode="custom"
+                                                section="source"
+                                                componentName={name}
+                                                secrets={secrets}
+                                                onSaveSecret={saveAddSecret}
+                                                savingSecret={savingSecret}
+                                                models={addModels.models}
+                                                modelsLoading={addModels.loading}
+                                                modelsError={addModels.error}
+                                                modelsLoaded={addModels.loaded}
+                                                modelsWarming={addModels.warming}
+                                                onRefreshModels={refreshAddModels}
+                                            />
+                                        )}
+                                    </Box>
+                                </Grid>
+                                <Grid size={{ xs: 12, md: 6 }}>
+                                    <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1, height: "100%" }}>
+                                        <Typography variant="subtitle2">{addComposition === "endpoint" ? "Translator" : "Reader"}</Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                                            {addComposition === "endpoint" ? "How the plugin talks to the target." : "How the bytes are read."}
+                                            {" "}Component type: <b>{addDerivedType}</b>.
+                                        </Typography>
+                                        {addComposition === "data" ? (
+                                            <>
+                                                <FormatCaption format={addReaderFormat} from={addReaderInfo.from} />
+                                                {addReaderError && (
+                                                    <Typography variant="caption" color="error" sx={{ mt: 0.5, display: "block" }}>
+                                                        {addReaderError}
+                                                    </Typography>
+                                                )}
+                                                <DataAdapterFields
+                                                    format={addReaderFormat}
+                                                    override={addDataAdapterId}
+                                                    onOverrideChange={(id) => {
+                                                        setAddDataAdapterId(id);
+                                                        setAddDataAdapter(prev => ({ ...prev, adapterConfig: {} }));
+                                                    }}
+                                                    draft={addDataAdapter}
+                                                    onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
+                                                    dataAdapters={dataAdapters}
+                                                    componentName={name}
+                                                    secrets={secrets}
+                                                    onSaveSecret={saveAddSecret}
+                                                    savingSecret={savingSecret}
+                                                />
+                                            </>
+                                        ) : (
+                                            <EndpointFields
+                                                draft={addEndpoint}
+                                                onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
+                                                adapters={adapters}
+                                                protocols={protocols}
+                                                mode="custom"
+                                                section="translator"
+                                                componentName={name}
+                                                secrets={secrets}
+                                                onSaveSecret={saveAddSecret}
+                                                savingSecret={savingSecret}
+                                                models={addModels.models}
+                                                modelsLoading={addModels.loading}
+                                                modelsError={addModels.error}
+                                                modelsLoaded={addModels.loaded}
+                                                modelsWarming={addModels.warming}
+                                                onRefreshModels={refreshAddModels}
+                                            />
+                                        )}
+                                    </Box>
+                                </Grid>
+                            </Grid>
                         )}
                         {type === "datashape" && (
                             <>
@@ -1707,7 +1783,7 @@ export default function AISystemSettings() {
                                 )}
                             </>
                         )}
-                        <input ref={fileInputRef} hidden type="file" onChange={(e) => setFile(e.target.files?.[0])} />
+                        <input ref={fileInputRef} hidden type="file" onChange={(e) => { setFile(e.target.files?.[0]); setAddDataAdapterId(""); }} />
                         <input ref={datashapeFileInputRef} hidden type="file" accept=".json,application/json" onChange={handleDatashapeImport} />
                     </Stack>
             </AppDialog>
