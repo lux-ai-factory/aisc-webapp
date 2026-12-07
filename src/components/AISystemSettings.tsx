@@ -324,11 +324,9 @@ function ProvenanceCaption({ option }: { option?: { packageName?: string; classN
 }
 
 /** Which installed plugins can use a component (ADR 0009): a compact list of the
- *  plugin names, with the reason on hover (tooltip) or the "Why?" expand.
- *  Client-side from the adapter catalogue + the plugin input definitions. */
+ *  compatible plugin names. Client-side from the adapter catalogue + the plugin
+ *  input definitions. */
 function UsableBy({ usage }: { usage: ComponentUsage[] }) {
-    const [showReasons, setShowReasons] = useState(false);
-    const reasons = usage.flatMap((u) => u.reasons);
     return (
         <Box sx={{ mt: 1 }}>
             <Typography variant="caption" color="text.secondary" sx={{ display: "block", fontWeight: 600 }}>
@@ -339,30 +337,11 @@ function UsableBy({ usage }: { usage: ComponentUsage[] }) {
                     No installed plugin can use this component yet.
                 </Typography>
             ) : (
-                <>
-                    <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", gap: 0.5, mt: 0.25, alignItems: "center" }}>
-                        {usage.map((u) => (
-                            <Tooltip
-                                key={u.plugin.pid}
-                                title={u.reasons.map((reason, i) => (
-                                    <Typography key={i} variant="caption" sx={{ display: "block" }}>{reason}</Typography>
-                                ))}
-                            >
-                                <Chip label={u.plugin.display_name || u.plugin.name} size="small" color="primary" variant="outlined" />
-                            </Tooltip>
-                        ))}
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setShowReasons((v) => !v)}>
-                            {showReasons ? "Hide why" : "Why?"}
-                        </Button>
-                    </Stack>
-                    {showReasons && (
-                        <Stack spacing={0.25} sx={{ mt: 0.5 }}>
-                            {reasons.map((reason, i) => (
-                                <Typography key={i} variant="caption" color="text.secondary">{reason}</Typography>
-                            ))}
-                        </Stack>
-                    )}
-                </>
+                <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", gap: 0.5, mt: 0.25 }}>
+                    {usage.map((u) => (
+                        <Chip key={u.plugin.pid} label={u.plugin.display_name || u.plugin.name} size="small" color="primary" variant="outlined" />
+                    ))}
+                </Stack>
             )}
         </Box>
     );
@@ -1267,7 +1246,9 @@ export default function AISystemSettings() {
 
     const openDialog = async () => {
         setName("");
-        setType("model");
+        // Default to the FIRST shortcut, so the pre-selected chip matches the top
+        // of the list.
+        setType(COMPONENT_TYPES[0].value);
         setFile(undefined);
         setAddEndpoint(EMPTY_ENDPOINT);
         setAddModels(EMPTY_MODEL_LISTING);

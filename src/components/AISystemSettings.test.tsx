@@ -103,7 +103,8 @@ const DEFAULT_CATALOGUE = {
             '0.3.1': {
                 source: 'local',
                 adapters: [
-                    { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
+                    // dev-targets-chat declares no secret: only the address (URL).
+                    { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_url, _model] },
                 ],
             },
         },
@@ -1258,11 +1259,8 @@ describe('AISystemSettings usable-by (ADR 0009)', () => {
         const text = document.body.textContent ?? '';
         expect(text).toContain('Usable by');
         expect(text).toContain('Chat');
-        // The reason is behind the "Why?" expand.
-        await act(async () => { buttonByText('Why?').click(); });
-        expect(document.body.textContent ?? '').toContain(
-            "ChatExample.target accepts openai-chat — this endpoint's `openai` adapter serves openai-chat",
-        );
+        // No reason / "Why?" control is shown.
+        expect(text).not.toContain('Why?');
     });
 
     it('shows the plugin whose data slot accepts the reader produces', async () => {
@@ -1273,10 +1271,7 @@ describe('AISystemSettings usable-by (ADR 0009)', () => {
         }));
         await renderAndSettle();
         expect(document.body.textContent ?? '').toContain('Table');
-        await act(async () => { buttonByText('Why?').click(); });
-        expect(document.body.textContent ?? '').toContain(
-            "TableExample.dataset accepts records, table — this dataset's `csv` reader produces table, records",
-        );
+        expect(document.body.textContent ?? '').not.toContain('Why?');
     });
 
     it('says so when no installed plugin can use the component', async () => {
@@ -1287,5 +1282,51 @@ describe('AISystemSettings usable-by (ADR 0009)', () => {
         }));
         await renderAndSettle();
         expect(document.body.textContent ?? '').toContain('No installed plugin can use this component yet');
+    });
+});
+
+describe('AISystemSettings add-form (ADR 0016)', () => {
+    /** The two columns of the add dialog (left = source, right = facet). */
+    function dialogColumns(): HTMLElement[] {
+        const container = document.querySelector('[role="dialog"] .MuiGrid2-container');
+        return container ? (Array.from(container.children) as HTMLElement[]) : [];
+    }
+
+    it('defaults the shortcut to the first item in the list', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await act(async () => { buttonByText('Add component').click(); });
+        await act(async () => {});
+        // The first shortcut (Dataset) is selected; the next (Model) is not.
+        expect(chipByText('Dataset').className).toContain('MuiChip-filled');
+        expect(chipByText('Model').className).toContain('MuiChip-outlined');
+    });
+
+    it('renders the endpoint adapter source inputs on the left (openai: URL + key)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('LLM / chat endpoint');
+        const [left, right] = dialogColumns();
+        expect(left.textContent).toContain('Endpoint URL');
+        expect(left.textContent).toContain('API key');
+        // The translator column carries the adapter + protocol + config.
+        expect(right.textContent).toContain('Adapter');
+        expect(right.textContent).toContain('Protocol');
+        expect(right.textContent).toContain('Model');
+        expect(left.textContent).not.toContain('Adapter');
+    });
+
+    it('renders only the source inputs a custom adapter declares (dev-targets-chat: URL only)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { openCombobox('Adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('dev-targets chat (dev-targets-chat)').click(); });
+        await act(async () => {});
+        const [left, right] = dialogColumns();
+        expect(left.textContent).toContain('Endpoint URL');
+        expect(left.textContent).not.toContain('API key');
+        expect(right.textContent).toContain('Model');
     });
 });
