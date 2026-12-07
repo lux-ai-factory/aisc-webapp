@@ -45,7 +45,13 @@ const CATALOGUE = {
         'aisc-plugin-example': {
             '0.3.1': {
                 source: 'local',
-                adapters: [KAGGLE],
+                adapters: [
+                    // A composite (source + reader) and a pure reader + translator,
+                    // so we can check the within-package role ordering.
+                    KAGGLE,
+                    { id: 'arrow', label: 'Arrow', kind: 'data', roles: ['reader'], class: 'ArrowDataAdapter', reads: ['arrow'], produces: ['table'], source: 'local', package: 'aisc-plugin-example', package_version: '0.3.1', config_schema: { type: 'object', properties: {} } },
+                    { id: 'agent-poll', label: 'Agent poll', kind: 'endpoint', roles: ['endpoint'], class: 'AgentPollAdapter', speaks: 'agent', serves: ['openai-chat'], source: 'local', package: 'aisc-plugin-example', package_version: '0.3.1', config_schema: { type: 'object', properties: {} } },
+                ],
             },
         },
     },
@@ -71,11 +77,24 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-it('flattens the catalogue to one row per class, standard first, then package/class', () => {
+it('orders each package\'s classes by role: source → reader → translator, then class', () => {
     const rows = adapterRows(CATALOGUE as never);
+    // Builtin: http (source) before csv (reader) before openai (translator).
+    // Local: kaggle (source+reader, ordered by its source role) before arrow
+    // (reader) before agent-poll (translator).
     expect(rows.map(r => r.className)).toEqual([
-        'CsvDataAdapter', 'HttpSourceAdapter', 'OpenAiEndpointAdapter', 'KaggleAdapter',
+        'HttpSourceAdapter', 'CsvDataAdapter', 'OpenAiEndpointAdapter',
+        'KaggleAdapter', 'ArrowDataAdapter', 'AgentPollAdapter',
     ]);
+});
+
+it('orders a source+reader composite with the sources', () => {
+    const rows = adapterRows(CATALOGUE as never);
+    const kaggle = rows.findIndex(r => r.className === 'KaggleAdapter');
+    const arrow = rows.findIndex(r => r.className === 'ArrowDataAdapter');
+    // The composite (source + reader) sorts with the sources, before the reader.
+    expect(kaggle).toBeGreaterThanOrEqual(0);
+    expect(kaggle).toBeLessThan(arrow);
 });
 
 it('keeps exactly one entry per adapter class', () => {
@@ -95,11 +114,13 @@ it('keeps exactly one entry per adapter class', () => {
     expect(adapterRows(dup as never)).toHaveLength(1);
 });
 
-it('groups the catalogue by package, then class', () => {
+it('groups the catalogue by package, then classes by role', () => {
     const groups = adapterPackages(adapterRows(CATALOGUE as never));
     expect(groups.map(g => g.packageName)).toEqual(['aisc-plugin-interface', 'aisc-plugin-example']);
-    expect(groups[0].rows.map(r => r.className)).toEqual(['CsvDataAdapter', 'HttpSourceAdapter', 'OpenAiEndpointAdapter']);
-    expect(groups[1].rows.map(r => r.className)).toEqual(['KaggleAdapter']);
+    // Within a package, source → reader → translator, then class.
+    expect(groups[0].rows.map(r => r.className)).toEqual(['HttpSourceAdapter', 'CsvDataAdapter', 'OpenAiEndpointAdapter']);
+    // The source+reader composite (kaggle) sorts with the sources, before the reader.
+    expect(groups[1].rows.map(r => r.className)).toEqual(['KaggleAdapter', 'ArrowDataAdapter', 'AgentPollAdapter']);
 });
 
 it('classifies the three adapter roles', () => {

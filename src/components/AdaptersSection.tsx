@@ -67,7 +67,8 @@ function sourceLabelFor(source: string): string {
 }
 
 /** Flatten the catalogue to **one row per adapter class**, standard first, then
- *  package + class (a class is defined once). */
+ *  package, then role (source → reader → translator), then class (a class is
+ *  defined once). */
 export function adapterRows(catalogue: AdapterCatalogue | undefined): AdapterRow[] {
     if (!catalogue?.packages) return [];
     const rows: AdapterRow[] = [];
@@ -96,8 +97,13 @@ export function adapterRows(catalogue: AdapterCatalogue | undefined): AdapterRow
         return true;
     });
     const rank = (s: string) => (s === 'builtin' ? 0 : 1);
+    // Within a package, order the classes by their highest-priority role
+    // (source < reader < translator), then by class name. A composite is ordered
+    // by its highest-priority role, so a source + reader sorts among the sources.
+    const roleRank = (r: AdapterRow) => Math.min(...r.roles.map((role) => ROLE_ORDER.indexOf(role)));
     return unique.sort((a, b) => rank(a.source) - rank(b.source)
         || a.packageName.localeCompare(b.packageName)
+        || roleRank(a) - roleRank(b)
         || (a.className || a.adapter.id).localeCompare(b.className || b.adapter.id));
 }
 
