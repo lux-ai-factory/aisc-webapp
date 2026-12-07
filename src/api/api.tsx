@@ -159,7 +159,7 @@ export interface DataAdapterOption {
 
 /** Flatten the adapter catalogue (GET /adapters) to its data adapters. */
 export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
-    return flattenAdapters(body, "data").map((a) => ({
+    return flattenAdapters(body, "reader").map((a) => ({
         id: a.id,
         label: a.label,
         reads: a.reads ?? [],
@@ -195,6 +195,8 @@ export function sourceAdaptersFromCatalogue(body: unknown): SourceAdapterOption[
 interface RawAdapterManifest {
     id?: string;
     kind?: string;
+    /** Every role this adapter fills (ADR 0016); falls back to ``[kind]``. */
+    roles?: string[];
     label?: string;
     speaks?: string;
     serves?: string[];
@@ -206,15 +208,23 @@ interface RawAdapterManifest {
     inputs?: AdapterInputManifest[];
 }
 
-/** Every adapter manifest of a kind, from every package/version. */
-function flattenAdapters(body: unknown, kind: string): (RawAdapterManifest & { id: string; label: string })[] {
+/** Every role an adapter manifest fills (ADR 0016): its ``roles`` else its ``kind``
+ *  (``data`` normalised to the ``reader`` role). A composite adapter fills several,
+ *  so it is offered in each matching column. */
+function manifestRoles(a: RawAdapterManifest): string[] {
+    const raw = a.roles?.length ? a.roles : [a.kind ?? ""];
+    return raw.map((r) => (r === "data" ? "reader" : r));
+}
+
+/** Every adapter manifest with the given role, from every package/version. */
+function flattenAdapters(body: unknown, role: string): (RawAdapterManifest & { id: string; label: string })[] {
     const packages = (body as { packages?: Record<string, Record<string, { source?: string; adapters?: unknown[] }>> })?.packages ?? {};
     const out: (RawAdapterManifest & { id: string; label: string })[] = [];
     for (const versions of Object.values(packages)) {
         for (const entry of Object.values(versions)) {
             for (const raw of entry.adapters ?? []) {
                 const a = raw as RawAdapterManifest;
-                if (a.kind === kind && a.id) out.push({ ...a, source: entry.source || "", id: a.id, label: a.label || a.id });
+                if (a.id && manifestRoles(a).includes(role)) out.push({ ...a, source: entry.source || "", id: a.id, label: a.label || a.id });
             }
         }
     }
@@ -272,8 +282,13 @@ export interface AdapterManifest {
     module?: string;
     label?: string;
     /** The adapter role (ADR 0015): a source (fetches bytes), a reader (`data`:
-     *  parses bytes) or an endpoint (talks to a live service). */
+     *  parses bytes) or an endpoint (talks to a live service). ``kind`` is the
+     *  primary role, for back-compat. */
     kind: 'data' | 'endpoint' | 'source';
+    /** Every role the adapter fills (ADR 0016): any of ``source``/``reader``/
+     *  ``endpoint``. A class may fill several (a source + reader, or a source +
+     *  translator). Falls back to ``[kind]`` for an older manifest. */
+    roles?: string[];
     version?: string;
     package?: string;
     package_version?: string;

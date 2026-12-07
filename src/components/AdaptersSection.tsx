@@ -1,12 +1,13 @@
 /**
- * Adapters — the whole adapter catalogue (ADR 0009/0014/0015), for reference.
+ * Adapters — the whole adapter catalogue (ADR 0009/0014/0015/0016), for reference.
  *
- * There is ONE adapter ABI with three ROLES: a **source** fetches bytes (an
- * origin), a **reader** (a `data` adapter) parses bytes (a file format), and an
- * **endpoint** talks to a live service. A data component composes a source + a
- * reader; an endpoint stands alone. The list groups each package's adapters by
- * role, so it is obvious that some adapters are sources only, some readers only,
- * some endpoints.
+ * There is ONE adapter ABI with three ROLES laid out as **two columns**: a
+ * **source** (column 1) fetches the bytes / holds a live address; a **reader**
+ * (column 2, a `data` adapter) parses bytes or a **translator** (column 2, an
+ * `endpoint` adapter) talks to a live service. A component composes one source +
+ * one facet. An adapter may fill **both** columns (one class, two roles): it is
+ * shown on one row spanning the two columns, marked as defined together in its
+ * package.
  */
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -24,22 +25,36 @@ export interface AdapterRow {
     adapter: AdapterManifest;
 }
 
-/** The three adapter roles (ADR 0015): source | reader (data) | endpoint. */
-export type AdapterRole = 'endpoint' | 'reader' | 'source';
+/** The three adapter roles (ADR 0016): source | reader | endpoint (Translator). */
+export type AdapterRole = 'source' | 'reader' | 'endpoint';
 
-/** The role an adapter kind plays. `data` adapters are **readers**. */
-export function roleOf(kind: string | undefined): AdapterRole {
-    if (kind === 'endpoint') return 'endpoint';
-    if (kind === 'source') return 'source';
+/** A raw role/kind string as a UI role. `data` adapters are **readers**. */
+function normalizeRole(role: string | undefined): AdapterRole {
+    if (role === 'endpoint') return 'endpoint';
+    if (role === 'source') return 'source';
     return 'reader';
 }
 
-const ROLE_ORDER: AdapterRole[] = ['endpoint', 'reader', 'source'];
+/** The role an adapter kind plays (the primary role; back-compat). */
+export function roleOf(kind: string | undefined): AdapterRole {
+    return normalizeRole(kind ?? 'data');
+}
+
+/** Every role an adapter fills (ADR 0016): its declared `roles`, else `[kind]`. */
+export function adapterRoles(adapter: AdapterManifest): AdapterRole[] {
+    const raw = adapter.roles?.length ? adapter.roles : [adapter.kind];
+    return Array.from(new Set(raw.map(normalizeRole)));
+}
+
+/** The facet role of an adapter (reader/translator), if any. */
+function facetRole(roles: AdapterRole[]): AdapterRole | undefined {
+    return roles.find((r) => r === 'reader' || r === 'endpoint');
+}
 
 const ROLE_META: Record<AdapterRole, { label: string; color: 'secondary' | 'info' | 'success'; blurb: string }> = {
-    endpoint: { label: 'Endpoint', color: 'secondary', blurb: 'talks to a live service' },
-    reader: { label: 'Reader', color: 'info', blurb: 'parses bytes (a file format)' },
-    source: { label: 'Source', color: 'success', blurb: 'fetches bytes (an origin)' },
+    source: { label: 'Source', color: 'success', blurb: 'fetches the bytes / holds a live address (the origin)' },
+    reader: { label: 'Reader', color: 'info', blurb: 'parses the bytes (a file format)' },
+    endpoint: { label: 'Translator', color: 'secondary', blurb: 'talks to a live service' },
 };
 
 function sourceLabelFor(source: string): string {
@@ -100,25 +115,32 @@ function declaredInputs(adapter: AdapterManifest): { key: string; label: string;
     return schemaFields(adapter).map(f => ({ key: f.name, label: f.name, type: f.type, required: f.required, secret: false }));
 }
 
-function AdapterDetails({ row }: { row: AdapterRow }) {
+/** The package marker: where this adapter comes from (always visible). */
+function PackageLine({ row }: { row: AdapterRow }) {
+    return (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {row.sourceLabel}
+            {row.source !== 'builtin' ? ` · ${row.packageName} v${row.packageVersion}` : ''}
+        </Typography>
+    );
+}
+
+/** One role's card: the role chip, the role-appropriate detail and, on the
+ *  primary card, the declared inputs. */
+function AdapterCard({ row, role, showInputs, composite }: { row: AdapterRow; role: AdapterRole; showInputs: boolean; composite?: boolean }) {
     const { adapter } = row;
-    const role = roleOf(adapter.kind);
     const meta = ROLE_META[role];
     const capabilities = Object.entries(adapter.capabilities ?? {}).filter(([, v]) => v).map(([k]) => k);
     const inputs = declaredInputs(adapter);
 
     return (
-        <Accordion disableGutters variant="outlined" sx={{ '&:before': { display: 'none' } }}>
+        <Accordion disableGutters variant="outlined" sx={{ '&:before': { display: 'none' }, height: '100%' }}>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5, minWidth: 0 }}>
                     <Typography fontWeight={600} sx={{ mr: 0.5 }}>{adapter.label || adapter.id}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{adapter.id}</Typography>
                     <Chip size="small" label={meta.label} color={meta.color} variant="filled" />
-                    <Chip size="small" label={row.sourceLabel}
-                        color={row.source === 'builtin' ? 'default' : 'primary'} variant="outlined" />
-                    {row.source !== 'builtin' && (
-                        <Typography variant="caption" color="text.secondary">{row.packageName} v{row.packageVersion}</Typography>
-                    )}
+                    {composite && <Chip size="small" label="both columns" color="primary" variant="outlined" />}
                 </Stack>
             </AccordionSummary>
             <AccordionDetails>
@@ -149,26 +171,32 @@ function AdapterDetails({ row }: { row: AdapterRow }) {
                     )}
                     {role === 'source' && (
                         <Typography variant="body2">
-                            <b>fetches bytes</b> — a data component's <b>origin</b> (an upload, a URL, a
-                            plugin's own downloader). It has no reads/speaks of its own; the component's
-                            <b> reader</b> is chosen separately from the file format.
+                            <b>fetches bytes</b> — the component's <b>origin</b> (an upload, a URL, a
+                            plugin's own downloader){composite ? ', and parses them too' : ''}. The facet
+                            {' '}(reader / translator) is chosen from the other column.
                         </Typography>
                     )}
-                    <Divider sx={{ my: 0.5 }} />
-                    <Typography variant="caption" color="text.secondary">{inputs.length > 0 ? 'Declared inputs' : 'Configuration'}</Typography>
-                    {inputs.length === 0 ? (
-                        <Typography variant="body2">No configuration — this adapter takes none.</Typography>
-                    ) : (
-                        <Stack spacing={0.25}>
-                            {inputs.map(f => (
-                                <Typography key={f.key} variant="body2" sx={{ fontFamily: 'monospace' }}>
-                                    {f.label}: {f.type}{f.required ? ' (required)' : ''}{f.secret ? ' · secret' : ''}
-                                </Typography>
-                            ))}
-                        </Stack>
+                    {showInputs && (
+                        <>
+                            <Divider sx={{ my: 0.5 }} />
+                            <Typography variant="caption" color="text.secondary">{inputs.length > 0 ? 'Declared inputs' : 'Configuration'}</Typography>
+                            {inputs.length === 0 ? (
+                                <Typography variant="body2">No configuration — this adapter takes none.</Typography>
+                            ) : (
+                                <Stack spacing={0.25}>
+                                    {inputs.map(f => (
+                                        <Typography key={f.key} variant="body2" sx={{ fontFamily: 'monospace' }}>
+                                            {f.label}: {f.type}{f.required ? ' (required)' : ''}{f.secret ? ' · secret' : ''}
+                                        </Typography>
+                                    ))}
+                                </Stack>
+                            )}
+                        </>
                     )}
+                    <Divider sx={{ my: 0.5 }} />
+                    <PackageLine row={row} />
                     {adapter.module && (
-                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                        <Typography variant="caption" color="text.secondary">
                             {adapter.module}{adapter.class ? `.${adapter.class}` : ''}
                         </Typography>
                     )}
@@ -178,57 +206,80 @@ function AdapterDetails({ row }: { row: AdapterRow }) {
     );
 }
 
-/** The composition the roles express (ADR 0014/0015), stated up front. */
-function CompositionExplainer() {
+/** One adapter as a row of the two-column grid: the source on the left, the
+ *  facet on the right. A composite adapter fills both cells and is marked as one
+ *  class (defined together in its package). */
+function AdapterRowView({ row }: { row: AdapterRow }) {
+    const roles = adapterRoles(row.adapter);
+    const hasSource = roles.includes('source');
+    const facet = facetRole(roles);
+    const composite = hasSource && facet !== undefined;
     return (
-        <Card variant="outlined" sx={{ mb: 2 }}>
-            <CardContent sx={{ py: 1.5 }}>
-                <Typography variant="subtitle2" gutterBottom>
-                    A data component is a SOURCE + a READER
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1, alignItems: 'stretch' }}>
+            {composite && (
+                <Typography variant="caption" color="primary" sx={{ gridColumn: '1 / -1' }}>
+                    {row.adapter.label || row.adapter.id} — one adapter, two columns · defined together in {row.packageName}
                 </Typography>
-                <Stack spacing={0.5}>
-                    <Typography variant="body2">
-                        <b>Source</b> — fetches the bytes (an <i>origin</i>): an uploaded file, a URL, a
-                        plugin's own downloader.
-                    </Typography>
-                    <Typography variant="body2">
-                        <b>Reader</b> — parses those bytes (a <i>file format</i>): CSV, Parquet, ONNX, ….
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        The reader is <b>derived from the file format</b> when the source does not pin one,
-                        and can be overridden later; a reader with no source is fed by the component's
-                        source. An <b>endpoint</b> is different: it talks to a live service during a run
-                        (via the run door) and is never composed with a reader.
-                    </Typography>
+            )}
+            <Box sx={{ minWidth: 0 }}>
+                {hasSource && <AdapterCard row={row} role="source" showInputs composite={composite} />}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+                {facet && <AdapterCard row={row} role={facet} showInputs={!hasSource} composite={composite} />}
+            </Box>
+        </Box>
+    );
+}
+
+/** The two-column header (SOURCE | READER / TRANSLATOR). */
+function ColumnHeader() {
+    return (
+        <Box sx={{ display: { xs: 'none', md: 'grid' }, gridTemplateColumns: '1fr 1fr', gap: 1, mb: 0.5 }}>
+            <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ letterSpacing: 0.5 }}>SOURCE</Typography>
+            <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ letterSpacing: 0.5 }}>READER / TRANSLATOR</Typography>
+        </Box>
+    );
+}
+
+function AdapterPackageCard({ rows }: { rows: AdapterRow[] }) {
+    return (
+        <Card variant="outlined" className="gradient-card">
+            <CardContent sx={{ py: 1 }}>
+                <ColumnHeader />
+                <Stack spacing={1}>
+                    {rows.map(r => <AdapterRowView key={`${r.packageName}:${r.adapter.id}`} row={r} />)}
                 </Stack>
             </CardContent>
         </Card>
     );
 }
 
-/** The adapters of one package section, grouped by role. */
-function RoleGroups({ rows }: { rows: AdapterRow[] }) {
+/** The composition the columns express (ADR 0016), stated up front. */
+function CompositionExplainer() {
     return (
-        <Stack spacing={1.5}>
-            {ROLE_ORDER.map(role => {
-                const group = rows.filter(r => roleOf(r.adapter.kind) === role);
-                if (group.length === 0) return null;
-                const meta = ROLE_META[role];
-                return (
-                    <Box key={role}>
-                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.75 }}>
-                            <Chip size="small" label={meta.label} color={meta.color} variant="filled" />
-                            <Typography variant="caption" color="text.secondary">
-                                {group.length} · {meta.blurb}
-                            </Typography>
-                        </Stack>
-                        <Stack spacing={1}>
-                            {group.map(r => <AdapterDetails key={`${r.packageName}:${r.adapter.id}`} row={r} />)}
-                        </Stack>
-                    </Box>
-                );
-            })}
-        </Stack>
+        <Card variant="outlined" sx={{ mb: 2 }}>
+            <CardContent sx={{ py: 1.5 }}>
+                <Typography variant="subtitle2" gutterBottom>
+                    A component is a SOURCE + a FACET (a READER or a TRANSLATOR)
+                </Typography>
+                <Stack spacing={0.5}>
+                    <Typography variant="body2">
+                        <b>Source</b> (column 1) — fetches the bytes / holds a live address: an uploaded
+                        file, a URL, a plugin's own downloader.
+                    </Typography>
+                    <Typography variant="body2">
+                        <b>Reader</b> — parses those bytes (a <i>file format</i>: CSV, Parquet, ONNX, …);
+                        a <b>translator</b> — talks to a live service (OpenAI, A2A, REST, …).
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                        The reader is <b>derived from the file format</b> and the translator from the
+                        protocol. An adapter may define <b>one or both columns</b>; when it defines both,
+                        it appears on one row spanning the two columns, marked as defined together in its
+                        package.
+                    </Typography>
+                </Stack>
+            </CardContent>
+        </Card>
     );
 }
 
@@ -246,9 +297,9 @@ export default function AdaptersSection() {
         <Box sx={{ mt: 6 }}>
             <Typography component="h2" variant="h4" gutterBottom>Adapters</Typography>
             <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-                One adapter ABI with three roles. A <b>reader</b> parses a file into the value a plugin
-                reads; a <b>source</b> fetches the bytes (a data component's origin); an <b>endpoint</b>
-                turns a target's protocol into the face a plugin speaks. They are grouped by role below.
+                One adapter ABI, shown as two columns. A <b>source</b> fetches the bytes; a <b>reader</b>
+                {' '}parses a file and a <b>translator</b> talks to a live service. An adapter may fill
+                one column or both.
                 {data?.abi_version && (
                     <Chip size="small" label={`ABI ${data.abi_version}`} sx={{ ml: 1 }} variant="outlined" />
                 )}
@@ -265,11 +316,7 @@ export default function AdaptersSection() {
                         <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 0.5 }}>
                             Standard ({builtin.length})
                         </Typography>
-                        <Card variant="outlined" className="gradient-card">
-                            <CardContent sx={{ py: 1 }}>
-                                <RoleGroups rows={builtin} />
-                            </CardContent>
-                        </Card>
+                        <AdapterPackageCard rows={builtin} />
                     </Box>
                     <Box>
                         <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 0.5 }}>
@@ -278,11 +325,7 @@ export default function AdaptersSection() {
                         {plugins.length === 0 ? (
                             <Typography color="text.secondary">No package ships an adapter.</Typography>
                         ) : (
-                            <Card variant="outlined" className="gradient-card">
-                                <CardContent sx={{ py: 1 }}>
-                                    <RoleGroups rows={plugins} />
-                                </CardContent>
-                            </Card>
+                            <AdapterPackageCard rows={plugins} />
                         )}
                     </Box>
                 </Stack>
