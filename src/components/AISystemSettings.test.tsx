@@ -50,6 +50,9 @@ interface MockOptions {
     warming?: { models: string[]; error: string | null };
     catalogue?: unknown;
     sourceValidation?: { exists: boolean; status: number | null; format: string | null; error: string | null };
+    components?: unknown[];
+    plugins?: unknown[];
+    inputDefinitions?: Record<string, unknown[]>;
 }
 
 function json(body: unknown, status = 200) {
@@ -152,8 +155,16 @@ function mockFetch(options: MockOptions = {}) {
             return json({
                 pid: 's1',
                 name: 'System',
-                components: deleted.value ? [] : components,
+                components: deleted.value ? [] : (options.components ?? components),
             });
+        }
+        if (/\/plugins\/[^/]+\/input_definitions$/.test(url)) {
+            const pid = url.split('/').slice(-2)[0];
+            return json((options.inputDefinitions ?? {})[pid] ?? []);
+        }
+        // The project (its plugins, for the component card's "usable by").
+        if (/\/projects\/[^/]+$/.test(url) && !url.includes('/aisystem')) {
+            return json({ pid: 'p1', name: 'P', plugins: options.plugins ?? [], components: [] });
         }
         if (url.includes('/adapters')) {
             return json(options.catalogue ?? DEFAULT_CATALOGUE);
@@ -1225,5 +1236,56 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         // Both pickers show where the adapter comes from (visible, not Advanced).
         expect(text).toContain('aisc-plugin-interface · HttpSourceAdapter · 2');
         expect(text).toContain('aisc-plugin-interface · CsvDataAdapter · 2');
+    });
+});
+
+describe('AISystemSettings usable-by (ADR 0009)', () => {
+    const chatPlugin = { pid: 'pl1', name: 'ChatExample', display_name: 'Chat', enabled: true };
+    const tablePlugin = { pid: 'pl2', name: 'TableExample', display_name: 'Table', enabled: true };
+
+    async function renderAndSettle() {
+        await renderSettings();
+        for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    }
+
+    it('shows the plugin whose endpoint slot accepts the component adapter face', async () => {
+        vi.stubGlobal('fetch', mockFetch({
+            components: [{ pid: 'e1', name: 'My LLM', description: '', component_type: 'endpoint', data: '', file_size: null, adapter: 'openai', protocol: 'openai-chat', url: 'https://x' }],
+            plugins: [chatPlugin],
+            inputDefinitions: { pl1: [{ name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'] }] },
+        }));
+        await renderAndSettle();
+        const text = document.body.textContent ?? '';
+        expect(text).toContain('Usable by');
+        expect(text).toContain('Chat');
+        // The reason is behind the "Why?" expand.
+        await act(async () => { buttonByText('Why?').click(); });
+        expect(document.body.textContent ?? '').toContain(
+            "ChatExample.target accepts openai-chat — this endpoint's `openai` adapter serves openai-chat",
+        );
+    });
+
+    it('shows the plugin whose data slot accepts the reader produces', async () => {
+        vi.stubGlobal('fetch', mockFetch({
+            components: [{ pid: 'd1', name: 'Iris', description: '', component_type: 'dataset', data: 'iris.csv', file_size: 100, format: 'csv', data_adapter: 'csv' }],
+            plugins: [tablePlugin],
+            inputDefinitions: { pl2: [{ name: 'dataset', label: 'Dataset', input_type: 'dataset', required: true, accepts: ['records', 'table'] }] },
+        }));
+        await renderAndSettle();
+        expect(document.body.textContent ?? '').toContain('Table');
+        await act(async () => { buttonByText('Why?').click(); });
+        expect(document.body.textContent ?? '').toContain(
+            "TableExample.dataset accepts records, table — this dataset's `csv` reader produces table, records",
+        );
+    });
+
+    it('says so when no installed plugin can use the component', async () => {
+        vi.stubGlobal('fetch', mockFetch({
+            components: [{ pid: 'm1', name: 'Lonely', description: '', component_type: 'model', data: 'x.bin', file_size: 5, format: 'onnx', data_adapter: 'onnx' }],
+            plugins: [chatPlugin],
+            inputDefinitions: { pl1: [{ name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'] }] },
+        }));
+        await renderAndSettle();
+        expect(document.body.textContent ?? '').toContain('No installed plugin can use this component yet');
     });
 });

@@ -18,12 +18,13 @@ import {
     SourceAdapterOption, sourceAdaptersFromCatalogue,
     protocolsFromCatalogue, createProjectConfig,
     deriveFeaturesFromDataset, getProjectConfigs, getProjectModelsStatus, pollModelListing,
-    validateSource, adapterOrigin,
+    validateSource, adapterOrigin, getPluginInputDefinitions, getProject,
     type ModelListingResponse, type SourceValidation,
 } from "../api/api";
 import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
-import { AIComponent, AIComponentType, ProjectConfig, isReferenceComponent } from "../models/models";
+import { AIComponent, AIComponentType, ProjectConfig, Plugin, PluginInputDefinition, isReferenceComponent } from "../models/models";
+import { ComponentUsage, componentUsage } from "../lib/componentCompat";
 import AppDialog from "./AppDialog";
 import "../styles/common.css";
 
@@ -319,6 +320,51 @@ function ProvenanceCaption({ option }: { option?: { packageName?: string; classN
             sx={{ display: "block", mt: 0.5, fontFamily: "monospace", wordBreak: "break-all" }}>
             {origin}
         </Typography>
+    );
+}
+
+/** Which installed plugins can use a component (ADR 0009): a compact list of the
+ *  plugin names, with the reason on hover (tooltip) or the "Why?" expand.
+ *  Client-side from the adapter catalogue + the plugin input definitions. */
+function UsableBy({ usage }: { usage: ComponentUsage[] }) {
+    const [showReasons, setShowReasons] = useState(false);
+    const reasons = usage.flatMap((u) => u.reasons);
+    return (
+        <Box sx={{ mt: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", fontWeight: 600 }}>
+                Usable by
+            </Typography>
+            {usage.length === 0 ? (
+                <Typography variant="caption" color="text.secondary">
+                    No installed plugin can use this component yet.
+                </Typography>
+            ) : (
+                <>
+                    <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", gap: 0.5, mt: 0.25, alignItems: "center" }}>
+                        {usage.map((u) => (
+                            <Tooltip
+                                key={u.plugin.pid}
+                                title={u.reasons.map((reason, i) => (
+                                    <Typography key={i} variant="caption" sx={{ display: "block" }}>{reason}</Typography>
+                                ))}
+                            >
+                                <Chip label={u.plugin.display_name || u.plugin.name} size="small" color="primary" variant="outlined" />
+                            </Tooltip>
+                        ))}
+                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setShowReasons((v) => !v)}>
+                            {showReasons ? "Hide why" : "Why?"}
+                        </Button>
+                    </Stack>
+                    {showReasons && (
+                        <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+                            {reasons.map((reason, i) => (
+                                <Typography key={i} variant="caption" color="text.secondary">{reason}</Typography>
+                            ))}
+                        </Stack>
+                    )}
+                </>
+            )}
+        </Box>
     );
 }
 
@@ -903,6 +949,8 @@ export default function AISystemSettings() {
     const [dataAdapters, setDataAdapters] = useState<DataAdapterOption[]>([]);
     const [sourceAdapters, setSourceAdapters] = useState<SourceAdapterOption[]>([]);
     const [protocols, setProtocols] = useState<AdapterProtocol[]>([]);
+    // The project's installed plugins + their input slots, for "usable by".
+    const [pluginSlots, setPluginSlots] = useState<{ plugin: Plugin; defs: PluginInputDefinition[] }[]>([]);
     const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
     const [addSourceId, setAddSourceId] = useState<string>(UPLOAD_SOURCE_ID);
@@ -1031,6 +1079,31 @@ export default function AISystemSettings() {
             })
             .catch(() => { /* the dropdown simply stays empty */ });
     }, []);
+
+    // The project's installed plugins and their input slots (ADR 0009), for the
+    // component card's "usable by". A plugin whose definitions cannot be loaded
+    // simply contributes nothing.
+    useEffect(() => {
+        if (!projectUUID) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const project = await getProject(projectUUID);
+                const plugins = (project?.plugins ?? []).filter((p) => p.enabled !== false);
+                const entries = await Promise.all(plugins.map(async (plugin) => {
+                    try {
+                        return { plugin, defs: await getPluginInputDefinitions(plugin.pid) };
+                    } catch {
+                        return { plugin, defs: [] as PluginInputDefinition[] };
+                    }
+                }));
+                if (!cancelled) setPluginSlots(entries);
+            } catch {
+                if (!cancelled) setPluginSlots([]);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [projectUUID]);
 
     // When a source dataset is picked in the add-dialog (datashape), derive the
     // data shape and let the user inspect/edit it BEFORE creating the component.
@@ -1629,6 +1702,7 @@ export default function AISystemSettings() {
                                                 <CircularProgress variant="determinate" value={progress ?? 0} size={20} />
                                             )}
                                         </Stack>
+                                        <UsableBy usage={componentUsage(c, pluginSlots, adapters, dataAdapters)} />
                                     </CardContent>
                                 </Card>
                             </Grid>
