@@ -196,9 +196,9 @@ export interface SourceAdapterOption {
     label: string;
     /** Where the adapter comes from: ``builtin`` or a plugin package. */
     source: string;
-    /** What it yields: ``"bytes"`` (a reader reads them) or ``"address"`` (a
-     *  translator talks to it). ADR 0017. */
-    yields: 'bytes' | 'address';
+    /** What it can yield (ADR 0017/0018): ``"bytes"`` (a reader reads them) and/or
+     *  ``"address"`` (a translator talks to it). A URL source yields both. */
+    yields: ('bytes' | 'address')[];
     /** The defining class name (e.g. ``HttpSourceAdapter``). */
     className?: string;
     /** The package that ships it (e.g. ``aisc-plugin-interface``). */
@@ -209,13 +209,21 @@ export interface SourceAdapterOption {
     inputs: AdapterInputManifest[];
 }
 
+/** Normalise a source's ``yields`` (a string, a list, or absent) to a list of the
+ *  known values; default to ``["bytes"]``. ADR 0017/0018. */
+function normalizeYields(value: unknown): ('bytes' | 'address')[] {
+    const raw = Array.isArray(value) ? value : value == null ? [] : [value];
+    const out = raw.filter((v): v is 'bytes' | 'address' => v === 'bytes' || v === 'address');
+    return out.length ? out : ['bytes'];
+}
+
 /** Flatten the adapter catalogue (GET /adapters) to its source adapters. */
 export function sourceAdaptersFromCatalogue(body: unknown): SourceAdapterOption[] {
     return flattenAdapters(body, "source").map((a) => ({
         id: a.id,
         label: a.label,
         source: a.source || "",
-        yields: a.yields === "address" ? "address" : "bytes",
+        yields: normalizeYields(a.yields),
         className: a.className,
         packageName: a.packageName,
         packageVersion: a.packageVersion,
@@ -234,8 +242,8 @@ interface RawAdapterManifest {
     kind?: string;
     /** Every role this adapter fills (ADR 0016); falls back to ``[kind]``. */
     roles?: string[];
-    /** A source's output: ``"bytes"`` or ``"address"`` (ADR 0017). */
-    yields?: string;
+    /** A source's output(s): ``"bytes"`` and/or ``"address"`` (ADR 0017/0018). */
+    yields?: string | string[];
     label?: string;
     /** The defining class name (the plugin-manager emits it as ``class``). */
     class?: string;

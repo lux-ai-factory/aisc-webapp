@@ -65,13 +65,13 @@ function json(body: unknown, status = 200) {
 
 // The endpoint adapters a real manifest reports (ADR 0010): each declares its
 // inputs, so the component form is generated from them.
-const _url = { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true };
+const _url = { key: 'url', label: 'URL', target: 'url', widget: 'url', required: true };
 const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
 const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
 const _headers = { key: 'headers', label: 'Headers', target: 'config', widget: 'json' };
-// The endpoint **address** source (ADR 0017): declares the url/secret the endpoint
-// adapters used to declare.
-const _URL_SOURCE = { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: 'address', inputs: [_url, _secret] };
+// The single **URL** source (ADR 0018): a URL + optional credential. It yields
+// both bytes (a reader fetches them) and an address (a translator connects).
+const _URL_SOURCE = { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: ['bytes', 'address'], inputs: [_url, _secret] };
 const DEFAULT_CATALOGUE = {
     protocols: [
         { id: 'openai-chat', label: 'OpenAI-compatible chat', face: true },
@@ -96,12 +96,8 @@ const DEFAULT_CATALOGUE = {
                         { key: 'id_column', label: 'Id column', target: 'config', widget: 'text' },
                     ] },
                     { id: 'upload', kind: 'source', label: 'Uploaded file', inputs: [] },
-                    { id: 'http', kind: 'source', label: 'HTTP(S) URL', class: 'HttpSourceAdapter', inputs: [
-                        { key: 'url', label: 'URL', target: 'config', widget: 'url', required: true },
-                        { key: 'token', label: 'Access token', target: 'secret', widget: 'secret', secret: true },
-                    ] },
-                    // The endpoint **address** source (ADR 0017): yields an address.
-                    { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: 'address', inputs: [_url, _secret] },
+                    // The single URL source (ADR 0018): yields bytes and an address.
+                    { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: ['bytes', 'address'], inputs: [_url, _secret] },
                 ],
             },
         },
@@ -381,7 +377,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await openLlmDialog();
 
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             openCombobox('API key');
@@ -412,7 +408,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await openLlmDialog();
 
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
@@ -437,7 +433,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await openLlmDialog();
 
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
@@ -464,7 +460,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await openLlmDialog();
 
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
@@ -495,7 +491,7 @@ describe('AISystemSettings LLM endpoint form', () => {
         await openLlmDialog();
 
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
@@ -526,7 +522,7 @@ describe('AISystemSettings LLM endpoint form', () => {
             setInputValue(inputByLabel('Name'), 'Error LLM');
         });
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1');
+            setInputValue(inputByLabel('URL'), 'https://api.test/v1');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
@@ -639,7 +635,7 @@ describe('AISystemSettings shared endpoint secret picker', () => {
             setInputValue(inputByLabel('Name'), 'My Agent');
         });
         await act(async () => {
-            setInputValue(inputByLabel('Endpoint URL'), 'https://agent.test');
+            setInputValue(inputByLabel('URL'), 'https://agent.test');
         });
         await act(async () => {
             setInputValue(passwordInput(), 'sk-agent');
@@ -677,7 +673,7 @@ describe('AISystemSettings data origins', () => {
         await openShortcutDialog(label);
     }
 
-    it('creates a model from the http source, auto-picking the reader', async () => {
+    it('creates a model from the URL source, auto-picking the reader', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
@@ -687,7 +683,7 @@ describe('AISystemSettings data origins', () => {
         // Pick the source adapter (a source-adapter kind, ADR 0014).
         await act(async () => { openCombobox('Source'); });
         await act(async () => {});
-        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => { optionByText('URL (url)').click(); });
         await act(async () => {});
         // The source's declared Inputs render (URL + token).
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
@@ -706,7 +702,7 @@ describe('AISystemSettings data origins', () => {
         expect(call).toBeTruthy();
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('model');
-        expect(body.source).toBe('http');
+        expect(body.source).toBe('url');
         expect(body.source_config).toMatchObject({ url: 'https://example.test/model.onnx' });
         expect(body.format).toBe('onnx');
         expect(body.data).toBeUndefined();
@@ -726,7 +722,7 @@ describe('AISystemSettings data origins', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'bad'); });
         await act(async () => { openCombobox('Source'); });
         await act(async () => {});
-        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => { optionByText('URL (url)').click(); });
         await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.unknownext'); });
         await act(async () => {});
@@ -747,7 +743,7 @@ describe('AISystemSettings data origins', () => {
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
         await act(async () => { openCombobox('Source'); });
         await act(async () => {});
-        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => { optionByText('URL (url)').click(); });
         await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
         await act(async () => {});
@@ -798,8 +794,6 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                             speaks: 'website',
                             serves: ['openai-chat'],
                             inputs: [
-                                { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
-                                { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
                                 { key: 'model', label: 'Model', target: 'config', widget: 'model' },
                                 { key: 'path', label: 'JSON-RPC path', target: 'config', widget: 'text' },
                             ],
@@ -830,8 +824,6 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                             speaks: 'website',
                             serves: ['openai-chat'],
                             inputs: [
-                                { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
-                                { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
                                 { key: 'model', label: 'Model', target: 'config', widget: 'model' },
                                 { key: 'timeout_ms', label: 'Timeout ms', target: 'config', widget: 'number' },
                             ],
@@ -876,7 +868,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await act(async () => {});
         // The form is generated from the adapter's declaration (ADR 0010), so the
         // url/secret/config controls only appear once an adapter is chosen.
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://custom.test'); });
         await act(async () => { setInputValue(inputByLabel('JSON-RPC path'), '/rpc'); });
         await act(async () => { buttonByText('Add').click(); });
         await act(async () => {});
@@ -900,7 +892,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://custom.test'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://custom.test'); });
         // The declared model input writes adapter_config.model (ADR 0010).
         await act(async () => { setInputValue(inputByLabel('Model'), 'deepseek-v4-flash-vllm'); });
         await act(async () => { buttonByText('Add').click(); });
@@ -944,8 +936,6 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         const fetch = mockFetch({
             catalogue: { packages: { 'bespoke-pkg': { '0.2.0': { adapters: [
                 { id: 'website-chat', kind: 'endpoint', label: 'Website chat', speaks: 'website', serves: ['openai-chat'], inputs: [
-                    { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', required: true },
-                    { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
                     { key: 'model', label: 'Model', target: 'config', widget: 'model' },
                 ] },
                 _URL_SOURCE,
@@ -960,7 +950,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await act(async () => {});
         await act(async () => { optionByText('Website chat (website-chat)').click(); });
         await act(async () => {});
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://bespoke.test'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://bespoke.test'); });
         // A static-model adapter lists with no key.
         await act(async () => { buttonByText('Refresh models').click(); });
         await act(async () => {});
@@ -985,7 +975,7 @@ describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
         expect(() => comboboxByLabel('Protocol')).toThrow();
         expect(document.body.textContent ?? '').toContain('Protocol: OpenAI-compatible chat');
         // The source column shows the address + key; the translator its config.
-        expect(inputByLabel('Endpoint URL')).toBeTruthy();
+        expect(inputByLabel('URL')).toBeTruthy();
         expect(comboboxByLabel('API key')).toBeTruthy();
         expect(inputByLabel('Model')).toBeTruthy();
         // The inferred Headers / Secret Header are under Advanced, not shown yet.
@@ -1210,7 +1200,7 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         await renderSettings();
         await openShortcutDialog('LLM / chat endpoint');
         await act(async () => { setInputValue(inputByLabel('Name'), 'gpt'); });
-        await act(async () => { setInputValue(inputByLabel('Endpoint URL'), 'https://api.test/v1'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://api.test/v1'); });
         await act(async () => {});
 
         // The Translator column is the facet; the type is the endpoint.
@@ -1237,17 +1227,17 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         await renderSettings();
         await openShortcutDialog('Dataset');
         await act(async () => { setInputValue(inputByLabel('Name'), 'Iris'); });
-        // The http source, whose declared input names the file.
+        // The URL source, whose declared input names the file.
         await act(async () => { openCombobox('Source'); });
         await act(async () => {});
-        await act(async () => { optionByText('HTTP(S) URL (http)').click(); });
+        await act(async () => { optionByText('URL (url)').click(); });
         await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
         await act(async () => {});
 
         const text = document.body.textContent ?? '';
         // Both pickers show where the adapter comes from (visible, not Advanced).
-        expect(text).toContain('aisc-plugin-interface · HttpSourceAdapter · 2');
+        expect(text).toContain('aisc-plugin-interface · UrlSourceAdapter · 2');
         expect(text).toContain('aisc-plugin-interface · CsvDataAdapter · 2');
     });
 });
@@ -1322,7 +1312,7 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         // The left column is the address SOURCE (the `url` source) + its inputs,
         // with its own package/class/version provenance (ADR 0017).
         expect(left.textContent).toContain('Source');
-        expect(left.textContent).toContain('Endpoint URL');
+        expect(left.textContent).toContain('URL');
         expect(left.textContent).toContain('API key');
         expect(left.textContent).toContain('UrlSourceAdapter');
         // The right column is the TRANSLATOR (adapter picker + protocol + config).
@@ -1342,7 +1332,7 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         await act(async () => {});
         const [left, right] = dialogColumns();
         // The source stays the address source; the right column is the translator.
-        expect(left.textContent).toContain('Endpoint URL');
+        expect(left.textContent).toContain('URL');
         expect(right.textContent).toContain('dev-targets chat');
         expect(right.textContent).toContain('aisc-plugin-example');
     });

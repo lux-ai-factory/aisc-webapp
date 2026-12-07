@@ -98,6 +98,17 @@ const COMPONENT_TYPES: { value: ComponentKind; label: string }[] = [
     { value: "custom", label: "Custom adapter…" },
 ];
 
+/** The **descriptor** of a data component's source (ADR 0014/0018): its declared
+ *  config inputs plus its URL. A source URL uses a ``target="url"`` input, so it
+ *  lands on ``draft.url`` rather than in ``draft.adapterConfig``. */
+function sourceDescriptor(draft: AdapterInputDraft): Record<string, unknown> {
+    const descriptor: Record<string, unknown> = { ...draft.adapterConfig };
+    const url = draft.url.trim();
+    if (url) descriptor.url = url;
+    else delete descriptor.url;
+    return descriptor;
+}
+
 /** A standard endpoint choice: the adapter+protocol it derives (hidden in the
  *  form) and, for an existing preset, the id that keeps its friendly label. */
 const STANDARD_ENDPOINTS: Partial<Record<ComponentKind, { adapter: string; protocol: string; preset?: string }>> = {
@@ -379,7 +390,7 @@ function EndpointSourceFields({ sources, sourceId, onSourceChange, secrets, draf
     const source = sources.find((s) => s.id === sourceId);
     const options = sources.some((s) => s.id === sourceId)
         ? sources
-        : [{ id: sourceId, label: sourceId, source: "", yields: "address", inputs: [] } as SourceAdapterOption, ...sources];
+        : [{ id: sourceId, label: sourceId, source: "", yields: ["address"], inputs: [] } as SourceAdapterOption, ...sources];
     return (
         <>
             <TextField select label="Source" value={sourceId}
@@ -422,7 +433,7 @@ function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, o
     // partial catalogue), so MUI never sees an out-of-range value.
     const options = sources.some((s) => s.id === sourceId)
         ? sources
-        : [{ id: sourceId, label: sourceId, source: "", yields: "bytes", inputs: [] } as SourceAdapterOption, ...sources];
+        : [{ id: sourceId, label: sourceId, source: "", yields: ["bytes"], inputs: [] } as SourceAdapterOption, ...sources];
     const onGroupBlur = (e: React.FocusEvent<HTMLDivElement>) => {
         // Only when focus leaves the descriptor group, not moving between its fields.
         if (e.currentTarget.contains(e.relatedTarget as Node)) return;
@@ -1025,15 +1036,15 @@ export default function AISystemSettings() {
     const datasetComponents = components.filter(c => c.component_type === "dataset");
     // Bytes sources feed a reader (data); address sources feed a translator
     // (endpoint). ADR 0017.
-    const dataSources = sourceAdapters.filter((s) => s.yields !== "address");
-    const endpointSources = sourceAdapters.filter((s) => s.yields === "address");
+    const dataSources = sourceAdapters.filter((s) => s.yields.includes("bytes"));
+    const endpointSources = sourceAdapters.filter((s) => s.yields.includes("address"));
 
     // The reader (a data adapter) is auto-picked from the format (ADR 0014): the
     // file suffix for an upload, the source descriptor's filename/URL otherwise.
     // The format is derived, not chosen; the single adapter control defaults to it.
     const addReaderInfo = addSourceId === UPLOAD_SOURCE_ID
         ? { format: fileFormat(file), from: "the file name" }
-        : descriptorFormatInfo(addSourceDraft.adapterConfig);
+        : descriptorFormatInfo(sourceDescriptor(addSourceDraft));
     const addReaderFormat = addReaderInfo.format;
     const addReaderError = addReaderFormat
         && dataAdaptersForFormat(addReaderFormat, dataAdapters).length === 0
@@ -1053,7 +1064,7 @@ export default function AISystemSettings() {
 
     const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
         ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
-        : descriptorFormatInfo(editSourceDraft.adapterConfig);
+        : descriptorFormatInfo(sourceDescriptor(editSourceDraft));
     const editReaderFormat = editReaderInfo.format;
     const editReaderError = editReaderFormat
         && dataAdaptersForFormat(editReaderFormat, dataAdapters).length === 0
@@ -1265,7 +1276,7 @@ export default function AISystemSettings() {
         try {
             const result = await validateSource(projectUUID, {
                 source: addSourceId,
-                source_config: addSourceDraft.adapterConfig,
+                source_config: sourceDescriptor(addSourceDraft),
                 component_type: type,
                 secret: addSourceDraft.secret || undefined,
                 secret_key: addSourceDraft.secretKey || undefined,
@@ -1287,7 +1298,7 @@ export default function AISystemSettings() {
         try {
             const result = await validateSource(projectUUID, {
                 source: editSourceId,
-                source_config: editSourceDraft.adapterConfig,
+                source_config: sourceDescriptor(editSourceDraft),
                 component_type: editTarget?.component_type,
                 secret: editSourceDraft.secret || undefined,
                 secret_key: editSourceDraft.secretKey || undefined,
@@ -1402,7 +1413,7 @@ export default function AISystemSettings() {
                 if (isData) {
                     payload.source = addSourceId;
                     if (!isUpload) {
-                        payload.source_config = addSourceDraft.adapterConfig;
+                        payload.source_config = sourceDescriptor(addSourceDraft);
                         payload.format = addReaderFormat;
                         if (addSourceDraft.secretKey) payload.secret_key = addSourceDraft.secretKey;
                     }
@@ -1489,7 +1500,9 @@ export default function AISystemSettings() {
         setEditDataAdapterId(c.adapter ?? "");
         setEditSourceId(c.source || UPLOAD_SOURCE_ID);
         setEditSourceDraft({
-            url: "",
+            // The URL is a `target="url"` input (ADR 0018); keep it on the draft
+            // and the rest of the descriptor in adapterConfig.
+            url: String((c.source_config?.url as string) ?? ""),
             secret: "",
             secretKey: c.secret_key ?? "",
             adapterConfig: (c.source_config ?? {}) as Record<string, unknown>,
@@ -1517,7 +1530,7 @@ export default function AISystemSettings() {
             } else if (editTarget.component_type === "model" || editTarget.component_type === "dataset") {
                 payload.source = editSourceId;
                 if (editSourceId !== UPLOAD_SOURCE_ID) {
-                    payload.source_config = editSourceDraft.adapterConfig;
+                    payload.source_config = sourceDescriptor(editSourceDraft);
                     payload.format = editReaderFormat;
                     payload.secret_key = editSourceDraft.secretKey;
                 }
