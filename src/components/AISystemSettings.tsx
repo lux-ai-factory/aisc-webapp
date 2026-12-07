@@ -257,15 +257,23 @@ function endpointSecretPayload(draft: AdapterInputDraft): Record<string, unknown
     return payload;
 }
 
-function endpointPayload(kind: ComponentKind, draft: EndpointDraft): Record<string, unknown> {
+/** The built-in endpoint **address** source (ADR 0017). */
+const DEFAULT_ENDPOINT_SOURCE_ID = "url";
+
+function endpointPayload(kind: ComponentKind, draft: EndpointDraft, sourceId = DEFAULT_ENDPOINT_SOURCE_ID): Record<string, unknown> {
     const secret = endpointSecretPayload(draft);
     // A standard kind derives its adapter+protocol; custom uses the picker's value.
     const standard = STANDARD_ENDPOINTS[kind];
     const adapter = (standard?.adapter ?? draft.adapter).trim();
     const protocol = (standard?.protocol ?? draft.protocol).trim();
+    const address = draft.url.trim();
     return {
         component_type: "endpoint",
-        url: draft.url.trim(),
+        // An endpoint is an address source + a translator (ADR 0017): the address
+        // lives on the source; `url` stays a back-compat mirror.
+        source: sourceId || DEFAULT_ENDPOINT_SOURCE_ID,
+        source_config: { url: address },
+        url: address,
         protocol,
         adapter,
         adapter_config: draft.adapterConfig,
@@ -347,6 +355,51 @@ function UsableBy({ usage }: { usage: ComponentUsage[] }) {
     );
 }
 
+/** The endpoint's SOURCE column (ADR 0017): an **address** source (the built-in
+ *  ``url``) + its declared inputs (URL + optional key), with provenance. It is the
+ *  endpoint counterpart of ``DataSourceFields``; both show a source picker + its
+ *  package/class/version caption. */
+function EndpointSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, componentName, onSaveSecret, savingSecret, secretSet, canList, onRefreshModels, status }: {
+    sources: SourceAdapterOption[];
+    sourceId: string;
+    onSourceChange: (id: string) => void;
+    secrets: ProjectConfig[];
+    draft: AdapterInputDraft;
+    onDraftChange: (patch: Partial<AdapterInputDraft>) => void;
+    componentName?: string;
+    onSaveSecret?: () => void;
+    savingSecret?: boolean;
+    secretSet?: boolean;
+    /** Whether the translator can list models yet (url + a key/adapter); drives the
+     *  model auto-refresh on the address fields' blur. */
+    canList?: boolean;
+    onRefreshModels?: (force?: boolean) => void;
+    status?: React.ReactNode;
+}) {
+    const source = sources.find((s) => s.id === sourceId);
+    const options = sources.some((s) => s.id === sourceId)
+        ? sources
+        : [{ id: sourceId, label: sourceId, source: "", yields: "address", inputs: [] } as SourceAdapterOption, ...sources];
+    return (
+        <>
+            <TextField select label="Source" value={sourceId}
+                onChange={(e) => onSourceChange(e.target.value)}
+                helperText="The address the endpoint is reached at (an address source)." sx={{ mt: 1 }}>
+                {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
+            </TextField>
+            <ProvenanceCaption option={source} />
+            {source && (
+                <AdapterInputFields inputs={adapterInputs(source)} draft={draft}
+                    onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={canList}
+                    secretSet={secretSet} componentName={componentName} secrets={secrets}
+                    onSaveSecret={onSaveSecret} savingSecret={savingSecret}
+                    onRefreshModels={onRefreshModels} />
+            )}
+            {status}
+        </>
+    );
+}
+
 function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, status }: {
     sources: SourceAdapterOption[];
     sourceId: string;
@@ -369,7 +422,7 @@ function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, o
     // partial catalogue), so MUI never sees an out-of-range value.
     const options = sources.some((s) => s.id === sourceId)
         ? sources
-        : [{ id: sourceId, label: sourceId, source: "", inputs: [] } as SourceAdapterOption, ...sources];
+        : [{ id: sourceId, label: sourceId, source: "", yields: "bytes", inputs: [] } as SourceAdapterOption, ...sources];
     const onGroupBlur = (e: React.FocusEvent<HTMLDivElement>) => {
         // Only when focus leaves the descriptor group, not moving between its fields.
         if (e.currentTarget.contains(e.relatedTarget as Node)) return;
@@ -933,6 +986,7 @@ export default function AISystemSettings() {
     const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
     const [addSourceId, setAddSourceId] = useState<string>(UPLOAD_SOURCE_ID);
+    const [addEndpointSourceId, setAddEndpointSourceId] = useState<string>(DEFAULT_ENDPOINT_SOURCE_ID);
     const [addSourceDraft, setAddSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addSourceCheck, setAddSourceCheck] = useState<SourceValidation | null>(null);
     const [addChecking, setAddChecking] = useState(false);
@@ -957,6 +1011,7 @@ export default function AISystemSettings() {
     const [editDataAdapter, setEditDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editDataAdapterId, setEditDataAdapterId] = useState("");
     const [editSourceId, setEditSourceId] = useState<string>(UPLOAD_SOURCE_ID);
+    const [editEndpointSourceId, setEditEndpointSourceId] = useState<string>(DEFAULT_ENDPOINT_SOURCE_ID);
     const [editSourceDraft, setEditSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editSourceCheck, setEditSourceCheck] = useState<SourceValidation | null>(null);
     const [editChecking, setEditChecking] = useState(false);
@@ -968,6 +1023,10 @@ export default function AISystemSettings() {
     const editFileInputRef = useRef<HTMLInputElement>(null);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
+    // Bytes sources feed a reader (data); address sources feed a translator
+    // (endpoint). ADR 0017.
+    const dataSources = sourceAdapters.filter((s) => s.yields !== "address");
+    const endpointSources = sourceAdapters.filter((s) => s.yields === "address");
 
     // The reader (a data adapter) is auto-picked from the format (ADR 0014): the
     // file suffix for an upload, the source descriptor's filename/URL otherwise.
@@ -1332,7 +1391,7 @@ export default function AISystemSettings() {
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
             if (isEndpoint) {
-                payload = { ...payload, ...endpointPayload(type, addEndpoint) };
+                payload = { ...payload, ...endpointPayload(type, addEndpoint, addEndpointSourceId) };
             } else {
                 // The stored type is DERIVED from the facet (ADR 0016).
                 payload.component_type = addDerivedType;
@@ -1411,13 +1470,15 @@ export default function AISystemSettings() {
         setEditFile(undefined);
         setEditSecretSet(Boolean(c.has_secret));
         setEditEndpoint({
-            url: c.url ?? "",
+            // The address is the endpoint's source (ADR 0017); `url` is a fallback.
+            url: String((c.source_config?.url as string) ?? c.url ?? ""),
             secret: "",
             secretKey: c.secret_key ?? "",
             protocol: c.protocol || "rest",
             adapter: c.adapter ?? "",
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
+        setEditEndpointSourceId(c.source || DEFAULT_ENDPOINT_SOURCE_ID);
         setEditModels(EMPTY_MODEL_LISTING);
         setEditDataAdapter({
             url: c.url ?? "",
@@ -1448,7 +1509,7 @@ export default function AISystemSettings() {
             if (editTarget.component_type === "endpoint") {
                 // Editing keeps the component's stored adapter/protocol exactly
                 // (kind "custom" -> the draft's values, no preset override).
-                payload = { ...payload, ...endpointPayload("custom", editEndpoint) };
+                payload = { ...payload, ...endpointPayload("custom", editEndpoint, editEndpointSourceId) };
             } else if (editTarget.component_type === "datashape") {
                 payload.source_dataset_pid = editSourceDatasetPid;
                 const current = (editTarget.json_value ?? {}) as Record<string, unknown>;
@@ -1734,7 +1795,7 @@ export default function AISystemSettings() {
                                         </Typography>
                                         {addComposition === "data" ? (
                                             <DataSourceFields
-                                                sources={sourceAdapters}
+                                                sources={dataSources}
                                                 sourceId={addSourceId}
                                                 onSourceChange={(id) => {
                                                     setAddSourceId(id);
@@ -1753,23 +1814,21 @@ export default function AISystemSettings() {
                                                 status={sourceStatusNode(addChecking, addSourceCheck)}
                                             />
                                         ) : (
-                                            <EndpointFields
-                                                draft={addEndpoint}
-                                                onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
-                                                adapters={adapters}
-                                                protocols={protocols}
-                                                mode="custom"
-                                                section="source"
-                                                componentName={name}
+                                            <EndpointSourceFields
+                                                sources={endpointSources}
+                                                sourceId={addEndpointSourceId}
+                                                onSourceChange={(id) => {
+                                                    setAddEndpointSourceId(id);
+                                                    setAddEndpoint(prev => ({ ...prev, url: "", secret: "", secretKey: "" }));
+                                                }}
                                                 secrets={secrets}
+                                                draft={addEndpoint}
+                                                onDraftChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
+                                                componentName={name}
                                                 onSaveSecret={saveAddSecret}
                                                 savingSecret={savingSecret}
-                                                models={addModels.models}
-                                                modelsLoading={addModels.loading}
-                                                modelsError={addModels.error}
-                                                modelsLoaded={addModels.loaded}
-                                                modelsWarming={addModels.warming}
                                                 onRefreshModels={refreshAddModels}
+                                                canList={Boolean(addEndpoint.url.trim() && (addEndpoint.secret.trim() || addEndpoint.secretKey || addEndpoint.adapter.trim()))}
                                             />
                                         )}
                                     </Box>
@@ -1924,24 +1983,44 @@ export default function AISystemSettings() {
                                 </>
                             )}
                             {editTarget.component_type === "endpoint" && (
-                                <EndpointFields
-                                    draft={editEndpoint}
-                                    onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
-                                    adapters={adapters}
-                                    protocols={protocols}
-                                    mode="custom"
-                                    secretSet={editSecretSet}
-                                    componentName={editName}
-                                    secrets={secrets}
-                                    onSaveSecret={saveEditSecret}
-                                    savingSecret={savingSecret}
-                                    models={editModels.models}
-                                    modelsLoading={editModels.loading}
-                                    modelsError={editModels.error}
-                                    modelsLoaded={editModels.loaded}
-                                    modelsWarming={editModels.warming}
-                                    onRefreshModels={refreshEditModels}
-                                />
+                                <>
+                                    <EndpointSourceFields
+                                        sources={endpointSources}
+                                        sourceId={editEndpointSourceId}
+                                        onSourceChange={(id) => {
+                                            setEditEndpointSourceId(id);
+                                            setEditEndpoint(prev => ({ ...prev, url: "", secret: "", secretKey: "" }));
+                                        }}
+                                        secrets={secrets}
+                                        draft={editEndpoint}
+                                        onDraftChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
+                                        componentName={editName}
+                                        onSaveSecret={saveEditSecret}
+                                        savingSecret={savingSecret}
+                                        secretSet={editSecretSet}
+                                        onRefreshModels={refreshEditModels}
+                                        canList={Boolean(editEndpoint.url.trim() && (editEndpoint.secret.trim() || editEndpoint.secretKey || editEndpoint.adapter.trim()))}
+                                    />
+                                    <EndpointFields
+                                        draft={editEndpoint}
+                                        onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
+                                        adapters={adapters}
+                                        protocols={protocols}
+                                        mode="custom"
+                                        section="translator"
+                                        secretSet={editSecretSet}
+                                        componentName={editName}
+                                        secrets={secrets}
+                                        onSaveSecret={saveEditSecret}
+                                        savingSecret={savingSecret}
+                                        models={editModels.models}
+                                        modelsLoading={editModels.loading}
+                                        modelsError={editModels.error}
+                                        modelsLoaded={editModels.loaded}
+                                        modelsWarming={editModels.warming}
+                                        onRefreshModels={refreshEditModels}
+                                    />
+                                </>
                             )}
                             {editTarget.component_type === "datashape" && (
                                 <>

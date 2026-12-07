@@ -69,6 +69,9 @@ const _url = { key: 'url', label: 'Endpoint URL', target: 'url', widget: 'url', 
 const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
 const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
 const _headers = { key: 'headers', label: 'Headers', target: 'config', widget: 'json' };
+// The endpoint **address** source (ADR 0017): declares the url/secret the endpoint
+// adapters used to declare.
+const _URL_SOURCE = { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: 'address', inputs: [_url, _secret] };
 const DEFAULT_CATALOGUE = {
     protocols: [
         { id: 'openai-chat', label: 'OpenAI-compatible chat', face: true },
@@ -81,10 +84,11 @@ const DEFAULT_CATALOGUE = {
             '2': {
                 source: 'builtin',
                 adapters: [
-                    { id: 'openai', kind: 'endpoint', label: 'OpenAI-compatible', speaks: 'openai-chat', serves: ['openai-chat'], inputs: [_url, _secret, _model, _headers] },
-                    { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
-                    { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_url, _secret, _model] },
-                    { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_url, _secret, _model] },
+                    // Endpoint adapters declare only config (no url/secret, ADR 0017).
+                    { id: 'openai', kind: 'endpoint', label: 'OpenAI-compatible', speaks: 'openai-chat', serves: ['openai-chat'], inputs: [_model, _headers] },
+                    { id: 'oip', kind: 'endpoint', label: 'Open Inference Protocol', speaks: 'oip-v2', serves: ['openai-chat'], inputs: [_model] },
+                    { id: 'a2a', kind: 'endpoint', label: 'A2A agent', speaks: 'agent', serves: ['openai-chat'], inputs: [_model] },
+                    { id: 'rest', kind: 'endpoint', label: 'REST API', speaks: 'rest', serves: ['openai-chat', 'agent'], inputs: [_model] },
                     { id: 'csv', kind: 'data', label: 'CSV', class: 'CsvDataAdapter', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
                     { id: 'parquet', kind: 'data', label: 'Parquet', reads: ['parquet'], produces: ['table', 'records'], inputs: [] },
                     { id: 'onnx', kind: 'data', label: 'ONNX', reads: ['onnx'], produces: ['onnx-session'], inputs: [] },
@@ -96,6 +100,8 @@ const DEFAULT_CATALOGUE = {
                         { key: 'url', label: 'URL', target: 'config', widget: 'url', required: true },
                         { key: 'token', label: 'Access token', target: 'secret', widget: 'secret', secret: true },
                     ] },
+                    // The endpoint **address** source (ADR 0017): yields an address.
+                    { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: 'address', inputs: [_url, _secret] },
                 ],
             },
         },
@@ -103,8 +109,8 @@ const DEFAULT_CATALOGUE = {
             '0.3.1': {
                 source: 'local',
                 adapters: [
-                    // dev-targets-chat declares no secret: only the address (URL).
-                    { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_url, _model] },
+                    // The translator declares no url/secret (its source does, ADR 0017).
+                    { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_model] },
                 ],
             },
         },
@@ -805,6 +811,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                                 },
                             },
                         },
+                        _URL_SOURCE,
                     ],
                 },
             },
@@ -836,6 +843,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                                 },
                             },
                         },
+                        _URL_SOURCE,
                     ],
                 },
             },
@@ -940,6 +948,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
                     { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true },
                     { key: 'model', label: 'Model', target: 'config', widget: 'model' },
                 ] },
+                _URL_SOURCE,
             ] } } } },
             listing: { models: ['alpha', 'beta'], error: null },
         });
@@ -1215,6 +1224,9 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         );
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('endpoint');
+        // An endpoint is an address SOURCE + a translator (ADR 0017).
+        expect(body.source).toBe('url');
+        expect(body.source_config).toEqual({ url: 'https://api.test/v1' });
         expect(body.adapter).toBe('openai');
         expect(body.url).toBe('https://api.test/v1');
     });
@@ -1302,21 +1314,25 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         expect(chipByText('Model').className).toContain('MuiChip-outlined');
     });
 
-    it('renders the endpoint adapter source inputs on the left (openai: URL + key)', async () => {
+    it('renders the endpoint address source on the left, with provenance', async () => {
         vi.stubGlobal('fetch', mockFetch({}));
         await renderSettings();
         await openShortcutDialog('LLM / chat endpoint');
         const [left, right] = dialogColumns();
+        // The left column is the address SOURCE (the `url` source) + its inputs,
+        // with its own package/class/version provenance (ADR 0017).
+        expect(left.textContent).toContain('Source');
         expect(left.textContent).toContain('Endpoint URL');
         expect(left.textContent).toContain('API key');
-        // The translator column carries the adapter + protocol + config.
-        expect(right.textContent).toContain('Adapter');
+        expect(left.textContent).toContain('UrlSourceAdapter');
+        // The right column is the TRANSLATOR (adapter picker + protocol + config).
+        expect(right.textContent).toContain('Translator');
+        expect(right.textContent).toContain('OpenAI-compatible');
         expect(right.textContent).toContain('Protocol');
         expect(right.textContent).toContain('Model');
-        expect(left.textContent).not.toContain('Adapter');
     });
 
-    it('renders only the source inputs a custom adapter declares (dev-targets-chat: URL only)', async () => {
+    it('renders the chosen translator on the right (dev-targets-chat)', async () => {
         vi.stubGlobal('fetch', mockFetch({}));
         await renderSettings();
         await openShortcutDialog('Custom adapter…');
@@ -1325,8 +1341,9 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         await act(async () => { optionByText('dev-targets chat (dev-targets-chat)').click(); });
         await act(async () => {});
         const [left, right] = dialogColumns();
+        // The source stays the address source; the right column is the translator.
         expect(left.textContent).toContain('Endpoint URL');
-        expect(left.textContent).not.toContain('API key');
-        expect(right.textContent).toContain('Model');
+        expect(right.textContent).toContain('dev-targets chat');
+        expect(right.textContent).toContain('aisc-plugin-example');
     });
 });

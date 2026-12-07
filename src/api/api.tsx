@@ -188,13 +188,17 @@ export function dataAdaptersFromCatalogue(body: unknown): DataAdapterOption[] {
     }));
 }
 
-/** One **source** adapter from the catalogue (ADR 0014): a data component's origin
- *  (``upload``/``http``/…), its descriptor form (``inputs``). */
+/** One **source** adapter from the catalogue (ADR 0014/0017): a data component's
+ *  origin (``upload``/``http``/…) or an endpoint's **address** (``url``), plus its
+ *  descriptor form (``inputs``). */
 export interface SourceAdapterOption {
     id: string;
     label: string;
     /** Where the adapter comes from: ``builtin`` or a plugin package. */
     source: string;
+    /** What it yields: ``"bytes"`` (a reader reads them) or ``"address"`` (a
+     *  translator talks to it). ADR 0017. */
+    yields: 'bytes' | 'address';
     /** The defining class name (e.g. ``HttpSourceAdapter``). */
     className?: string;
     /** The package that ships it (e.g. ``aisc-plugin-interface``). */
@@ -211,6 +215,7 @@ export function sourceAdaptersFromCatalogue(body: unknown): SourceAdapterOption[
         id: a.id,
         label: a.label,
         source: a.source || "",
+        yields: a.yields === "address" ? "address" : "bytes",
         className: a.className,
         packageName: a.packageName,
         packageVersion: a.packageVersion,
@@ -229,6 +234,8 @@ interface RawAdapterManifest {
     kind?: string;
     /** Every role this adapter fills (ADR 0016); falls back to ``[kind]``. */
     roles?: string[];
+    /** A source's output: ``"bytes"`` or ``"address"`` (ADR 0017). */
+    yields?: string;
     label?: string;
     /** The defining class name (the plugin-manager emits it as ``class``). */
     class?: string;
