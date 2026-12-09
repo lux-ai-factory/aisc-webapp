@@ -833,6 +833,12 @@ function autoDataAdapter(format: string, adapters: DataAdapterOption[]): DataAda
     return exact ?? adapters.find((a) => a.reads.includes("*"));
 }
 
+/** The data adapters that may read this format (the restricted reader select). */
+function dataAdaptersForFormat(format: string, adapters: DataAdapterOption[]): DataAdapterOption[] {
+    const f = (format || "").toLowerCase();
+    return adapters.filter((a) => a.reads.includes(f) || a.reads.includes("*"));
+}
+
 /** The component type a reader derives (ADR 0016): a reader that produces a model
  *  value type (``onnx-session``) is a **model**; otherwise a **dataset**. The
  *  stored ``component_type`` is this derived value, kept for slot-fit. */
@@ -841,16 +847,20 @@ function dataTypeFor(reader: DataAdapterOption | undefined): "model" | "dataset"
 }
 
 /** The reader (data facet) control (ADR 0009/0010/0019): the reader the format
- *  auto-picks is the default, but **any** reader may be chosen — the generic form
- *  lets a custom reader be reached for any bytes source (ADR 0019). The chosen
- *  adapter's declared inputs render through the shared widget registry (Advanced). */
-function DataAdapterFields({ format, override, onOverrideChange, draft, onChange, dataAdapters, secretSet, componentName, secrets, onSaveSecret, savingSecret }: {
+ *  auto-picks is the default and is overridable. In the **generic** form (Custom
+ *  adapter) **any** reader is offered; in a standard dataset/model shortcut the
+ *  list is restricted to readers that read the format (the pre-generic override).
+ *  The chosen adapter's declared inputs render through the shared registry. */
+function DataAdapterFields({ format, override, onOverrideChange, draft, onChange, dataAdapters, restrictToFormat, secretSet, componentName, secrets, onSaveSecret, savingSecret }: {
     format: string;
     override: string;
     onOverrideChange: (id: string) => void;
     draft: AdapterInputDraft;
     onChange: (patch: Partial<AdapterInputDraft>) => void;
     dataAdapters: DataAdapterOption[];
+    /** Restrict the reader list to the format's readers (a standard shortcut); the
+     *  generic form lists every reader (ADR 0019). */
+    restrictToFormat?: boolean;
     secretSet?: boolean;
     componentName?: string;
     secrets?: ProjectConfig[];
@@ -864,20 +874,21 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     const chosenId = override || auto?.id || "";
     const chosen = dataAdapters.find((a) => a.id === chosenId);
     const inputs = adapterInputs(chosen);
+    const options = restrictToFormat ? dataAdaptersForFormat(format, dataAdapters) : dataAdapters;
+    if (options.length === 0) return null;
     return (
         <>
             <TextField select fullWidth label="Data adapter" value={chosenId}
-                // The reader is derived from the format; any reader is selectable.
                 // Force the outline label to shrink so it never overlaps the value.
                 slotProps={{ inputLabel: { shrink: true } }}
                 onChange={(e) => onOverrideChange(e.target.value)}
-                helperText={auto ? `Auto-picked from the format: ${auto.label}` : "Pick a reader for this source"}
+                helperText={auto ? `Auto-picked from the format: ${auto.label}` : (restrictToFormat ? "Reads this format" : "Pick a reader for this source")}
                 sx={{ mt: 1 }}>
-                <MenuItem value=""><em>Auto (from the format)</em></MenuItem>
-                {dataAdapters.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                {!restrictToFormat && <MenuItem value=""><em>Auto (from the format)</em></MenuItem>}
+                {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
             </TextField>
             <ProvenanceCaption option={chosen} />
-            {chosen && (
+            {chosen && !restrictToFormat && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                     reads {chosen.reads.join(", ") || "any"} → produces {chosen.produces.join(", ")}
                 </Typography>
@@ -937,7 +948,9 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     // it too. A standard adapter hides its noise under Advanced; the legacy custom
     // form (the edit dialog) keeps showing everything.
     const section = sectionProp ?? "all";
-    const showAdapterPicker = section === "translator" || mode === "custom";
+    // The adapter picker is only for the **generic** (Custom adapter) composer and
+    // the Edit form; a standard shortcut fixes its translator (ADR 0019).
+    const showAdapterPicker = mode === "custom";
     const advanced = mode === "custom" && section !== "translator"
         ? new Set<string>() : advancedKeysFor(draft.adapter);
     const primary = inputs.filter((i) => !advanced.has(i.key));
@@ -1078,6 +1091,15 @@ export default function AISystemSettings() {
     const addSource = sourceAdapters.find((s) => s.id === addSourceId);
     const addCompatibleSources = sourceAdapters.filter((s) => s.yields.includes(FACET_CONSUMES[addFacet]));
     const addCompatibleFacets = compatibleFacets(addSource);
+    // Only the **generic** (Custom adapter) shortcut offers a source choice + the
+    // Reader/Translator toggle; a standard shortcut fixes its source (upload for a
+    // dataset/model, the read-only url for an endpoint) and its facet (ADR 0019).
+    const isGeneric = type === "custom";
+    const addFixedSourceIds = addFacet === "reader" ? [UPLOAD_SOURCE_ID] : [DEFAULT_ENDPOINT_SOURCE_ID];
+    const addSourceOptions = isGeneric
+        ? addCompatibleSources
+        : sourceAdapters.filter((s) => addFixedSourceIds.includes(s.id));
+    const addShowToggle = isGeneric && addCompatibleFacets.length > 1;
 
     // The reader (a data adapter) is auto-picked from the format (ADR 0014): the
     // file suffix for an upload, the source descriptor's filename/URL otherwise.
@@ -1089,7 +1111,10 @@ export default function AISystemSettings() {
     const addReaderFormat = addReaderInfo.format;
     const addReaderAuto = autoDataAdapter(addReaderFormat, dataAdapters);
     const addReaderError = addReaderFormat && !addReaderAuto && !addDataAdapterId
-        ? "No reader fits this format — pick one below" : null;
+        ? (isGeneric
+            ? "No reader fits this format — pick one below"
+            : "No adapter exists for this filetype")
+        : null;
     // The chosen reader (a data adapter): the override, else the auto-pick.
     const addReader = dataAdapters.find(
         (a) => a.id === (addDataAdapterId || addReaderAuto?.id || ""),
@@ -1860,7 +1885,7 @@ export default function AISystemSettings() {
                                             {addFacet === "translator" ? "The address it is reached at." : "Where the bytes come from."}
                                         </Typography>
                                         <SourceFields
-                                            sources={addCompatibleSources}
+                                            sources={addSourceOptions}
                                             sourceId={addSourceId}
                                             onSourceChange={(id) => {
                                                 setAddSourceId(id);
@@ -1888,9 +1913,9 @@ export default function AISystemSettings() {
                                     <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1, height: "100%" }}>
                                         <Stack direction="row" alignItems="center" spacing={1} sx={{ justifyContent: "space-between" }}>
                                             <Typography variant="subtitle2">{addFacet === "translator" ? "Translator" : "Reader"}</Typography>
-                                            {/* A source that yields BOTH bytes and an address lets the
-                                                user pick either facet (generic composition, ADR 0019). */}
-                                            {addCompatibleFacets.length > 1 && (
+                                            {/* Only the generic (Custom adapter) form offers the
+                                                Reader/Translator toggle (ADR 0019). */}
+                                            {addShowToggle && (
                                                 <Stack direction="row" spacing={0.5}>
                                                     <Chip size="small" label="Reader"
                                                         variant={addFacet === "reader" ? "filled" : "outlined"}
@@ -1926,6 +1951,7 @@ export default function AISystemSettings() {
                                                     draft={addDataAdapter}
                                                     onChange={(patch) => setAddDataAdapter(prev => ({ ...prev, ...patch }))}
                                                     dataAdapters={dataAdapters}
+                                                    restrictToFormat={!isGeneric}
                                                     componentName={name}
                                                     secrets={secrets}
                                                     onSaveSecret={saveAddSecret}
@@ -1938,7 +1964,7 @@ export default function AISystemSettings() {
                                                 onChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
                                                 adapters={adapters}
                                                 protocols={protocols}
-                                                mode="custom"
+                                                mode={isGeneric ? "custom" : "standard"}
                                                 section="translator"
                                                 componentName={name}
                                                 secrets={secrets}

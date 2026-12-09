@@ -677,18 +677,17 @@ describe('AISystemSettings data origins', () => {
         await openShortcutDialog(label);
     }
 
-    it('creates a model from the URL source, auto-picking the reader', async () => {
+    it('creates a model from the URL source via the generic form, auto-picking the reader', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openDataDialog('Model');
+        // Only "Custom adapter…" is generic: it can pair the URL source with a
+        // reader (a remote dataset/model, ADR 0019).
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
 
         await act(async () => { setInputValue(inputByLabel('Name'), 'remote model'); });
-        // Pick the source adapter (a source-adapter kind, ADR 0014).
-        await act(async () => { openCombobox('Source'); });
-        await act(async () => {});
-        await act(async () => { optionByText('URL (url)').click(); });
-        await act(async () => {});
         // The source's declared Inputs render (URL + token).
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/model.onnx'); });
         await act(async () => {});
@@ -718,38 +717,32 @@ describe('AISystemSettings data origins', () => {
         )).toBe(false);
     });
 
-    it('blocks a source descriptor whose format has no reader', async () => {
+    it('blocks a dataset file whose format has no reader (standard shortcut)', async () => {
         const fetch = mockFetch();
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
         await openDataDialog('Dataset');
         await act(async () => { setInputValue(inputByLabel('Name'), 'bad'); });
-        await act(async () => { openCombobox('Source'); });
-        await act(async () => {});
-        await act(async () => { optionByText('URL (url)').click(); });
-        await act(async () => {});
-        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.unknownext'); });
+        await act(async () => { chooseFile('data.unknownext'); });
         await act(async () => {});
 
-        expect(document.body.textContent ?? '').toContain('No reader fits this format');
-        // The generic form still offers the reader control so one can be picked
-        // explicitly; Add stays disabled until a reader is chosen (ADR 0019).
-        expect(comboboxByLabel('Data adapter')).toBeTruthy();
+        // A standard shortcut restricts the reader to the format's readers: none
+        // fits, so the control is not shown and Add is blocked.
+        expect(document.body.textContent ?? '').toContain('No adapter exists for this filetype');
+        expect(() => comboboxByLabel('Data adapter')).toThrow();
         expect(buttonByText('Add').disabled).toBe(true);
     });
 
-    it('checks the source on blur and shows the result', async () => {
+    it('checks a remote source on blur and shows the result (generic form)', async () => {
         const fetch = mockFetch({
             sourceValidation: { exists: true, status: 200, format: 'csv', error: null },
         });
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openDataDialog('Dataset');
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('Name'), 'My dataset'); });
-        await act(async () => { openCombobox('Source'); });
-        await act(async () => {});
-        await act(async () => { optionByText('URL (url)').click(); });
-        await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
         await act(async () => {});
         await act(async () => { blurField(inputByLabel('URL')); });
@@ -971,12 +964,13 @@ describe('AISystemSettings custom endpoint adapter config', () => {
 });
 
 describe('AISystemSettings endpoint form (ADR 0010/0011)', () => {
-    it('shows the translator (openai) for the LLM shortcut, with a read-only protocol', async () => {
+    it('shows the fixed translator (openai) for the LLM shortcut, with a read-only protocol', async () => {
         await renderSettings();
-        await openLlmDialog();  // the openai translator is pre-filled
+        await openLlmDialog();  // the openai translator is pre-filled and fixed
 
-        // The translator is the facet; the protocol is derived, never a control.
-        expect((comboboxByLabel('Adapter').textContent ?? '')).toContain('OpenAI');
+        // The shortcut fixes its translator: no Adapter picker (ADR 0019); the
+        // protocol is derived, never a control.
+        expect(() => comboboxByLabel('Adapter')).toThrow();
         expect(() => comboboxByLabel('Protocol')).toThrow();
         expect(document.body.textContent ?? '').toContain('Protocol: OpenAI-compatible chat');
         // The source column shows the address + key; the translator its config.
@@ -1098,10 +1092,9 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         expect(optionByText('Long CSV (long-csv)')).toBeTruthy();
-        // Generic composition (ADR 0019): every reader is offered — the format
-        // only supplies the default; a reader that reads another format is still
-        // selectable (the user may pair any source + reader).
-        expect(optionByText('Parquet (parquet)')).toBeTruthy();
+        // The standard shortcut restricts the reader to the format's readers, so a
+        // parquet-only reader is not offered for a csv file (ADR 0019).
+        expect(() => optionByText('Parquet (parquet)')).toThrow();
     });
 
     it('renders a chosen data adapter\'s declared inputs (the shared registry)', async () => {
@@ -1232,13 +1225,10 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         const fetch = mockFetch({});
         vi.stubGlobal('fetch', fetch);
         await renderSettings();
-        await openShortcutDialog('Dataset');
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('Name'), 'Iris'); });
-        // The URL source, whose declared input names the file.
-        await act(async () => { openCombobox('Source'); });
-        await act(async () => {});
-        await act(async () => { optionByText('URL (url)').click(); });
-        await act(async () => {});
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
         await act(async () => {});
 
@@ -1372,6 +1362,21 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         // the address.
         expect(left.textContent).toContain('Yields: bytes, address');
         expect(right.textContent).toContain('Consumes: address');
+    });
+
+    it('restricts the standard shortcuts: fixed source, no toggle (ADR 0019)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        // Dataset: a fixed upload source (read-only) + reader, no toggle.
+        await openShortcutDialog('Dataset');
+        expect(() => chipByText('Translator')).toThrow();
+        expect(() => openCombobox('Source')).toThrow();
+        await act(async () => { buttonByText('Cancel').click(); });
+        await act(async () => {});
+        // LLM: a fixed url source (read-only) + translator, no toggle.
+        await openShortcutDialog('LLM / chat endpoint');
+        expect(() => chipByText('Reader')).toThrow();
+        expect(() => openCombobox('Source')).toThrow();
     });
 
     it('composes a reader from the URL source and derives the type (generic form, ADR 0019)', async () => {
