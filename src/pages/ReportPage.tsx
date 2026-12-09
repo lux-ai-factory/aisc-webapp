@@ -58,6 +58,8 @@ export default function ReportPage() {
     // the dashboard's current widgets, and which of them the report collects
     const [widgets, setWidgets] = useState<GridWidget[]>([]);
     const [pickedWidgetKeys, setPickedWidgetKeys] = useState<Set<string>>(new Set());
+    // the user manually toggled picks this session: never re-seed them on reopen
+    const dashboardPicksTouched = useRef(false);
     const [reportSection, setReportSection] = useState('evaluations');
     const loadId = useRef(0);
     const activeProject = useRef(pid);
@@ -183,12 +185,17 @@ export default function ReportPage() {
         catch { if (isCurrent()) setError('Could not load dashboard'); return; }
         if (!isCurrent()) return;
         setWidgets(current);
-        setPickedWidgetKeys(new Set(current.map((w) => w.key)));
+        setPickedWidgetKeys((prev) =>
+            dashboardPicksTouched.current
+                ? new Set([...prev].filter((k) => current.some((w) => w.key === k)))
+                : new Set(current.map((w) => w.key)),
+        );
         setReportSection('evaluations');
         setGenerateOpen(true);
     };
 
     const toggleWidget = (key: string) => {
+        dashboardPicksTouched.current = true;
         setPickedWidgetKeys((prev) => {
             const next = new Set(prev);
             if (next.has(key)) next.delete(key);
@@ -204,8 +211,12 @@ export default function ReportPage() {
         if (!settings || generating) return;
         setError(null);
         const selectedWidgets = new Set(pickedWidgetKeys);
+        const sections = cleanSections(settings.default_sections);
+        const includeDashboard = sections.length === 0 || sections.includes('dashboard');
         startReportGeneration(pid, { settings, period, evaluations: picked },
-            () => exportDashboardWidgets(pid, widgets, selectedWidgets));
+            includeDashboard
+                ? () => exportDashboardWidgets(pid, widgets, selectedWidgets)
+                : () => Promise.resolve([]));
         setGenerateOpen(false);
     };
 

@@ -4,6 +4,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Icon from '@mui/material/Icon';
+import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import {
@@ -252,9 +253,19 @@ const DashboardWidgetPicker = forwardRef<DashboardWidgetPickerHandle, {
                                                     <Typography className="grid-widget-header-title">
                                                         {widgetTitle(widget)}
                                                     </Typography>
-                                                    {picked && (
-                                                        <Icon fontSize="small" sx={{ color: 'primary.main' }}>check_circle</Icon>
-                                                    )}
+                                                    <IconButton
+                                                        size="small"
+                                                        className="widget-toggle"
+                                                        aria-label={picked ? 'Unselect widget' : 'Select widget'}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            onToggle(widget.key);
+                                                        }}
+                                                    >
+                                                        <Icon sx={{ color: picked ? 'primary.main' : 'action' }}>
+                                                            {picked ? 'check_circle' : 'radio_button_unchecked'}
+                                                        </Icon>
+                                                    </IconButton>
                                                 </Box>
                                                 {widget.kind === 'text' ? (
                                                     <Box className="grid-widget-body">
