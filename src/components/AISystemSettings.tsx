@@ -346,6 +346,54 @@ function yieldsLabel(source: SourceAdapterOption | undefined): string {
     return source ? source.yields.join(", ") : "";
 }
 
+/** A basic shape check for a URL source (ADR 0019): a required URL must be a full
+ *  http(s) address, so an obvious typo is caught before Add/Save. */
+function urlShapeError(url: string): string | null {
+    const value = url.trim();
+    if (!value) return null;
+    return /^https?:\/\/\S+$/i.test(value) ? null : "Enter a full http(s):// URL";
+}
+
+/** A guardrail for a source descriptor vs its facet (ADR 0019). A **file** address
+ *  cannot feed a translator; a live **endpoint** cannot feed a format reader. A
+ *  definite mismatch is an `error` (it blocks Add/Save); an uncertain one is a
+ *  `warning`. Returns null when there is nothing to flag (no URL / no check yet). */
+type SourceIssue = { level: "error" | "warning"; message: string };
+
+function sourceIssue(
+    check: SourceValidation | null,
+    facet: FacetKind,
+    url: string,
+    readerFormat: string,
+    hasExplicitReader: boolean,
+): SourceIssue | null {
+    const shape = urlShapeError(url);
+    if (shape) return { level: "error", message: shape };
+    if (!check) return null;
+    const fmt = check.format;
+    if (facet === "translator") {
+        if (check.kind === "file" || fmt) {
+            const fileWord = fmt ? `${fmt} file` : "file";
+            return {
+                level: "error",
+                message: `This address looks like a ${fileWord}; a translator expects a live service. Use a reader, or fix the URL.`,
+            };
+        }
+        return check.exists
+            ? null
+            : { level: "warning", message: "The address is not reachable — check it before adding." };
+    }
+    // A reader consumes **bytes**: a live, extension-less service is suspicious.
+    if (check.kind === "endpoint") {
+        const word = fmt || readerFormat;
+        const message = `This address doesn't look like a ${word ? `${word} file` : "data file"}; did you mean an endpoint?`;
+        return hasExplicitReader ? { level: "error", message } : { level: "warning", message };
+    }
+    return check.exists
+        ? null
+        : { level: "warning", message: "The address is not reachable — check it before adding." };
+}
+
 /** The source control (ADR 0014/0018). When only ONE source is compatible with the
  *  chosen facet it is shown as **read-only** info (like the endpoint protocol); a
  *  dropdown appears only when there is a real choice. */
@@ -444,7 +492,7 @@ function UsableBy({ usage }: { usage: ComponentUsage[] }) {
  *  + the source's declared inputs (URL/key, or the upload file picker) with its
  *  provenance. A data component's source yields **bytes**; an endpoint's yields an
  *  **address**. */
-function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, canList, onRefreshModels, secretSet, fallbackYields, helperText, status }: {
+function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, onTest, testing, canList, onRefreshModels, secretSet, fallbackYields, helperText, status }: {
     sources: SourceAdapterOption[];
     sourceId: string;
     onSourceChange: (id: string) => void;
@@ -456,8 +504,11 @@ function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDra
     componentName?: string;
     onSaveSecret?: () => void;
     savingSecret?: boolean;
-    /** Fires when focus leaves the descriptor fields (for the existence check). */
+    /** Fires when focus leaves the descriptor fields (for the reachability check). */
     onDescriptorBlur?: () => void;
+    /** Runs the reachability check from the explicit "Test" button. */
+    onTest?: () => void;
+    testing?: boolean;
     /** Whether the translator can list models yet; drives the model auto-refresh. */
     canList?: boolean;
     onRefreshModels?: (force?: boolean) => void;
@@ -489,6 +540,7 @@ function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDra
                         onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={canList}
                         secretSet={secretSet} componentName={componentName} secrets={secrets}
                         onSaveSecret={onSaveSecret} savingSecret={savingSecret}
+                        onTest={onTest} testing={testing}
                         onRefreshModels={onRefreshModels} />
                 </Box>
             )}
@@ -650,7 +702,7 @@ export function DataShapeFeaturesEditor({ value, onChange }: {
 /** The declared-input form (ADR 0010), shared by the endpoint form and the
  *  data-adapter form: it renders url/secret/config controls from an adapter's
  *  ``inputs``. */
-function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secretSet, componentName, secrets, onSaveSecret, savingSecret, onTest, testing, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     inputs: AdapterInputManifest[];
     draft: AdapterInputDraft;
     onChange: (patch: Partial<AdapterInputDraft>) => void;
@@ -662,6 +714,9 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
     secrets?: ProjectConfig[];
     onSaveSecret?: () => void;
     savingSecret?: boolean;
+    /** Runs the reachability check for a URL input (the explicit "Test" button). */
+    onTest?: () => void;
+    testing?: boolean;
     models?: string[];
     modelsLoading?: boolean;
     modelsError?: string | null;
@@ -695,10 +750,10 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
                     <TextField fullWidth label={secretSet ? "API key (leave blank to keep)" : "API key"} type="password" value={draft.secret}
                         onChange={(e) => onChange({ secret: e.target.value })}
                         onBlur={refreshOnBlur} sx={{ flexGrow: 1, mt: 1 }} />
-                    <Button variant="outlined" onClick={onSaveSecret}
+                    <Button variant="outlined" onClick={onSaveSecret} size="small"
                         disabled={Boolean(savingSecret) || !(componentName ?? "").trim() || !draft.secret.trim()}
-                        sx={{ whiteSpace: "nowrap", height: 56, mt: 1 }}>
-                        {savingSecret ? "Saving..." : "Save as project secret"}
+                        sx={{ whiteSpace: "nowrap", flexShrink: 0, height: 40, mt: 1.5 }}>
+                        {savingSecret ? "Saving…" : "Save as secret"}
                     </Button>
                 </Stack>
             )}
@@ -756,10 +811,18 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
         const configKey = input.config_key || input.key;
         if (input.target === "url") {
             return (
-                <TextField key={input.key} fullWidth label={input.label} value={draft.url}
-                    onChange={(e) => onChange({ url: e.target.value })} onBlur={refreshOnBlur}
-                    placeholder="https://api.openai.com/v1" required={input.required} sx={{ mt: 1 }}
-                    helperText={input.help || "Opened from the run's worker, not your browser. Another container → its service name; a host service → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)."} />
+                <Stack key={input.key} direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
+                    <TextField fullWidth label={input.label} value={draft.url}
+                        onChange={(e) => onChange({ url: e.target.value })} onBlur={refreshOnBlur}
+                        placeholder="https://api.openai.com/v1" required={input.required}
+                        helperText={input.help || "Opened from the run's worker, not your browser. Another container → its service name; a host service → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)."} />
+                    {onTest && (
+                        <Button variant="outlined" onClick={onTest} disabled={Boolean(testing)}
+                            sx={{ whiteSpace: "nowrap", flexShrink: 0, height: 56 }}>
+                            {testing ? "Testing…" : "Test"}
+                        </Button>
+                    )}
+                </Stack>
             );
         }
         if (input.target === "secret" || input.widget === "secret") return secretPicker;
@@ -1129,6 +1192,9 @@ export default function AISystemSettings() {
     // adapter has static models). ADR 0009/0018.
     const addCanList = addFacet === "translator"
         && Boolean(addSourceDraft.url.trim() && (addSourceDraft.secret.trim() || addSourceDraft.secretKey || addEndpoint.adapter.trim()));
+    const addSourceIssue = sourceIssue(
+        addSourceCheck, addFacet, addSourceDraft.url, addReaderFormat, Boolean(addDataAdapterId),
+    );
 
     const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
         ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
@@ -1142,6 +1208,9 @@ export default function AISystemSettings() {
     const editCompatibleSources = sourceAdapters.filter((s) => s.yields.includes(FACET_CONSUMES[editFacet]));
     const editCanList = editFacet === "translator"
         && Boolean(editSourceDraft.url.trim() && (editSourceDraft.secret.trim() || editSourceDraft.secretKey || editEndpoint.adapter.trim()));
+    const editSourceIssue = sourceIssue(
+        editSourceCheck, editFacet, editSourceDraft.url, editReaderFormat, Boolean(editDataAdapterId),
+    );
 
     const fetchData = useCallback(async () => {
         if (!projectUUID) return;
@@ -1306,28 +1375,44 @@ export default function AISystemSettings() {
         draft: AdapterInputDraft,
         setDraft: (update: (prev: T) => T) => void,
     ) => {
-        const key = secretKeyFor(componentName);
-        if (!projectUUID || !componentName.trim() || !key || !draft.secret.trim()) return;
+        const trimmedName = componentName.trim();
+        const key = secretKeyFor(trimmedName);
+        if (!projectUUID || !draft.secret.trim()) return;
+        // A name with no letters/numbers cannot yield a key: say so instead of
+        // silently doing nothing (a "button does nothing" bug, ADR 0019).
+        if (!trimmedName || !key) {
+            toast.error("Add a name with letters or numbers, so a secret key can be derived.", { position: "bottom-right" });
+            return;
+        }
         setSavingSecret(true);
         try {
             const created = await createProjectConfig(projectUUID, {
                 category: "secrets",
-                name: componentName.trim(),
+                name: trimmedName,
                 key,
                 value: draft.secret,
             });
             await loadSecrets();
             setDraft((prev) => ({ ...prev, secretKey: created.key || key, secret: "" }));
-            toast.success(`Saved as project secret "${created.name || componentName.trim()}"`, { position: "bottom-right" });
+            toast.success(`Saved as project secret "${created.name || trimmedName}"`, { position: "bottom-right" });
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not save the project secret", { position: "bottom-right" });
+            const status = (error as { status?: number }).status;
+            const message = error instanceof Error ? error.message : "Could not save the project secret";
+            toast.error(
+                status === 409
+                    ? `${message}. Pick a distinct name, or reuse the existing secret.`
+                    : message,
+                { position: "bottom-right" },
+            );
         } finally {
             setSavingSecret(false);
         }
     };
 
     // The secret is a **source** field (ADR 0017/0018): a component has one key,
-    // set on the source draft, for both facets.
+    // set on the source draft, for both facets. A **reader/translator** input may
+    // also declare its own secret (`kaggle`), saved from *its* draft — so the
+    // button always saves the draft whose field it is next to.
     const saveAddSecret = () => {
         void saveSecret(name, addSourceDraft, setAddSourceDraft);
     };
@@ -1336,8 +1421,25 @@ export default function AISystemSettings() {
         void saveSecret(editName, editSourceDraft, setEditSourceDraft);
     };
 
-    // Check a source descriptor's target exists (on blur). The upload source has no
-    // URL, so it is skipped. The token is the draft's typed value or a stored key.
+    const saveAddDataSecret = () => {
+        void saveSecret(name, addDataAdapter, setAddDataAdapter);
+    };
+
+    const saveEditDataSecret = () => {
+        void saveSecret(editName, editDataAdapter, setEditDataAdapter);
+    };
+
+    const saveAddEndpointSecret = () => {
+        void saveSecret(name, addEndpoint, setAddEndpoint);
+    };
+
+    const saveEditEndpointSecret = () => {
+        void saveSecret(editName, editEndpoint, setEditEndpoint);
+    };
+
+    // Check a source descriptor's target is reachable (ADR 0014/0019). It runs for
+    // BOTH facets (a URL can feed a reader or a translator) and is skipped only for
+    // the upload source (no URL). The token is the draft's typed value or a stored key.
     const checkAddSource = async () => {
         if (!projectUUID || addSourceId === UPLOAD_SOURCE_ID) return;
         setAddChecking(true);
@@ -1352,7 +1454,7 @@ export default function AISystemSettings() {
             setAddSourceCheck(result);
         } catch (error) {
             setAddSourceCheck({
-                exists: false, status: null, format: null,
+                exists: false, status: null, format: null, kind: "unknown",
                 error: error instanceof Error ? error.message : "Could not check the source",
             });
         } finally {
@@ -1374,7 +1476,7 @@ export default function AISystemSettings() {
             setEditSourceCheck(result);
         } catch (error) {
             setEditSourceCheck({
-                exists: false, status: null, format: null,
+                exists: false, status: null, format: null, kind: "unknown",
                 error: error instanceof Error ? error.message : "Could not check the source",
             });
         } finally {
@@ -1595,6 +1697,8 @@ export default function AISystemSettings() {
     const saveEdit = async () => {
         if (!editTarget || editName.trim().length < 1) return;
         if (editTarget.component_type === "datashape" && !editSourceDatasetPid) return;
+        // A definite source mismatch blocks Save (ADR 0019).
+        if (editSourceIssue?.level === "error") return;
         setEditSaving(true);
         try {
             let payload: Record<string, unknown> = { name: editName.trim() };
@@ -1714,32 +1818,54 @@ export default function AISystemSettings() {
         }
     };
 
-    const sourceStatusNode = (checking: boolean, check: SourceValidation | null) => {
+    const sourceStatusNode = (checking: boolean, check: SourceValidation | null, facet: FacetKind, issue: SourceIssue | null) => {
+        const bits: React.ReactNode[] = [];
         if (checking) {
-            return (
-                <Box sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.5 }}>
+            bits.push(
+                <Box key="checking" sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.5 }}>
                     <CircularProgress size={14} />
-                    <Typography variant="caption" color="text.secondary">Checking…</Typography>
-                </Box>
+                    <Typography variant="caption" color="text.secondary">Testing…</Typography>
+                </Box>,
+            );
+        } else if (check) {
+            // The test answers **reachability** no matter the target kind; keep the
+            // file wording when a reader is in play (ADR 0019).
+            const fileWording = facet === "reader";
+            const label = check.exists
+                ? (fileWording ? (check.format ? `File found (${check.format})` : "File found") : "Reachable")
+                : (fileWording ? "File not found" : "Not reachable");
+            const detail = [check.status ? `HTTP ${check.status}` : "", !check.exists && check.error ? check.error : ""]
+                .filter(Boolean).join(" · ");
+            bits.push(
+                <Box key="status" sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.5 }}>
+                    {check.exists
+                        ? <CheckCircleIcon fontSize="small" color="success" />
+                        : <ErrorOutlineIcon fontSize="small" color="error" />}
+                    <Typography variant="caption" color={check.exists ? "success.main" : "error.main"}>
+                        {label}{detail ? ` · ${detail}` : ""}
+                    </Typography>
+                </Box>,
             );
         }
-        if (!check) return null;
-        return (
-            <Box sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.5 }}>
-                {check.exists
-                    ? <CheckCircleIcon fontSize="small" color="success" />
-                    : <ErrorOutlineIcon fontSize="small" color="error" />}
-                <Typography variant="caption" color={check.exists ? "success.main" : "error.main"}>
-                    {check.exists ? "File found" : (check.error || "File not found")}
-                </Typography>
-            </Box>
-        );
+        if (issue) {
+            bits.push(
+                <Box key="issue" sx={{ mt: 0.5, display: "flex", alignItems: "flex-start", gap: 0.5 }}>
+                    <ErrorOutlineIcon fontSize="small" color={issue.level === "error" ? "error" : "warning"} />
+                    <Typography variant="caption" color={issue.level === "error" ? "error.main" : "warning.main"}>
+                        {issue.message}
+                    </Typography>
+                </Box>,
+            );
+        }
+        return bits.length ? <>{bits}</> : null;
     };
 
     const canAdd = name.trim().length > 0
         && !(type !== "datashape" && addFacet === "reader" && addSourceId === UPLOAD_SOURCE_ID && !file)
         && !(type !== "datashape" && addFacet === "reader" && !addReader)
         && !(type !== "datashape" && addFacet === "translator" && !addSourceDraft.url.trim())
+        // A **definite** source mismatch blocks Add (ADR 0019); a warning does not.
+        && addSourceIssue?.level !== "error"
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
 
     return (
@@ -1894,18 +2020,24 @@ export default function AISystemSettings() {
                                             }}
                                             secrets={secrets}
                                             draft={addSourceDraft}
-                                            onDraftChange={(patch) => setAddSourceDraft(prev => ({ ...prev, ...patch }))}
+                                            onDraftChange={(patch) => {
+                                                setAddSourceDraft(prev => ({ ...prev, ...patch }));
+                                                // A changed URL invalidates the previous check.
+                                                if ("url" in patch) setAddSourceCheck(null);
+                                            }}
                                             file={file}
                                             onChooseFile={() => fileInputRef.current?.click()}
                                             componentName={name}
                                             onSaveSecret={saveAddSecret}
                                             savingSecret={savingSecret}
-                                            onDescriptorBlur={addFacet === "reader" ? checkAddSource : undefined}
+                                            onDescriptorBlur={checkAddSource}
+                                            onTest={checkAddSource}
+                                            testing={addChecking}
                                             canList={addCanList}
                                             onRefreshModels={addFacet === "translator" ? refreshAddModels : undefined}
                                             fallbackYields={[FACET_CONSUMES[addFacet]]}
                                             helperText={addFacet === "translator" ? "The address the endpoint is reached at." : "Where the bytes come from."}
-                                            status={addFacet === "reader" ? sourceStatusNode(addChecking, addSourceCheck) : undefined}
+                                            status={sourceStatusNode(addChecking, addSourceCheck, addFacet, addSourceIssue)}
                                         />
                                     </Box>
                                 </Grid>
@@ -1954,7 +2086,7 @@ export default function AISystemSettings() {
                                                     restrictToFormat={!isGeneric}
                                                     componentName={name}
                                                     secrets={secrets}
-                                                    onSaveSecret={saveAddSecret}
+                                                    onSaveSecret={saveAddDataSecret}
                                                     savingSecret={savingSecret}
                                                 />
                                             </>
@@ -1968,7 +2100,7 @@ export default function AISystemSettings() {
                                                 section="translator"
                                                 componentName={name}
                                                 secrets={secrets}
-                                                onSaveSecret={saveAddSecret}
+                                                onSaveSecret={saveAddEndpointSecret}
                                                 savingSecret={savingSecret}
                                                 models={addModels.models}
                                                 modelsLoading={addModels.loading}
@@ -2024,7 +2156,7 @@ export default function AISystemSettings() {
                 actions={
                     <>
                         <Button onClick={() => setEditTarget(null)}>Cancel</Button>
-                        <Button variant="contained" className="gradient-btn" onClick={saveEdit} disabled={editSaving || editName.trim().length < 1 || (editTarget?.component_type === "datashape" && !editSourceDatasetPid)}>
+                        <Button variant="contained" className="gradient-btn" onClick={saveEdit} disabled={editSaving || editName.trim().length < 1 || editSourceIssue?.level === "error" || (editTarget?.component_type === "datashape" && !editSourceDatasetPid)}>
                             {editSaving ? "Saving..." : "Save"}
                         </Button>
                     </>
@@ -2045,16 +2177,21 @@ export default function AISystemSettings() {
                                         }}
                                         secrets={secrets}
                                         draft={editSourceDraft}
-                                        onDraftChange={(patch) => setEditSourceDraft(prev => ({ ...prev, ...patch }))}
+                                        onDraftChange={(patch) => {
+                                            setEditSourceDraft(prev => ({ ...prev, ...patch }));
+                                            if ("url" in patch) setEditSourceCheck(null);
+                                        }}
                                         file={editFile}
                                         onChooseFile={() => editFileInputRef.current?.click()}
                                         componentName={editName}
                                         onSaveSecret={saveEditSecret}
                                         savingSecret={savingSecret}
                                         onDescriptorBlur={checkEditSource}
+                                        onTest={checkEditSource}
+                                        testing={editChecking}
                                         fallbackYields={["bytes"]}
                                         helperText="Where the bytes come from."
-                                        status={sourceStatusNode(editChecking, editSourceCheck)}
+                                        status={sourceStatusNode(editChecking, editSourceCheck, "reader", editSourceIssue)}
                                     />
                                     <ConsumesCaption facet="reader" />
                                     <FormatCaption format={editReaderFormat} from={editReaderInfo.from} />
@@ -2075,7 +2212,7 @@ export default function AISystemSettings() {
                                         dataAdapters={dataAdapters}
                                         componentName={editName}
                                         secrets={secrets}
-                                        onSaveSecret={saveEditSecret}
+                                        onSaveSecret={saveEditDataSecret}
                                         savingSecret={savingSecret}
                                     />
                                 </>
@@ -2092,15 +2229,22 @@ export default function AISystemSettings() {
                                         }}
                                         secrets={secrets}
                                         draft={editSourceDraft}
-                                        onDraftChange={(patch) => setEditSourceDraft(prev => ({ ...prev, ...patch }))}
+                                        onDraftChange={(patch) => {
+                                            setEditSourceDraft(prev => ({ ...prev, ...patch }));
+                                            if ("url" in patch) setEditSourceCheck(null);
+                                        }}
                                         componentName={editName}
                                         onSaveSecret={saveEditSecret}
                                         savingSecret={savingSecret}
                                         secretSet={editSecretSet}
                                         onRefreshModels={refreshEditModels}
+                                        onDescriptorBlur={checkEditSource}
+                                        onTest={checkEditSource}
+                                        testing={editChecking}
                                         canList={editCanList}
                                         fallbackYields={["address"]}
                                         helperText="The address the endpoint is reached at."
+                                        status={sourceStatusNode(editChecking, editSourceCheck, "translator", editSourceIssue)}
                                     />
                                     <ConsumesCaption facet="translator" />
                                     <EndpointFields
@@ -2113,7 +2257,7 @@ export default function AISystemSettings() {
                                         secretSet={editSecretSet}
                                         componentName={editName}
                                         secrets={secrets}
-                                        onSaveSecret={saveEditSecret}
+                                        onSaveSecret={saveEditEndpointSecret}
                                         savingSecret={savingSecret}
                                         models={editModels.models}
                                         modelsLoading={editModels.loading}

@@ -133,7 +133,7 @@ function mockFetch(options: MockOptions = {}) {
             return json(listing);
         }
         if (url.includes('/sources/validate')) {
-            return json(options.sourceValidation ?? { exists: true, status: 200, format: 'onnx', error: null });
+            return json(options.sourceValidation ?? { exists: true, status: 200, format: null, kind: 'unknown', error: null });
         }
         if (url.includes('/project/settings/')) {
             if (init?.method === 'POST') {
@@ -353,22 +353,22 @@ describe('AISystemSettings component cards', () => {
 });
 
 describe('AISystemSettings LLM endpoint form', () => {
-    it('keeps "Save as project secret" disabled until the name and key are set', async () => {
+    it('keeps "Save as secret" disabled until the name and key are set', async () => {
         await renderSettings();
         await openLlmDialog();
 
-        const save = buttonByText('Save as project secret');
+        const save = buttonByText('Save as secret');
         expect(save.disabled).toBe(true);
 
         await act(async () => {
             setInputValue(inputByLabel('Name'), 'My LLM');
         });
-        expect(buttonByText('Save as project secret').disabled).toBe(true);
+        expect(buttonByText('Save as secret').disabled).toBe(true);
 
         await act(async () => {
             setInputValue(passwordInput(), 'sk-test');
         });
-        expect(buttonByText('Save as project secret').disabled).toBe(false);
+        expect(buttonByText('Save as secret').disabled).toBe(false);
     });
 
     it('lists models with a stored secret key after selecting a secret', async () => {
@@ -605,7 +605,7 @@ describe('AISystemSettings LLM endpoint form', () => {
             setInputValue(passwordInput(), 'sk-test');
         });
         await act(async () => {
-            buttonByText('Save as project secret').click();
+            buttonByText('Save as secret').click();
         });
         await act(async () => {});
 
@@ -645,7 +645,7 @@ describe('AISystemSettings shared endpoint secret picker', () => {
             setInputValue(passwordInput(), 'sk-agent');
         });
         await act(async () => {
-            buttonByText('Save as project secret').click();
+            buttonByText('Save as secret').click();
         });
         await act(async () => {});
 
@@ -669,6 +669,143 @@ describe('AISystemSettings shared endpoint secret picker', () => {
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.preset).toBe('agent');
         expect(body.secret_key).toBe('my_agent');
+    });
+
+    it('saves a reader-column secret for a data component', async () => {
+        const secrets: ProjectConfig[] = [];
+        const catalogue = {
+            packages: {
+                'pkg': {
+                    '1': {
+                        source: 'local',
+                        adapters: [
+                            { id: 'upload', kind: 'source', label: 'Uploaded file', inputs: [] },
+                            { id: 'url', kind: 'source', label: 'URL', class: 'UrlSourceAdapter', yields: ['bytes', 'address'], inputs: [_url, _secret] },
+                            { id: 'csv', kind: 'data', label: 'CSV', reads: ['csv'], produces: ['table', 'records'], inputs: [] },
+                            { id: 'secretly', kind: 'data', label: 'Secret reader', class: 'SecretReader', reads: ['csv'], produces: ['records'], inputs: [
+                                { key: 'token', label: 'Reader token', target: 'secret', widget: 'secret', secret: true },
+                            ] },
+                        ],
+                    },
+                },
+            },
+        };
+        const fetch = mockFetch({ secrets, catalogue });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Dataset');
+        await act(async () => { setInputValue(inputByLabel('Name'), 'My data'); });
+        await act(async () => { chooseFile('data.csv'); });
+        await act(async () => {});
+        // Choose the reader that declares a secret input.
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('Secret reader (secretly)').click(); });
+        await act(async () => {});
+        // The secret input is under the reader's Advanced.
+        await act(async () => { buttonByText('Advanced').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(passwordInput(), 'reader-tok'); });
+        await act(async () => { buttonByText('Save as secret').click(); });
+        await act(async () => {});
+
+        const createCall = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.includes('/project/settings/p1') && init?.method === 'POST',
+        );
+        expect(createCall).toBeTruthy();
+        const body = JSON.parse(String(createCall?.[1]?.body)) as Record<string, string>;
+        expect(body.category).toBe('secrets');
+        expect(body.key).toBe('my_data');
+    });
+});
+
+describe('AISystemSettings source reachability + guardrails (ADR 0019)', () => {
+    function sourceValidation(partial: Partial<{ exists: boolean; status: number | null; format: string | null; kind: 'file' | 'endpoint' | 'unknown'; error: string | null }>) {
+        return { exists: true, status: 200, format: null, kind: 'unknown' as const, error: null, ...partial };
+    }
+
+    it('runs the reachability test for a translator URL and reports Reachable', async () => {
+        const fetch = mockFetch({ sourceValidation: sourceValidation({ kind: 'endpoint' }) });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://api.test/v1'); });
+        await act(async () => {});
+        await act(async () => { buttonByText('Test').click(); });
+        await act(async () => {});
+        const text = document.body.textContent ?? '';
+        expect(text).toContain('Reachable');
+        // A translator gets the neutral wording.
+        expect(text).not.toContain('File found');
+    });
+
+    it('reports Not reachable for a translator URL', async () => {
+        const fetch = mockFetch({ sourceValidation: sourceValidation({ exists: false, status: null, error: 'Could not reach the URL' }) });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://api.test/v1'); });
+        await act(async () => { buttonByText('Test').click(); });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('Not reachable');
+    });
+
+    it('blocks a translator whose address looks like a file', async () => {
+        const fetch = mockFetch({ sourceValidation: sourceValidation({ format: 'csv', kind: 'file' }) });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        await act(async () => { setInputValue(inputByLabel('Name'), 'oops'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://x/data.csv'); });
+        await act(async () => { buttonByText('Test').click(); });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('translator expects a live service');
+        expect(buttonByText('Add').disabled).toBe(true);
+    });
+
+    it('blocks a format reader whose address looks like a live endpoint', async () => {
+        const fetch = mockFetch({ sourceValidation: sourceValidation({ kind: 'endpoint' }) });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('Name'), 'oops'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://api.test/v1'); });
+        await act(async () => {});
+        // A chosen, explicit reader makes the mismatch definite (block).
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('CSV (csv)').click(); });
+        await act(async () => {});
+        await act(async () => { buttonByText('Test').click(); });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('did you mean an endpoint');
+        expect(buttonByText('Add').disabled).toBe(true);
+    });
+
+    it('has an explicit Test button for a URL source, but not for the upload source', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openLlmDialog();
+        expect(buttonByText('Test')).toBeTruthy();
+        await act(async () => { buttonByText('Cancel').click(); });
+        await act(async () => {});
+        await openShortcutDialog('Dataset');
+        // The upload source has no URL field, so no Test button.
+        expect(() => buttonByText('Test')).toThrow();
+    });
+
+    it('marks a short-URL typo before Add', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        await act(async () => { setInputValue(inputByLabel('Name'), 'typo'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'api.test/v1'); });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('Enter a full http(s):// URL');
+        expect(buttonByText('Add').disabled).toBe(true);
     });
 });
 

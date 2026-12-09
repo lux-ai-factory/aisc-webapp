@@ -441,11 +441,16 @@ export const deleteProjectConfig = async (projectPid: string, settingPid: string
     if (!res.ok) throw new Error('Failed to delete project setting');
 };
 
-/** The result of a source-descriptor existence check (ADR 0014). */
+/** The result of a source-descriptor reachability check (ADR 0014/0019). */
 export interface SourceValidation {
     exists: boolean;
     status: number | null;
     format: string | null;
+    /** What the address looks like (ADR 0019): a **file**, a live **endpoint**, or
+     *  **unknown** (no reachability/file signal). */
+    kind: 'file' | 'endpoint' | 'unknown';
+    /** The target's ``Content-Type`` from the HEAD, when it answered. */
+    content_type?: string | null;
     error: string | null;
 }
 
