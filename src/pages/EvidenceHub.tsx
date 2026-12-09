@@ -7,7 +7,7 @@ import { listReports, type PastReport } from '../lib/report';
 import '../styles/common.css';
 
 /**
- * Collect evidence hub (UI-02): the pilot's four columns — answer checklists, run tests, results
+ * Collect evidence hub: four columns — answer checklists, run tests, results
  * and report — scoped to the latest AI card version. Each column opens the page that holds it.
  */
 const EvidenceHub = () => {
@@ -23,7 +23,7 @@ const EvidenceHub = () => {
             .catch(() => setVersion(null));
     }, [pid]);
 
-    // The report column's version and history (REP-02): every past report with the
+    // The report column's version and history: every past report with the
     // AI-card version it snapshotted, newest first.
     useEffect(() => {
         if (!pid) return;

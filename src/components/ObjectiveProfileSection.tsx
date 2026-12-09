@@ -69,7 +69,7 @@ const EMPTY_ROW: ObjectiveSetRow = {
 /**
  * Step 2's profile and the project's own objective set.
  *
- * The pilot ships two profiles a project starts from — Full AI Act (every
+ * Two profiles are available for a project to start from — Full AI Act (every
  * objective) and Fairness and oversight (the objectives of the fairness and
  * oversight dimensions), a first assessment starting on the latter — and a
  * project may keep its own set: edited as a draft, published as fixed numbered

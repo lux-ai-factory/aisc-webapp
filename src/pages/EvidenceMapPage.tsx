@@ -42,7 +42,7 @@ const day = (iso: string): string => {
 };
 
 /**
- * Versioned evidence map (EVD-01): link tests and checklist answers to the selected control
+ * Versioned evidence map: link tests and checklist answers to the selected control
  * objectives, on one AI-card version. Gaps/priority filters, note editing, independent review and
  * carry-forward from the previous version.
  */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The allowed internal hosts section (CON-01), the pilot's `#allowed-hosts`: the rule, the
+// The allowed internal hosts section: the rule, the
 // deployment's own floor rows, the project's entries (with a denied entry marked), allowing
 // a host and withdrawing one. Uses the repo's own component-test style (react-dom createRoot
 // + act, no extra test libraries).

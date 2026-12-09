@@ -48,7 +48,7 @@ interface CatalogueExploreDialogProps {
     loading: boolean;
     /**
      * The dimensions of the project's selected objectives; `[]` when it has
-     * selected none yet, which shows everything (pilot rule). Omit it for a
+     * selected none yet, which shows everything. Omit it for a
      * caller with no project behind the catalogue and no switch is offered.
      */
     projectDimensions?: string[];

@@ -1,16 +1,14 @@
 /**
- * One catalogue surface in the UI too (CAT-01).
+ * One catalogue surface.
  *
- * The pilot had a catalogue page, a separate plugin "explore" view built from a
- * second listing, and installs through both. The unified app must have one: one
- * route, one module that reads the listing, one module that installs from it, one
- * component that explores it (reused wherever a catalogue is opened). Everything
- * that could drift is read out of the source tree here, so adding a second
- * catalogue page — or a second listing call — fails this test rather than ships
- * as a parallel path.
+ * There is one catalogue surface: one route, one module that reads the listing,
+ * one module that installs from it, one component that explores it (reused
+ * wherever a catalogue is opened). Everything that could drift is read out of
+ * the source tree here, so adding a second catalogue page — or a second listing
+ * call — fails this test rather than ships as a parallel path.
  *
  * `/projects/{pid}/control-objectives/catalogue` is a different catalogue (the
- * AI Act objectives, QUAL-01) and is deliberately not counted.
+ * AI Act objectives) and is deliberately not counted.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';

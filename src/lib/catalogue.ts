@@ -124,8 +124,7 @@ export function inDimensions(
  * Such an item cannot be judged against the filter — a plugin the hosted
  * catalogue does not list has nothing to match. Keeping it and marking it is
  * deliberate: dropping it would make a local-only plugin disappear from a
- * filtered listing with nothing said. (The pilot hides it; recorded as a
- * deviation in docs/refactor-deviations.md.)
+ * filtered listing with nothing said.
  */
 export function unmatchedByDimensions(
     item: { dimensions?: string[] },
@@ -134,7 +133,7 @@ export function unmatchedByDimensions(
     return dimensions.length > 0 && (item.dimensions ?? []).length === 0;
 }
 
-/** The catalogue's own children of a dimension: the pilot's sidebar's leaves. */
+/** The catalogue's own children of a dimension. */
 export function childrenOf(
     tree: CatalogueSubdimension[] | undefined,
     parent: string,
@@ -150,7 +149,7 @@ export function childrenOf(
  * ("For this project"): a checklist through its own tags, a plugin through the
  * tags of the catalogue's test item naming its package. A plugin the hosted
  * catalogue does not list carries no dimension and so is hidden by a project
- * filter — the same rule the pilot applies, where the catalogue is the only
+ * filter — the rule applied here, where the catalogue is the only
  * source of a plugin's dimension.
  */
 export function filterCatalogue(

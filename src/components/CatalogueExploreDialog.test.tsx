@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// CAT-01: "For this project" — the catalogue the project is offered is the one
+// "For this project" — the catalogue the project is offered is the one
 // about its own objectives' dimensions. On by default, and a project that has
 // selected nothing yet is told it is seeing everything.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

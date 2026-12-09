@@ -17,7 +17,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-/** One reading, as the backend sends it: the shape is the pilot's. */
+/** One reading, as the backend sends it: this is its shape. */
 function reading(over: Partial<PrefillResult> = {}): PrefillResult {
     return {
         filename: 'system.txt',

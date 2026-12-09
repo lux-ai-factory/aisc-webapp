@@ -332,7 +332,7 @@ export const getAdapters = async (): Promise<AdapterOption[]> => {
     return adaptersFromCatalogue(await res.json());
 };
 
-/** A target protocol from the registry (ADR 0009 D-12): the values a component's
+/** A target protocol from the registry (ADR 0009): the values a component's
  *  Protocol may take. `face` marks a protocol a plugin can be handed. */
 export interface AdapterProtocol {
     id: string;
@@ -409,7 +409,7 @@ export const getProjectConfigs = async (projectPid: string): Promise<ProjectConf
     return await res.json();
 };
 
-/** The project-level endpoints (judges, the assistant's model) (ADR 0009 D-8). */
+/** The project-level endpoints (judges, the assistant's model) (ADR 0009). */
 export const getProjectEndpoints = async (projectPid: string): Promise<AIComponent[]> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/endpoints`);
     if (!res.ok) throw new Error('Failed to fetch the project endpoints');

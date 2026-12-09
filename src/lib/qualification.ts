@@ -817,10 +817,10 @@ export function parseQuestionnaireImport(text: string): {
 
 /** --- Step 1: pre-filling the form from an uploaded document -----------------
  *
- * The backend reads the document with the pilot's own text rules (no model, see
+ * The backend reads the document with text rules (no model, see
  * `services/qualification_prefill.py`) and *proposes* answers; nothing is
  * stored, so the person accepts, edits or rejects each one. The field names are
- * the pilot's `qualification-prefill` contract: `values` is the form's answers
+ * the `qualification-prefill` contract: `values` is the form's answers
  * after the merge the caller asked for, `filled`/`kept` say which the document
  * wrote and which it left alone, and the profile block, tag sets and risk rows
  * come back the same way.
@@ -852,7 +852,7 @@ export interface PrefillResult {
     risks: Json[] | null;
     risksKept: boolean;
     risksProposed: number;
-    /** the VAIR picks the document named, by the pilot's own names */
+    /** the VAIR picks the document named, by its own names */
     picks: Record<string, Json>;
     picksProposed: number;
     /** questions this document said nothing about, in form order */
@@ -904,7 +904,7 @@ export async function prefillQualification(
     return (await res.json()) as PrefillResult;
 }
 
-/** This form's own names for what the pilot's reader proposed. */
+/** This form's own names for what the reader proposed. */
 const PREFILL_PROFILE_KEYS = ['description', 'targetUseCase', 'targetUsers', 'intendedDeployers'] as const;
 const PREFILL_TAG_KEYS = ['targetSystem', 'sector', 'marketForm', 'locality'] as const;
 

@@ -16,7 +16,7 @@ export interface ToolConnection {
     protocol_name: string;
 }
 
-/** One tool's scoped run summary (the pilot's results tile). */
+/** One tool's scoped run summary. */
 export interface ToolResult {
     plugin_name: string;
     label: string;
@@ -91,7 +91,7 @@ export async function getProjectResults(
     return (await res.json()) as ProjectResults;
 }
 
-/** What the dashboard did when a project was published to it (ANA-01). */
+/** What the dashboard did when a project was published to it. */
 export interface DashboardRegistration {
     registered: boolean;
     bridge_configured: boolean;

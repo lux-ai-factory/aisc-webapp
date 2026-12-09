@@ -20,7 +20,7 @@ import '../styles/common.css';
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 
 /**
- * Catalogue (CAT-01): one integrated discovery/install flow for tests and
+ * Catalogue: one integrated discovery/install flow for tests and
  * checklists. The published catalogue stays an independently published artifact
  * — this page links to it, it never fetches or stores its pages.
  */

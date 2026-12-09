@@ -20,12 +20,12 @@ import {
     removeAllowedHost,
 } from '../lib/allowedHosts';
 
-/** The pilot's `when` cell: `2026-11-17 09:25 by <subject>`, to the minute. */
+/** The `when` cell: `2026-11-17 09:25 by <subject>`, to the minute. */
 const changed = (at: string | null, by: string) =>
     at ? `${String(at).slice(0, 16).replace('T', ' ')}${by ? ` by ${by}` : ''}` : '';
 
 /**
- * Allowed internal hosts (CON-01), the pilot's `#allowed-hosts` section.
+ * Allowed internal hosts.
  *
  * A connection may call any public address; an internal one — a private network, the Docker host,
  * a machine on the LAN — is refused unless it is listed here. The services of this deployment,

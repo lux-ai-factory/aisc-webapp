@@ -62,7 +62,7 @@ export function getCatalogue(): Promise<Catalogue> {
 
 /** The dimensions of the project's selected objectives: what "For this project"
  *  filters the catalogue by. `[]` when the project has selected none yet, which
- *  the pages read as "show everything" (pilot behaviour). */
+ *  the pages read as "show everything". */
 export function getProjectDimensions(
     pid: string,
 ): Promise<{ objectives: string[]; dimensions: string[] }> {

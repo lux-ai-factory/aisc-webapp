@@ -17,7 +17,7 @@ import "../styles/common.css";
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 const ASSISTANT_KEY = "ai_assistant";
 
-/** The project-level endpoints the AI assistants and judges use (ADR 0009 D-8).
+/** The project-level endpoints the AI assistants and judges use (ADR 0009).
  *
  * They are plain endpoint components not attached to the assessed system; one may
  * be named as the AI assistant's model by setting the `ai_assistant` project

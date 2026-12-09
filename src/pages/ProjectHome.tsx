@@ -98,7 +98,7 @@ const ProjectHome = () => {
           ]
         : [];
 
-    // The pilot's four-step landing: plan (1-3) then collect evidence (4).
+    // The four-step landing: plan (1-3) then collect evidence (4).
     const steps = base
         ? [
               {

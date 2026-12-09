@@ -47,7 +47,7 @@ import toast from 'react-hot-toast';
 
 /** Report (WP8 W10): pick evaluations, format, sections, layout, AI-card version
  *  and cover customisation in the generate dialog, then browse past reports as
- *  cards. The composer (REP-02) also lists the five built-in layouts and the
+ *  cards. The composer also lists the five built-in layouts and the
  *  project's own, edits their ordered blocks and previews them as HTML. The
  *  backend owns the data; the report service draws the snapshot it assembles. */
 
@@ -98,7 +98,7 @@ export default function ReportPage() {
     const [pendingDelete, setPendingDelete] = useState<PastReport | null>(null);
     const loadId = useRef(0);
 
-    // the composer (REP-02): layouts, the palette, versions and the draft being edited
+    // the composer: layouts, the palette, versions and the draft being edited
     const [layouts, setLayouts] = useState<ReportLayout[]>([]);
     const [groups, setGroups] = useState<BlockTypeGroup[]>([]);
     const [versions, setVersions] = useState<SystemVersion[]>([]);
@@ -256,7 +256,7 @@ export default function ReportPage() {
         }
     };
 
-    // --- the composer (REP-02) -------------------------------------------------
+    // --- the composer -------------------------------------------------
 
     const editLayout = (layout: ReportLayout) => {
         setSelectedId(layout.id);

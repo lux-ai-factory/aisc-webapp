@@ -72,9 +72,9 @@ function ToolTile({ tool }: { tool: ToolResult }) {
 }
 
 /**
- * Scoped results (ANA-01): one AI-card version's tools with their run counts,
+ * Scoped results: one AI-card version's tools with their run counts,
  * the helper models they used and how they reached the target, and the external
- * dashboard link for each — the pilot's results page re-expressed in React.
+ * dashboard link for each.
  */
 export default function ResultsSection({ pid }: { pid: string }) {
     const [versions, setVersions] = useState<{ pid: string; number: number }[]>([]);

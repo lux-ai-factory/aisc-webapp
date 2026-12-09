@@ -1,9 +1,8 @@
 import type { Json } from '../lib/qualification';
 
-// Figure-3 layout ported from the qualification app (feat/unified-modules,
-// src/domain/ontologyFigure.ts): the upper band holds the system and its
-// properties in fixed slots, the lower band one risk chain per row. Groups
-// start collapsed behind hub nodes; the caller tracks the expanded set.
+// Figure-3 layout: the upper band holds the system and its properties in
+// fixed slots, the lower band one risk chain per row. Groups start collapsed
+// behind hub nodes; the caller tracks the expanded set.
 
 export interface FigureViewNode {
     id: string;

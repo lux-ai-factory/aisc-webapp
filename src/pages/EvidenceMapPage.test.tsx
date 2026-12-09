@@ -28,7 +28,7 @@ const baseMap = (): EvidenceMap => ({
     // the row set it leaves rather than by one row surviving both: O1 a priority
     // gap, O2 covered and not priority, O3 covered and priority, and O4 no longer
     // selected by this version yet still named by a saved link (so it is on the map
-    // marked stale, and the pilot does not count it as a gap either).
+    // marked stale, and it is not counted as a gap either).
     objectives: [
         {
             id: 'O1',
@@ -201,8 +201,8 @@ describe('EvidenceMapPage', () => {
         });
 
         // O1 is unlinked and still selected: the one gap. O2 and O3 are linked,
-        // and O4 is stale (the version no longer selects it), so the pilot does not
-        // count it as a gap even though a saved link still names it.
+        // and O4 is stale (the version no longer selects it), so it is not
+        // counted as a gap even though a saved link still names it.
         expect(rows()).toEqual(['O1']);
         expect(byTestId('objective-row-O4')).toBeNull();
     });

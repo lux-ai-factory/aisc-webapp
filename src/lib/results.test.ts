@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('results helpers', () => {
-    it('formats the helper models line like the pilot', () => {
+    it('formats the helper models line', () => {
         expect(helperModelsLine([])).toBe('');
         expect(
             helperModelsLine([

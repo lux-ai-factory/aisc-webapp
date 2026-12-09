@@ -20,8 +20,8 @@ import {
 } from '../lib/qualification';
 
 /**
- * "Upload a document" for step 1: the backend reads .pdf/.docx/.txt/.md with the
- * pilot's text rules — no model — and *proposes* answers, the profile block, the
+ * "Upload a document" for step 1: the backend reads .pdf/.docx/.txt/.md with its
+ * own text rules — no model — and *proposes* answers, the profile block, the
  * tag sets and the risk rows; this dialog shows them for review, and only what
  * the person keeps reaches the form. The file itself is never saved.
  *
