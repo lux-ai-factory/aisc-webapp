@@ -116,7 +116,6 @@ const STANDARD_ENDPOINTS: Partial<Record<ComponentKind, { adapter: string; proto
     agent: { adapter: "a2a", protocol: "agent", preset: "agent" },
     rest: { adapter: "rest", protocol: "rest" },
 };
-const ENDPOINT_KINDS: ComponentKind[] = ["llm", "agent", "rest", "custom"];
 
 /** The inputs that belong under "Advanced" for a standard endpoint (noise for the
  *  common case). REST keeps path/method/response_path visible; A2A keeps only
@@ -271,23 +270,22 @@ function endpointSecretPayload(draft: AdapterInputDraft): Record<string, unknown
 /** The built-in endpoint **address** source (ADR 0017). */
 const DEFAULT_ENDPOINT_SOURCE_ID = "url";
 
-function endpointPayload(kind: ComponentKind, draft: EndpointDraft, sourceId = DEFAULT_ENDPOINT_SOURCE_ID): Record<string, unknown> {
-    const secret = endpointSecretPayload(draft);
+function endpointPayload(kind: ComponentKind, translator: EndpointDraft, source: AdapterInputDraft, sourceId = DEFAULT_ENDPOINT_SOURCE_ID): Record<string, unknown> {
+    const secret = endpointSecretPayload(source);
     // A standard kind derives its adapter+protocol; custom uses the picker's value.
     const standard = STANDARD_ENDPOINTS[kind];
-    const adapter = (standard?.adapter ?? draft.adapter).trim();
-    const protocol = (standard?.protocol ?? draft.protocol).trim();
-    const address = draft.url.trim();
+    const adapter = (standard?.adapter ?? translator.adapter).trim();
+    const protocol = (standard?.protocol ?? translator.protocol).trim();
+    // The address is the source's (ADR 0017/0018); `url` stays a back-compat mirror.
+    const address = source.url.trim();
     return {
         component_type: "endpoint",
-        // An endpoint is an address source + a translator (ADR 0017): the address
-        // lives on the source; `url` stays a back-compat mirror.
         source: sourceId || DEFAULT_ENDPOINT_SOURCE_ID,
         source_config: { url: address },
         url: address,
         protocol,
         adapter,
-        adapter_config: draft.adapterConfig,
+        adapter_config: translator.adapterConfig,
         // Keep the friendly label for an existing preset (llm/agent).
         ...(standard?.preset ? { preset: standard.preset } : {}),
         ...secret,
@@ -322,6 +320,81 @@ function FormatCaption({ format, from }: { format: string; from: string }) {
     return (
         <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
             {format ? `Format: ${format} — from ${from}` : "Format: (unknown)"}
+        </Typography>
+    );
+}
+
+/** What a **facet** consumes from its source (ADR 0018/0019): a **reader** reads
+ *  **bytes**, a **translator** talks to an **address**. A source `yields` bytes
+ *  and/or an address, so a facet fits a source when `source.yields` contains the
+ *  facet's input kind. */
+type FacetKind = "reader" | "translator";
+const FACET_CONSUMES: Record<FacetKind, "bytes" | "address"> = {
+    reader: "bytes",
+    translator: "address",
+};
+const FACET_ORDER: FacetKind[] = ["reader", "translator"];
+
+/** The facet kinds a source can feed: its `yields` ∩ each facet's `consumes`. */
+function compatibleFacets(source: SourceAdapterOption | undefined): FacetKind[] {
+    if (!source) return FACET_ORDER;
+    return FACET_ORDER.filter((k) => source.yields.includes(FACET_CONSUMES[k]));
+}
+
+/** A source's produced kinds, for a small label (ADR 0018). */
+function yieldsLabel(source: SourceAdapterOption | undefined): string {
+    return source ? source.yields.join(", ") : "";
+}
+
+/** The source control (ADR 0014/0018). When only ONE source is compatible with the
+ *  chosen facet it is shown as **read-only** info (like the endpoint protocol); a
+ *  dropdown appears only when there is a real choice. */
+function SourcePicker({ sources, sourceId, onSourceChange, helperText, fallbackYields }: {
+    sources: SourceAdapterOption[];
+    sourceId: string;
+    onSourceChange: (id: string) => void;
+    helperText?: string;
+    /** The yields to assume for a source id the catalogue omits (partial catalogue). */
+    fallbackYields?: ('bytes' | 'address')[];
+}) {
+    // Keep the current value selectable even if the catalogue omits it, so MUI
+    // never sees an out-of-range value.
+    const options = sources.some((s) => s.id === sourceId)
+        ? sources
+        : [{ id: sourceId, label: sourceId, source: "", yields: fallbackYields ?? ["bytes"], inputs: [] } as SourceAdapterOption, ...sources];
+    if (options.length <= 1) {
+        const only = options[0];
+        return (
+            <Typography variant="body2" sx={{ mt: 1 }} data-testid="source-readonly">
+                Source: <b>{only ? `${only.label} (${only.id})` : "(none)"}</b>
+            </Typography>
+        );
+    }
+    return (
+        <TextField select fullWidth label="Source" value={sourceId}
+            onChange={(e) => onSourceChange(e.target.value)}
+            helperText={helperText} sx={{ mt: 1 }}>
+            {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
+        </TextField>
+    );
+}
+
+/** The small "Yields: …" label under a source (ADR 0018). */
+function YieldsCaption({ source }: { source: SourceAdapterOption | undefined }) {
+    const label = yieldsLabel(source);
+    if (!label) return null;
+    return (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+            Yields: {label}
+        </Typography>
+    );
+}
+
+/** The small "Consumes: …" label for a facet column (ADR 0018/0019). */
+function ConsumesCaption({ facet }: { facet: FacetKind }) {
+    return (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+            Consumes: {FACET_CONSUMES[facet]}
         </Typography>
     );
 }
@@ -366,52 +439,12 @@ function UsableBy({ usage }: { usage: ComponentUsage[] }) {
     );
 }
 
-/** The endpoint's SOURCE column (ADR 0017): an **address** source (the built-in
- *  ``url``) + its declared inputs (URL + optional key), with provenance. It is the
- *  endpoint counterpart of ``DataSourceFields``; both show a source picker + its
- *  package/class/version caption. */
-function EndpointSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, componentName, onSaveSecret, savingSecret, secretSet, canList, onRefreshModels, status }: {
-    sources: SourceAdapterOption[];
-    sourceId: string;
-    onSourceChange: (id: string) => void;
-    secrets: ProjectConfig[];
-    draft: AdapterInputDraft;
-    onDraftChange: (patch: Partial<AdapterInputDraft>) => void;
-    componentName?: string;
-    onSaveSecret?: () => void;
-    savingSecret?: boolean;
-    secretSet?: boolean;
-    /** Whether the translator can list models yet (url + a key/adapter); drives the
-     *  model auto-refresh on the address fields' blur. */
-    canList?: boolean;
-    onRefreshModels?: (force?: boolean) => void;
-    status?: React.ReactNode;
-}) {
-    const source = sources.find((s) => s.id === sourceId);
-    const options = sources.some((s) => s.id === sourceId)
-        ? sources
-        : [{ id: sourceId, label: sourceId, source: "", yields: ["address"], inputs: [] } as SourceAdapterOption, ...sources];
-    return (
-        <>
-            <TextField select label="Source" value={sourceId}
-                onChange={(e) => onSourceChange(e.target.value)}
-                helperText="The address the endpoint is reached at (an address source)." sx={{ mt: 1 }}>
-                {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
-            </TextField>
-            <ProvenanceCaption option={source} />
-            {source && (
-                <AdapterInputFields inputs={adapterInputs(source)} draft={draft}
-                    onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={canList}
-                    secretSet={secretSet} componentName={componentName} secrets={secrets}
-                    onSaveSecret={onSaveSecret} savingSecret={savingSecret}
-                    onRefreshModels={onRefreshModels} />
-            )}
-            {status}
-        </>
-    );
-}
-
-function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, status }: {
+/** The SOURCE column (ADR 0014/0018), shared by the Add and Edit forms and by
+ *  both facets: the source picker (read-only when only one source is compatible)
+ *  + the source's declared inputs (URL/key, or the upload file picker) with its
+ *  provenance. A data component's source yields **bytes**; an endpoint's yields an
+ *  **address**. */
+function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, canList, onRefreshModels, secretSet, fallbackYields, helperText, status }: {
     sources: SourceAdapterOption[];
     sourceId: string;
     onSourceChange: (id: string) => void;
@@ -419,21 +452,22 @@ function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, o
     draft: AdapterInputDraft;
     onDraftChange: (patch: Partial<AdapterInputDraft>) => void;
     file?: File;
-    onChooseFile: () => void;
+    onChooseFile?: () => void;
     componentName?: string;
     onSaveSecret?: () => void;
     savingSecret?: boolean;
     /** Fires when focus leaves the descriptor fields (for the existence check). */
     onDescriptorBlur?: () => void;
+    /** Whether the translator can list models yet; drives the model auto-refresh. */
+    canList?: boolean;
+    onRefreshModels?: (force?: boolean) => void;
+    secretSet?: boolean;
+    fallbackYields?: ('bytes' | 'address')[];
+    helperText?: string;
     status?: React.ReactNode;
 }) {
     const source = sources.find((s) => s.id === sourceId);
     const isUpload = sourceId === UPLOAD_SOURCE_ID;
-    // Keep the current value selectable even if the catalogue omits it (e.g. a
-    // partial catalogue), so MUI never sees an out-of-range value.
-    const options = sources.some((s) => s.id === sourceId)
-        ? sources
-        : [{ id: sourceId, label: sourceId, source: "", yields: ["bytes"], inputs: [] } as SourceAdapterOption, ...sources];
     const onGroupBlur = (e: React.FocusEvent<HTMLDivElement>) => {
         // Only when focus leaves the descriptor group, not moving between its fields.
         if (e.currentTarget.contains(e.relatedTarget as Node)) return;
@@ -441,22 +475,21 @@ function DataSourceFields({ sources, sourceId, onSourceChange, secrets, draft, o
     };
     return (
         <>
-            <TextField select label="Source" value={sourceId}
-                onChange={(e) => onSourceChange(e.target.value)}
-                helperText="Where the bytes come from (an origin adapter)." sx={{ mt: 1 }}>
-                {options.map((s) => <MenuItem key={s.id} value={s.id}>{s.label} ({s.id})</MenuItem>)}
-            </TextField>
+            <SourcePicker sources={sources} sourceId={sourceId} onSourceChange={onSourceChange}
+                fallbackYields={fallbackYields} helperText={helperText} />
             <ProvenanceCaption option={source} />
-            {isUpload ? (
-                <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={onChooseFile}>
+            <YieldsCaption source={source} />
+            {isUpload && onChooseFile ? (
+                <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={onChooseFile} sx={{ mt: 1 }}>
                     {file ? file.name : "Choose file"}
                 </Button>
             ) : source && (
                 <Box onBlur={onGroupBlur}>
                     <AdapterInputFields inputs={adapterInputs(source)} draft={draft}
-                        onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={false}
-                        componentName={componentName} secrets={secrets}
-                        onSaveSecret={onSaveSecret} savingSecret={savingSecret} />
+                        onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={canList}
+                        secretSet={secretSet} componentName={componentName} secrets={secrets}
+                        onSaveSecret={onSaveSecret} savingSecret={savingSecret}
+                        onRefreshModels={onRefreshModels} />
                 </Box>
             )}
             {status}
@@ -723,7 +756,7 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
         const configKey = input.config_key || input.key;
         if (input.target === "url") {
             return (
-                <TextField key={input.key} label={input.label} value={draft.url}
+                <TextField key={input.key} fullWidth label={input.label} value={draft.url}
                     onChange={(e) => onChange({ url: e.target.value })} onBlur={refreshOnBlur}
                     placeholder="https://api.openai.com/v1" required={input.required} sx={{ mt: 1 }}
                     helperText={input.help || "Opened from the run's worker, not your browser. Another container → its service name; a host service → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)."} />
@@ -800,12 +833,6 @@ function autoDataAdapter(format: string, adapters: DataAdapterOption[]): DataAda
     return exact ?? adapters.find((a) => a.reads.includes("*"));
 }
 
-/** The data adapters that may read this format (for the override select). */
-function dataAdaptersForFormat(format: string, adapters: DataAdapterOption[]): DataAdapterOption[] {
-    const f = (format || "").toLowerCase();
-    return adapters.filter((a) => a.reads.includes(f) || a.reads.includes("*"));
-}
-
 /** The component type a reader derives (ADR 0016): a reader that produces a model
  *  value type (``onnx-session``) is a **model**; otherwise a **dataset**. The
  *  stored ``component_type`` is this derived value, kept for slot-fit. */
@@ -813,10 +840,10 @@ function dataTypeFor(reader: DataAdapterOption | undefined): "model" | "dataset"
     return reader?.produces?.includes("onnx-session") ? "model" : "dataset";
 }
 
-/** The dataset/model form's single reader control (ADR 0009/0010/0014): the
- *  adapter the format auto-picks, defaulted to it and overridable when several
- *  readers read the same format, plus the chosen adapter's declared inputs
- *  (rendered by the same registry as the endpoint form, under Advanced). */
+/** The reader (data facet) control (ADR 0009/0010/0019): the reader the format
+ *  auto-picks is the default, but **any** reader may be chosen — the generic form
+ *  lets a custom reader be reached for any bytes source (ADR 0019). The chosen
+ *  adapter's declared inputs render through the shared widget registry (Advanced). */
 function DataAdapterFields({ format, override, onOverrideChange, draft, onChange, dataAdapters, secretSet, componentName, secrets, onSaveSecret, savingSecret }: {
     format: string;
     override: string;
@@ -832,26 +859,29 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
 }) {
     const [showAdvanced, setShowAdvanced] = useState(false);
     const auto = autoDataAdapter(format, dataAdapters);
-    // Default the single select to the auto-picked reader; an explicit choice
-    // becomes the stored override (otherwise the backend keeps auto-picking).
+    // Default the select to the auto-picked reader; an explicit choice becomes the
+    // stored override (otherwise the backend keeps auto-picking by format).
     const chosenId = override || auto?.id || "";
     const chosen = dataAdapters.find((a) => a.id === chosenId);
     const inputs = adapterInputs(chosen);
-    const options = dataAdaptersForFormat(format, dataAdapters);
-    if (options.length === 0) return null;
     return (
         <>
-            <TextField select label="Data adapter" value={chosenId}
-                // The reader is derived from the format; the user only changes it
-                // when several readers read the same format. Force the outline
-                // label to shrink so it never overlaps the value.
+            <TextField select fullWidth label="Data adapter" value={chosenId}
+                // The reader is derived from the format; any reader is selectable.
+                // Force the outline label to shrink so it never overlaps the value.
                 slotProps={{ inputLabel: { shrink: true } }}
                 onChange={(e) => onOverrideChange(e.target.value)}
-                helperText={auto ? `Auto-picked from the format: ${auto.label}` : "Reads this format"}
+                helperText={auto ? `Auto-picked from the format: ${auto.label}` : "Pick a reader for this source"}
                 sx={{ mt: 1 }}>
-                {options.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
+                <MenuItem value=""><em>Auto (from the format)</em></MenuItem>
+                {dataAdapters.map((a) => <MenuItem key={a.id} value={a.id}>{a.label} ({a.id})</MenuItem>)}
             </TextField>
             <ProvenanceCaption option={chosen} />
+            {chosen && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                    reads {chosen.reads.join(", ") || "any"} → produces {chosen.produces.join(", ")}
+                </Typography>
+            )}
             {inputs.length > 0 && (
                 <Box sx={{ mt: 0.5 }}>
                     <Button size="small" onClick={() => setShowAdvanced(v => !v)}>
@@ -869,7 +899,7 @@ function DataAdapterFields({ format, override, onOverrideChange, draft, onChange
     );
 }
 
-function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels, section: sectionProp }: {
+function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet, componentName, secrets, onSaveSecret, savingSecret, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels, canList: canListProp, section: sectionProp }: {
     draft: EndpointDraft;
     onChange: (patch: Partial<EndpointDraft>) => void;
     adapters: AdapterOption[];
@@ -888,13 +918,19 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     modelsLoaded?: boolean;
     modelsWarming?: boolean;
     onRefreshModels?: (force?: boolean) => void;
+    /** Whether the translator can list models yet (the source has a url + a key
+     *  or the adapter has static models). Passed from the caller, since the url/key
+     *  live on the source draft (ADR 0018), not this translator draft. */
+    canList?: boolean;
     /** Which column to render (ADR 0016): the endpoint's **source** (url/key) or
      *  its **translator** (adapter/protocol/config). "all" keeps the legacy layout. */
     section?: "all" | "source" | "translator";
 }) {
     const [showAdvanced, setShowAdvanced] = useState(false);
     const hasKey = Boolean(draft.secret.trim() || draft.secretKey);
-    const canList = Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
+    // The url/key are the source's (ADR 0018); fall back to this draft for the
+    // legacy single-column form.
+    const canList = canListProp ?? Boolean(draft.url.trim() && (hasKey || draft.adapter.trim()));
     // The adapter declares the form (ADR 0010); its inputs drive the controls.
     const inputs = adapterInputs(adapters.find(a => a.id === draft.adapter));
     // The two-column translator always shows the picker; the legacy "custom" shows
@@ -932,7 +968,9 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     return (
         <>
             {showTranslator && showAdapterPicker && (
-                <TextField select label="Adapter" value={draft.adapter} onChange={(e) => {
+                <TextField select fullWidth label="Adapter" value={draft.adapter}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    onChange={(e) => {
                     // Picking an adapter sets the target protocol to the one it
                     // speaks (one adapter speaks exactly one protocol, ADR 0009).
                     // The config resets so a stale key from another adapter is
@@ -997,7 +1035,9 @@ export default function AISystemSettings() {
     const [addDataAdapter, setAddDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addDataAdapterId, setAddDataAdapterId] = useState("");
     const [addSourceId, setAddSourceId] = useState<string>(UPLOAD_SOURCE_ID);
-    const [addEndpointSourceId, setAddEndpointSourceId] = useState<string>(DEFAULT_ENDPOINT_SOURCE_ID);
+    // Which facet the component composes (ADR 0016/0019): a reader (bytes → data)
+    // or a translator (address → endpoint). The type is derived from it.
+    const [addFacet, setAddFacet] = useState<FacetKind>("reader");
     const [addSourceDraft, setAddSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [addSourceCheck, setAddSourceCheck] = useState<SourceValidation | null>(null);
     const [addChecking, setAddChecking] = useState(false);
@@ -1022,7 +1062,6 @@ export default function AISystemSettings() {
     const [editDataAdapter, setEditDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editDataAdapterId, setEditDataAdapterId] = useState("");
     const [editSourceId, setEditSourceId] = useState<string>(UPLOAD_SOURCE_ID);
-    const [editEndpointSourceId, setEditEndpointSourceId] = useState<string>(DEFAULT_ENDPOINT_SOURCE_ID);
     const [editSourceDraft, setEditSourceDraft] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
     const [editSourceCheck, setEditSourceCheck] = useState<SourceValidation | null>(null);
     const [editChecking, setEditChecking] = useState(false);
@@ -1034,41 +1073,50 @@ export default function AISystemSettings() {
     const editFileInputRef = useRef<HTMLInputElement>(null);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
-    // Bytes sources feed a reader (data); address sources feed a translator
-    // (endpoint). ADR 0017.
-    const dataSources = sourceAdapters.filter((s) => s.yields.includes("bytes"));
-    const endpointSources = sourceAdapters.filter((s) => s.yields.includes("address"));
+    // The source for the current facet (ADR 0018): a reader consumes **bytes**, a
+    // translator consumes an **address**. Only compatible sources are offered.
+    const addSource = sourceAdapters.find((s) => s.id === addSourceId);
+    const addCompatibleSources = sourceAdapters.filter((s) => s.yields.includes(FACET_CONSUMES[addFacet]));
+    const addCompatibleFacets = compatibleFacets(addSource);
 
     // The reader (a data adapter) is auto-picked from the format (ADR 0014): the
     // file suffix for an upload, the source descriptor's filename/URL otherwise.
-    // The format is derived, not chosen; the single adapter control defaults to it.
+    // The format is derived, not chosen; the reader control defaults to it but the
+    // user may always override it (generic composition, ADR 0019).
     const addReaderInfo = addSourceId === UPLOAD_SOURCE_ID
         ? { format: fileFormat(file), from: "the file name" }
         : descriptorFormatInfo(sourceDescriptor(addSourceDraft));
     const addReaderFormat = addReaderInfo.format;
-    const addReaderError = addReaderFormat
-        && dataAdaptersForFormat(addReaderFormat, dataAdapters).length === 0
-        ? "No adapter exists for this filetype" : null;
+    const addReaderAuto = autoDataAdapter(addReaderFormat, dataAdapters);
+    const addReaderError = addReaderFormat && !addReaderAuto && !addDataAdapterId
+        ? "No reader fits this format — pick one below" : null;
     // The chosen reader (a data adapter): the override, else the auto-pick.
     const addReader = dataAdapters.find(
-        (a) => a.id === (addDataAdapterId || autoDataAdapter(addReaderFormat, dataAdapters)?.id || ""),
+        (a) => a.id === (addDataAdapterId || addReaderAuto?.id || ""),
     );
-    // Two columns (ADR 0016): the composition picks which facet column shows; the
-    // component type is DERIVED from the facet (reader `produces`, or a translator).
-    const addComposition: "data" | "endpoint" | "datashape" =
-        type === "datashape" ? "datashape" : ENDPOINT_KINDS.includes(type) ? "endpoint" : "data";
+    // The component type is DERIVED from the chosen facet (ADR 0016/0019): a reader
+    // → dataset/model (by `produces`); a translator → endpoint.
     const addDerivedType: "dataset" | "model" | "endpoint" | "datashape" =
-        addComposition === "endpoint" ? "endpoint"
-        : addComposition === "datashape" ? "datashape"
+        type === "datashape" ? "datashape"
+        : addFacet === "translator" ? "endpoint"
         : dataTypeFor(addReader);
+    // The translator can list models once its source has a url and a key (or the
+    // adapter has static models). ADR 0009/0018.
+    const addCanList = addFacet === "translator"
+        && Boolean(addSourceDraft.url.trim() && (addSourceDraft.secret.trim() || addSourceDraft.secretKey || addEndpoint.adapter.trim()));
 
     const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
         ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
         : descriptorFormatInfo(sourceDescriptor(editSourceDraft));
     const editReaderFormat = editReaderInfo.format;
-    const editReaderError = editReaderFormat
-        && dataAdaptersForFormat(editReaderFormat, dataAdapters).length === 0
-        ? "No adapter exists for this filetype" : null;
+    const editReaderAuto = autoDataAdapter(editReaderFormat, dataAdapters);
+    const editReaderError = editReaderFormat && !editReaderAuto && !editDataAdapterId
+        ? "No reader fits this format — pick one below" : null;
+    // The edit form's facet is fixed by the stored component type (ADR 0016/0019).
+    const editFacet: FacetKind = editTarget?.component_type === "endpoint" ? "translator" : "reader";
+    const editCompatibleSources = sourceAdapters.filter((s) => s.yields.includes(FACET_CONSUMES[editFacet]));
+    const editCanList = editFacet === "translator"
+        && Boolean(editSourceDraft.url.trim() && (editSourceDraft.secret.trim() || editSourceDraft.secretKey || editEndpoint.adapter.trim()));
 
     const fetchData = useCallback(async () => {
         if (!projectUUID) return;
@@ -1183,20 +1231,21 @@ export default function AISystemSettings() {
     }, [type, sourceDatasetPid, projectUUID, addImported]);
 
     const refreshModels = useCallback(async (
-        draft: EndpointDraft,
+        source: AdapterInputDraft,
+        translator: EndpointDraft,
         setListing: (next: ModelListing | ((prev: ModelListing) => ModelListing)) => void,
         force = false,
     ) => {
-        const url = draft.url.trim();
-        const secret = draft.secret.trim();
-        const secretKey = draft.secretKey;
-        const adapter = draft.adapter.trim();
+        const url = source.url.trim();
+        const secret = source.secret.trim();
+        const secretKey = source.secretKey;
+        const adapter = translator.adapter.trim();
         // A static-model adapter lists without a key; a standard one needs one.
         if (!projectUUID || !url || (!secret && !secretKey && !adapter)) return;
         setListing({ models: [], error: null, loading: true, loaded: false, warming: false });
         try {
             const first = await listEndpointModels(
-                projectUUID, url, secret, secretKey, adapter, draft.adapterConfig, force,
+                projectUUID, url, secret, secretKey, adapter, translator.adapterConfig, force,
             );
             // A cold worker build returns a warming handle; poll until ready.
             const result = first.status === "warming" && first.job_id
@@ -1220,12 +1269,12 @@ export default function AISystemSettings() {
     }, [projectUUID]);
 
     const refreshAddModels = useCallback((force?: boolean) => {
-        void refreshModels(addEndpoint, setAddModels, force);
-    }, [refreshModels, addEndpoint]);
+        void refreshModels(addSourceDraft, addEndpoint, setAddModels, force);
+    }, [refreshModels, addSourceDraft, addEndpoint]);
 
     const refreshEditModels = useCallback((force?: boolean) => {
-        void refreshModels(editEndpoint, setEditModels, force);
-    }, [refreshModels, editEndpoint]);
+        void refreshModels(editSourceDraft, editEndpoint, setEditModels, force);
+    }, [refreshModels, editSourceDraft, editEndpoint]);
 
     const saveSecret = async <T extends AdapterInputDraft>(
         componentName: string,
@@ -1252,19 +1301,13 @@ export default function AISystemSettings() {
         }
     };
 
+    // The secret is a **source** field (ADR 0017/0018): a component has one key,
+    // set on the source draft, for both facets.
     const saveAddSecret = () => {
-        void saveSecret(name, addEndpoint, setAddEndpoint);
-    };
-
-    const saveEditSecret = () => {
-        void saveSecret(editName, editEndpoint, setEditEndpoint);
-    };
-
-    const saveAddSourceSecret = () => {
         void saveSecret(name, addSourceDraft, setAddSourceDraft);
     };
 
-    const saveEditSourceSecret = () => {
+    const saveEditSecret = () => {
         void saveSecret(editName, editSourceDraft, setEditSourceDraft);
     };
 
@@ -1319,6 +1362,7 @@ export default function AISystemSettings() {
         // Default to the FIRST shortcut, so the pre-selected chip matches the top
         // of the list.
         setType(COMPONENT_TYPES[0].value);
+        setAddFacet("reader");
         setFile(undefined);
         setAddEndpoint(EMPTY_ENDPOINT);
         setAddModels(EMPTY_MODEL_LISTING);
@@ -1337,12 +1381,16 @@ export default function AISystemSettings() {
     };
 
     /** A shortcut (ADR 0016) pre-fills both columns: the source (upload for a
-     *  file, an address for an endpoint) and the facet (a reader or a translator).
+     *  file, the URL for an endpoint) and the facet (a reader or a translator).
      *  The component type is DERIVED from the facet, never chosen here. */
     const applyShortcut = (next: ComponentKind) => {
         setType(next);
         const standard = STANDARD_ENDPOINTS[next];
         if (standard) {
+            // LLM / Agent / REST: an address source + a translator.
+            setAddFacet("translator");
+            setAddSourceId(DEFAULT_ENDPOINT_SOURCE_ID);
+            setAddSourceCheck(null);
             const picked = adapters.find(a => a.id === standard.adapter);
             setAddEndpoint(prev => ({
                 ...prev,
@@ -1351,11 +1399,17 @@ export default function AISystemSettings() {
                 adapterConfig: {},
             }));
         } else if (next === "custom") {
+            // "Custom adapter…": compose freely — start from the URL source (it
+            // yields both bytes and an address) with the translator facet; the
+            // Reader/Translator toggle switches to any data reader.
+            setAddFacet("translator");
+            setAddSourceId(DEFAULT_ENDPOINT_SOURCE_ID);
+            setAddSourceCheck(null);
             setAddEndpoint(prev => ({ ...prev, adapter: "", protocol: "rest", adapterConfig: {} }));
-        }
-        if (next === "dataset" || next === "model") {
+        } else if (next === "dataset" || next === "model") {
             // Source = upload; the reader derives from the file, and the component
             // type derives from the reader's `produces` (ADR 0016).
+            setAddFacet("reader");
             setAddSourceId(UPLOAD_SOURCE_ID);
             setAddSourceDraft(EMPTY_ADAPTER_INPUT);
             setAddSourceCheck(null);
@@ -1389,20 +1443,20 @@ export default function AISystemSettings() {
 
     const addComponent = async () => {
         if (!projectUUID || name.trim().length < 1) return;
-        const isEndpoint = ENDPOINT_KINDS.includes(type);
-        const isData = type === "dataset" || type === "model";
+        const isDatashape = type === "datashape";
+        const isEndpoint = !isDatashape && addFacet === "translator";
+        const isData = !isDatashape && addFacet === "reader";
         const isUpload = addSourceId === UPLOAD_SOURCE_ID;
         const needsFile = isData && isUpload;
-        if (isEndpoint && !addEndpoint.url.trim()) return;
-        if (type === "datashape" && !sourceDatasetPid) return;
+        if (isEndpoint && !addSourceDraft.url.trim()) return;
+        if (isDatashape && !sourceDatasetPid) return;
         if (needsFile && !file) return;
-        if (isData && !isUpload && !addReaderFormat) return;
-        if (isData && addReaderError) return;
+        if (isData && !addReader) return;
         setSaving(true);
         try {
             let payload: Record<string, unknown> = { name: name.trim() };
             if (isEndpoint) {
-                payload = { ...payload, ...endpointPayload(type, addEndpoint, addEndpointSourceId) };
+                payload = { ...payload, ...endpointPayload(type, addEndpoint, addSourceDraft, addSourceId) };
             } else {
                 // The stored type is DERIVED from the facet (ADR 0016).
                 payload.component_type = addDerivedType;
@@ -1481,15 +1535,15 @@ export default function AISystemSettings() {
         setEditFile(undefined);
         setEditSecretSet(Boolean(c.has_secret));
         setEditEndpoint({
-            // The address is the endpoint's source (ADR 0017); `url` is a fallback.
-            url: String((c.source_config?.url as string) ?? c.url ?? ""),
+            // The translator only (ADR 0017/0018); the address/key live on the
+            // source draft below.
+            url: "",
             secret: "",
-            secretKey: c.secret_key ?? "",
+            secretKey: "",
             protocol: c.protocol || "rest",
             adapter: c.adapter ?? "",
             adapterConfig: (c.adapter_config ?? {}) as Record<string, unknown>,
         });
-        setEditEndpointSourceId(c.source || DEFAULT_ENDPOINT_SOURCE_ID);
         setEditModels(EMPTY_MODEL_LISTING);
         setEditDataAdapter({
             url: c.url ?? "",
@@ -1522,7 +1576,7 @@ export default function AISystemSettings() {
             if (editTarget.component_type === "endpoint") {
                 // Editing keeps the component's stored adapter/protocol exactly
                 // (kind "custom" -> the draft's values, no preset override).
-                payload = { ...payload, ...endpointPayload("custom", editEndpoint, editEndpointSourceId) };
+                payload = { ...payload, ...endpointPayload("custom", editEndpoint, editSourceDraft, editSourceId) };
             } else if (editTarget.component_type === "datashape") {
                 payload.source_dataset_pid = editSourceDatasetPid;
                 const current = (editTarget.json_value ?? {}) as Record<string, unknown>;
@@ -1658,10 +1712,9 @@ export default function AISystemSettings() {
     };
 
     const canAdd = name.trim().length > 0
-        && !((type === "dataset" || type === "model") && addSourceId === UPLOAD_SOURCE_ID && !file)
-        && !((type === "dataset" || type === "model") && addSourceId !== UPLOAD_SOURCE_ID && !addReaderFormat)
-        && !((type === "dataset" || type === "model") && addReaderError)
-        && !(ENDPOINT_KINDS.includes(type) && !addEndpoint.url.trim())
+        && !(type !== "datashape" && addFacet === "reader" && addSourceId === UPLOAD_SOURCE_ID && !file)
+        && !(type !== "datashape" && addFacet === "reader" && !addReader)
+        && !(type !== "datashape" && addFacet === "translator" && !addSourceDraft.url.trim())
         && !(type === "datashape" && (!sourceDatasetPid || (!addImported && (addDeriving || addDeriveError !== null))));
 
     return (
@@ -1804,56 +1857,58 @@ export default function AISystemSettings() {
                                     <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1, height: "100%" }}>
                                         <Typography variant="subtitle2">Source</Typography>
                                         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                                            {addComposition === "endpoint" ? "The address it is reached at." : "Where the bytes come from."}
+                                            {addFacet === "translator" ? "The address it is reached at." : "Where the bytes come from."}
                                         </Typography>
-                                        {addComposition === "data" ? (
-                                            <DataSourceFields
-                                                sources={dataSources}
-                                                sourceId={addSourceId}
-                                                onSourceChange={(id) => {
-                                                    setAddSourceId(id);
-                                                    setAddSourceDraft(EMPTY_ADAPTER_INPUT);
-                                                    setAddSourceCheck(null);
-                                                }}
-                                                secrets={secrets}
-                                                draft={addSourceDraft}
-                                                onDraftChange={(patch) => setAddSourceDraft(prev => ({ ...prev, ...patch }))}
-                                                file={file}
-                                                onChooseFile={() => fileInputRef.current?.click()}
-                                                componentName={name}
-                                                onSaveSecret={saveAddSourceSecret}
-                                                savingSecret={savingSecret}
-                                                onDescriptorBlur={checkAddSource}
-                                                status={sourceStatusNode(addChecking, addSourceCheck)}
-                                            />
-                                        ) : (
-                                            <EndpointSourceFields
-                                                sources={endpointSources}
-                                                sourceId={addEndpointSourceId}
-                                                onSourceChange={(id) => {
-                                                    setAddEndpointSourceId(id);
-                                                    setAddEndpoint(prev => ({ ...prev, url: "", secret: "", secretKey: "" }));
-                                                }}
-                                                secrets={secrets}
-                                                draft={addEndpoint}
-                                                onDraftChange={(patch) => setAddEndpoint(prev => ({ ...prev, ...patch }))}
-                                                componentName={name}
-                                                onSaveSecret={saveAddSecret}
-                                                savingSecret={savingSecret}
-                                                onRefreshModels={refreshAddModels}
-                                                canList={Boolean(addEndpoint.url.trim() && (addEndpoint.secret.trim() || addEndpoint.secretKey || addEndpoint.adapter.trim()))}
-                                            />
-                                        )}
+                                        <SourceFields
+                                            sources={addCompatibleSources}
+                                            sourceId={addSourceId}
+                                            onSourceChange={(id) => {
+                                                setAddSourceId(id);
+                                                setAddSourceDraft(EMPTY_ADAPTER_INPUT);
+                                                setAddSourceCheck(null);
+                                            }}
+                                            secrets={secrets}
+                                            draft={addSourceDraft}
+                                            onDraftChange={(patch) => setAddSourceDraft(prev => ({ ...prev, ...patch }))}
+                                            file={file}
+                                            onChooseFile={() => fileInputRef.current?.click()}
+                                            componentName={name}
+                                            onSaveSecret={saveAddSecret}
+                                            savingSecret={savingSecret}
+                                            onDescriptorBlur={addFacet === "reader" ? checkAddSource : undefined}
+                                            canList={addCanList}
+                                            onRefreshModels={addFacet === "translator" ? refreshAddModels : undefined}
+                                            fallbackYields={[FACET_CONSUMES[addFacet]]}
+                                            helperText={addFacet === "translator" ? "The address the endpoint is reached at." : "Where the bytes come from."}
+                                            status={addFacet === "reader" ? sourceStatusNode(addChecking, addSourceCheck) : undefined}
+                                        />
                                     </Box>
                                 </Grid>
                                 <Grid size={{ xs: 12, md: 6 }}>
                                     <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1, height: "100%" }}>
-                                        <Typography variant="subtitle2">{addComposition === "endpoint" ? "Translator" : "Reader"}</Typography>
+                                        <Stack direction="row" alignItems="center" spacing={1} sx={{ justifyContent: "space-between" }}>
+                                            <Typography variant="subtitle2">{addFacet === "translator" ? "Translator" : "Reader"}</Typography>
+                                            {/* A source that yields BOTH bytes and an address lets the
+                                                user pick either facet (generic composition, ADR 0019). */}
+                                            {addCompatibleFacets.length > 1 && (
+                                                <Stack direction="row" spacing={0.5}>
+                                                    <Chip size="small" label="Reader"
+                                                        variant={addFacet === "reader" ? "filled" : "outlined"}
+                                                        color={addFacet === "reader" ? "primary" : "default"}
+                                                        onClick={() => setAddFacet("reader")} />
+                                                    <Chip size="small" label="Translator"
+                                                        variant={addFacet === "translator" ? "filled" : "outlined"}
+                                                        color={addFacet === "translator" ? "primary" : "default"}
+                                                        onClick={() => setAddFacet("translator")} />
+                                                </Stack>
+                                            )}
+                                        </Stack>
+                                        <ConsumesCaption facet={addFacet} />
                                         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                                            {addComposition === "endpoint" ? "How the plugin talks to the target." : "How the bytes are read."}
+                                            {addFacet === "translator" ? "How the plugin talks to the target." : "How the bytes are read."}
                                             {" "}Component type: <b>{addDerivedType}</b>.
                                         </Typography>
-                                        {addComposition === "data" ? (
+                                        {addFacet === "reader" ? (
                                             <>
                                                 <FormatCaption format={addReaderFormat} from={addReaderInfo.from} />
                                                 {addReaderError && (
@@ -1895,6 +1950,7 @@ export default function AISystemSettings() {
                                                 modelsLoaded={addModels.loaded}
                                                 modelsWarming={addModels.warming}
                                                 onRefreshModels={refreshAddModels}
+                                                canList={addCanList}
                                             />
                                         )}
                                     </Box>
@@ -1953,8 +2009,8 @@ export default function AISystemSettings() {
                             <TextField label="Name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
                             {(editTarget.component_type === "model" || editTarget.component_type === "dataset") && (
                                 <>
-                                    <DataSourceFields
-                                        sources={sourceAdapters}
+                                    <SourceFields
+                                        sources={editCompatibleSources}
                                         sourceId={editSourceId}
                                         onSourceChange={(id) => {
                                             setEditSourceId(id);
@@ -1967,11 +2023,14 @@ export default function AISystemSettings() {
                                         file={editFile}
                                         onChooseFile={() => editFileInputRef.current?.click()}
                                         componentName={editName}
-                                        onSaveSecret={saveEditSourceSecret}
+                                        onSaveSecret={saveEditSecret}
                                         savingSecret={savingSecret}
                                         onDescriptorBlur={checkEditSource}
+                                        fallbackYields={["bytes"]}
+                                        helperText="Where the bytes come from."
                                         status={sourceStatusNode(editChecking, editSourceCheck)}
                                     />
+                                    <ConsumesCaption facet="reader" />
                                     <FormatCaption format={editReaderFormat} from={editReaderInfo.from} />
                                     {editReaderError && (
                                         <Typography variant="caption" color="error" sx={{ mt: 0.5, display: "block" }}>
@@ -1997,23 +2056,27 @@ export default function AISystemSettings() {
                             )}
                             {editTarget.component_type === "endpoint" && (
                                 <>
-                                    <EndpointSourceFields
-                                        sources={endpointSources}
-                                        sourceId={editEndpointSourceId}
+                                    <SourceFields
+                                        sources={editCompatibleSources}
+                                        sourceId={editSourceId}
                                         onSourceChange={(id) => {
-                                            setEditEndpointSourceId(id);
-                                            setEditEndpoint(prev => ({ ...prev, url: "", secret: "", secretKey: "" }));
+                                            setEditSourceId(id);
+                                            setEditSourceDraft(prev => ({ ...prev, url: "", secret: "", secretKey: "" }));
+                                            setEditSourceCheck(null);
                                         }}
                                         secrets={secrets}
-                                        draft={editEndpoint}
-                                        onDraftChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
+                                        draft={editSourceDraft}
+                                        onDraftChange={(patch) => setEditSourceDraft(prev => ({ ...prev, ...patch }))}
                                         componentName={editName}
                                         onSaveSecret={saveEditSecret}
                                         savingSecret={savingSecret}
                                         secretSet={editSecretSet}
                                         onRefreshModels={refreshEditModels}
-                                        canList={Boolean(editEndpoint.url.trim() && (editEndpoint.secret.trim() || editEndpoint.secretKey || editEndpoint.adapter.trim()))}
+                                        canList={editCanList}
+                                        fallbackYields={["address"]}
+                                        helperText="The address the endpoint is reached at."
                                     />
+                                    <ConsumesCaption facet="translator" />
                                     <EndpointFields
                                         draft={editEndpoint}
                                         onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
@@ -2032,6 +2095,7 @@ export default function AISystemSettings() {
                                         modelsLoaded={editModels.loaded}
                                         modelsWarming={editModels.warming}
                                         onRefreshModels={refreshEditModels}
+                                        canList={editCanList}
                                     />
                                 </>
                             )}

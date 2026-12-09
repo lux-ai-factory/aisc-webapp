@@ -107,6 +107,10 @@ const DEFAULT_CATALOGUE = {
                 adapters: [
                     // The translator declares no url/secret (its source does, ADR 0017).
                     { id: 'dev-targets-chat', kind: 'endpoint', label: 'dev-targets chat', speaks: 'website', serves: ['openai-chat'], inputs: [_model] },
+                    // A plugin-shipped DATA reader (a custom reader, ADR 0019).
+                    { id: 'llm-eval-predictions', kind: 'data', label: 'LLM eval predictions', class: 'LlmEvalPredictionsAdapter', reads: ['csv'], produces: ['records', 'table'], inputs: [
+                        { key: 'label_column', label: 'Label column', target: 'config', widget: 'text' },
+                    ] },
                 ],
             },
         },
@@ -727,9 +731,10 @@ describe('AISystemSettings data origins', () => {
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.unknownext'); });
         await act(async () => {});
 
-        expect(document.body.textContent ?? '').toContain('No adapter exists for this filetype');
-        // No reader fits, so there is no adapter control at all.
-        expect(() => comboboxByLabel('Data adapter')).toThrow();
+        expect(document.body.textContent ?? '').toContain('No reader fits this format');
+        // The generic form still offers the reader control so one can be picked
+        // explicitly; Add stays disabled until a reader is chosen (ADR 0019).
+        expect(comboboxByLabel('Data adapter')).toBeTruthy();
         expect(buttonByText('Add').disabled).toBe(true);
     });
 
@@ -1093,8 +1098,10 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => { openCombobox('Data adapter'); });
         await act(async () => {});
         expect(optionByText('Long CSV (long-csv)')).toBeTruthy();
-        // A parquet adapter cannot read csv, so it is not offered.
-        expect(() => optionByText('Parquet (parquet)')).toThrow();
+        // Generic composition (ADR 0019): every reader is offered — the format
+        // only supplies the default; a reader that reads another format is still
+        // selectable (the user may pair any source + reader).
+        expect(optionByText('Parquet (parquet)')).toBeTruthy();
     });
 
     it('renders a chosen data adapter\'s declared inputs (the shared registry)', async () => {
@@ -1335,5 +1342,74 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         expect(left.textContent).toContain('URL');
         expect(right.textContent).toContain('dev-targets chat');
         expect(right.textContent).toContain('aisc-plugin-example');
+    });
+
+    it('shows the endpoint source as read-only info, not a dropdown (ADR 0019)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('LLM / chat endpoint');
+        // An endpoint's source is always the URL source: shown as text, not a select.
+        const readonly = document.querySelector('[data-testid="source-readonly"]');
+        expect(readonly?.textContent ?? '').toContain('URL (url)');
+        expect(() => openCombobox('Source')).toThrow();
+    });
+
+    it('labels the source yields and the reader consumes (ADR 0019)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('Dataset');
+        const [left, right] = dialogColumns();
+        expect(left.textContent).toContain('Yields: bytes');
+        expect(right.textContent).toContain('Consumes: bytes');
+    });
+
+    it('labels the address source and the translator consumes (ADR 0019)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('LLM / chat endpoint');
+        const [left, right] = dialogColumns();
+        // The URL source yields both bytes and an address; the translator consumes
+        // the address.
+        expect(left.textContent).toContain('Yields: bytes, address');
+        expect(right.textContent).toContain('Consumes: address');
+    });
+
+    it('composes a reader from the URL source and derives the type (generic form, ADR 0019)', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openShortcutDialog('Custom adapter…');
+        // The URL source yields both bytes and an address: a Reader/Translator
+        // toggle lets either facet be chosen.
+        expect(chipByText('Reader')).toBeTruthy();
+        expect(chipByText('Translator')).toBeTruthy();
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('Component type: dataset');
+        expect(comboboxByLabel('Data adapter')).toBeTruthy();
+        expect(document.body.textContent ?? '').toContain('Consumes: bytes');
+    });
+
+    it('lets a custom data reader be chosen from the generic form (ADR 0019)', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openShortcutDialog('Custom adapter…');
+        await act(async () => { chipByText('Reader').click(); });
+        await act(async () => {});
+        await act(async () => { setInputValue(inputByLabel('Name'), 'predictions'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://example.test/data.csv'); });
+        await act(async () => { openCombobox('Data adapter'); });
+        await act(async () => {});
+        await act(async () => { optionByText('LLM eval predictions (llm-eval-predictions)').click(); });
+        await act(async () => {});
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+
+        const call = (fetch.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.component_type).toBe('dataset');
+        expect(body.adapter).toBe('llm-eval-predictions');
     });
 });
