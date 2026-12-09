@@ -94,8 +94,8 @@ function Plugins() {
         await queryClient.invalidateQueries({ queryKey: ['project'] });
     };
 
-    // Re-import the package's plugin code (same as the old "refresh package"
-    // flow): reloads the associated package and syncs this project's rows.
+    // Re-import the package's plugin code: reloads the associated package and
+    // syncs this project's rows.
     const updatePlugin = async (packageName: string, version: string) => {
         if (!projectUUID || refreshing) return;
         const key = `${packageName}::${version}`;

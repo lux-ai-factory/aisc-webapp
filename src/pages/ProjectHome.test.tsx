@@ -92,7 +92,7 @@ async function renderHome() {
     await act(async () => {});
 }
 
-describe('ProjectHome overview (W7)', () => {
+describe('ProjectHome overview', () => {
     it('renders card, qualification, coverage, ratios and sandbox state', async () => {
         await renderHome();
         const text = document.body.textContent ?? '';

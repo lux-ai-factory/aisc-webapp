@@ -15,7 +15,7 @@ interface Section {
     tone: string;
 }
 
-/** Project overview (WP8 W7): AI card, qualification, coverage, ratios, sandbox readiness. */
+/** Project overview: AI card, qualification, coverage, ratios, sandbox readiness. */
 const ProjectHome = () => {
     const { projectUUID: pid, projectName } = useProject();
     const [overview, setOverview] = useState<OverviewData | null>(null);

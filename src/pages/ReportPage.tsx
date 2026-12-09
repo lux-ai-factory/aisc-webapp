@@ -45,11 +45,11 @@ import type { SystemVersion } from '../lib/qualification';
 import { SandboxRun, listAllRuns } from '../lib/sandbox';
 import toast from 'react-hot-toast';
 
-/** Report (WP8 W10): pick evaluations, format, sections, layout, AI-card version
+/** Report: pick evaluations, format, sections, layout, AI-card version
  *  and cover customisation in the generate dialog, then browse past reports as
  *  cards. The composer also lists the five built-in layouts and the
  *  project's own, edits their ordered blocks and previews them as HTML. The
- *  backend owns the data; the report service draws the snapshot it assembles. */
+ *  backend owns the data and renders the snapshot it assembles. */
 
 interface DraftLayout {
     id?: string;

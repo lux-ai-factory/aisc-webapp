@@ -269,7 +269,7 @@ Create new shared components in `src/components/` when a pattern recurs:
 - `CatalogueExploreDialog` — catalogue browsing (search + tag filter + install).
 - `RiskRegisterSection` — risk register block (cards + edit dialog + versions).
 - `InfoBanner` — small grey info strip above a form/table.
-- `ReportSettings`, `PagePlaceholder`, `UploadFileField`, `ZipFileList`,
+- `ReportSettings`, `UploadFileField`, `ZipFileList`,
   `GenericCsvDataGrid`, `SummaryTable` — page-building blocks.
 - `common.css` — `gradient-card`, `plugins-card`, `gradient-btn`,
   `page-header*`, `wrap-chip`, dialog paper/content classes.

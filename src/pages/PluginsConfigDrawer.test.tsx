@@ -23,7 +23,7 @@ vi.mock('../context/ProjectContext', () => ({
 }));
 
 // @rjsf/react-bootstrap is unresolvable under vitest (pre-existing packaging
-// issue, untouched by W5); stub the heavy form/history children so this test
+// issue); stub the heavy form/history children so this test
 // covers the drawer-embed wiring, not the form library.
 vi.mock('../components/plugin/PluginConfigForm', () => ({
     default: ({ pluginPID, config, onSubmit }: { pluginPID: string; config?: object; onSubmit?: (data: object, selections: object[]) => void }) => (
@@ -116,7 +116,7 @@ async function renderDrawer() {
     }
 }
 
-describe('PluginConfig in SideDrawer (W5)', () => {
+describe('PluginConfig in SideDrawer', () => {
     it('renders the config form for the named plugin inside the drawer', async () => {
         await renderDrawer();
         const text = document.body.textContent ?? '';

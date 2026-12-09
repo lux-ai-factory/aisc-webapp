@@ -33,7 +33,7 @@ async function get<T>(path: string): Promise<T> {
     return (await res.json()) as T;
 }
 
-/** Project state for the Overview page (W7), from existing endpoints. */
+/** Project state for the Overview page, from existing endpoints. */
 export async function getOverview(pid: string): Promise<OverviewData> {
     const [qualifications, questionnaires, coverage, library, project] = await Promise.all([
         get<Qualification[]>(`/projects/${pid}/qualification`),

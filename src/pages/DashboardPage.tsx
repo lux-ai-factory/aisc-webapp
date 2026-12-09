@@ -20,7 +20,7 @@ interface StatCard {
     tone: string;
 }
 
-/** Dashboard landing (WP8 W11): project-state summary, styled like the Overview. */
+/** Dashboard landing: project-state summary, styled like the Overview. */
 export default function DashboardPage() {
     const { projectUUID: pid, projectName } = useProject();
     const [stats, setStats] = useState<DashboardStats | null>(null);

@@ -105,7 +105,7 @@ h1, h2, h3, h4 {
   text-transform: uppercase;
 }
 
-/* Pilot four-step landing block. */
+/* Four-step landing block. */
 .brand-block {
   margin-bottom: 32px;
 }
@@ -156,7 +156,7 @@ h1, h2, h3, h4 {
   color: var(--primary);
 }
 
-/* Pilot project cards on the landing page. */
+/* Project cards on the landing page. */
 .brand-project {
   border: 1px solid var(--border) !important;
   background: var(--panel) !important;
