@@ -462,9 +462,13 @@ export default function SettingsPage() {
 
             <AISystemSettings />
 
-            <AdaptersSection />
+            <Box id="components">
+                <AdaptersSection />
+            </Box>
 
-            <AssistantModelsSection />
+            <Box id="assistant-models">
+                <AssistantModelsSection />
+            </Box>
 
             <ProjectConfigsSection />
 

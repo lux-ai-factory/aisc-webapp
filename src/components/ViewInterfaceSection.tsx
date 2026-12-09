@@ -24,7 +24,7 @@ export default function ViewInterfaceSection() {
     };
 
     return (
-        <Box sx={{ mt: 4 }}>
+        <Box id="view-interface" sx={{ mt: 4 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                 <Box sx={{ color: 'primary.main', display: 'flex' }}>
                     <PaletteIcon />

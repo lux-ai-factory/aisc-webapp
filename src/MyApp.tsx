@@ -1,21 +1,16 @@
-import Box from '@mui/material/Box';
 import CssBaseline from '@mui/material/CssBaseline';
-import Toolbar from '@mui/material/Toolbar';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 
-import LeftBar from './components/LeftBar';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Route, Routes, Navigate } from 'react-router-dom';
 import NotFound from './pages/NotFound';
-import TopBar from './components/TopBar';
 import StartEvaluation from './pages/StartEvaluation';
 import SettingsPage from './pages/Settings';
 import GlobalHome from './pages/GlobalHome';
 import ProjectHome from './pages/ProjectHome';
-import React, { useEffect, useState } from 'react';
-import { useParams, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import { useProject } from './context/ProjectContext';
 import { useAuth } from './context/AuthContext';
+import { useUiMode } from './context/UiModeContext';
 import { API_VERSION_PREFIX } from './config';
 import Plugins from "./pages/Plugins.tsx";
 import CataloguePage from "./pages/CataloguePage.tsx";
@@ -37,13 +32,10 @@ import LogsPage from "./pages/LogsPage.tsx";
 import RiskRegister from "./pages/RiskRegister.tsx";
 import EvidenceHub from "./pages/EvidenceHub.tsx";
 import EvidenceMapPage from "./pages/EvidenceMapPage.tsx";
+import CurrentShell from './components/CurrentShell.tsx';
+import PilotShell from './components/PilotShell.tsx';
 import './App.css';
-// I must add this for files to take it into consideration
 
-
-/** Width of the left drawer in pixels (expanded / collapsed) */
-const drawerWidth = 320;
-const collapsedWidth = 72;
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 
 const SHOW_CELERY_TASKS =
@@ -85,15 +77,16 @@ const ProjectContextWrapper: React.FC<ProjectContextWrapperProps> = ({ children 
 
 
 /**
- * Main application layout component
- * Implements a permanent left drawer layout with Material-UI
- * Contains the main navigation structure and routing setup
+ * Main application component.
  *
- * @returns {JSX.Element} The main application layout with navigation and content area
+ * Builds the one route table (shared by both shells) and selects the chrome by `uiProfile`:
+ * `pilot` renders {@link PilotShell}, anything else renders {@link CurrentShell}. The route table is
+ * identical across profiles, so switching the profile swaps only the shell — no reload, no route
+ * change (I4).
  */
 export default function PermanentDrawerLeft() {
-    const location = useLocation();
     const { roles } = useAuth();
+    const { uiProfile } = useUiMode();
 
     // Admin-only monitoring shows when SHOW_CELERY_TASKS is on; without auth,
     // roles is empty, so treat a disabled AUTH_ENABLED as "admin" for the gate.
@@ -101,9 +94,7 @@ export default function PermanentDrawerLeft() {
         SHOW_CELERY_TASKS && (roles.includes('admin') || !AUTH_ENABLED);
 
     /**
-     * Navigation configuration array
-     * Defines all available routes and their corresponding components
-     * If a route doesn't have an element, it will show the Construction component
+     * Navigation configuration array: all available routes and their components.
      */
     const navs = [
         { id: 1, name: 'Home', path: '/', element: <GlobalHome /> },
@@ -136,130 +127,32 @@ export default function PermanentDrawerLeft() {
         { id: 27, name: 'Collect evidence', path: '/projects/:project_name/evidence', element: <ProjectContextWrapper><EvidenceHub /></ProjectContextWrapper> },
         { id: 29, name: 'Evidence map', path: '/projects/:project_name/evidence-map', element: <ProjectContextWrapper><EvidenceMapPage /></ProjectContextWrapper> },
     ];
-    const theme = useTheme();
-    const autoCollapse = useMediaQuery(theme.breakpoints.down('lg'));
-    const overlayMode = useMediaQuery('(max-width:899px)');
-    // Keep the collapsed/expanded choice across refreshes (localStorage).
-    const COLLAPSED_KEY = 'sidebarCollapsed';
-    const [collapsed, setCollapsed] = useState(() => {
-        const saved = localStorage.getItem(COLLAPSED_KEY);
-        return saved !== null ? saved === 'true' : autoCollapse;
-    });
-    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-    // Once the user collapses/expands by hand, width changes stop overriding
-    // their choice (in particular: no auto-uncollapse when crossing the lg
-    // breakpoint). Mobile overlay still wins while in overlay mode.
-    const [userToggled, setUserToggled] = useState(false);
-    useEffect(() => {
-        if (overlayMode) {
-            setCollapsed(true);
-            setMobileMenuOpen(false);
-            return;
-        }
-        // Respect a saved choice; otherwise follow the breakpoint.
-        if (!userToggled && localStorage.getItem(COLLAPSED_KEY) === null) setCollapsed(autoCollapse);
-        setMobileMenuOpen(false);
-    }, [autoCollapse, overlayMode, userToggled]);
-    useEffect(() => {
-        if (!overlayMode && userToggled) localStorage.setItem(COLLAPSED_KEY, String(collapsed));
-    }, [collapsed, overlayMode, userToggled]);
-    const effectiveWidth = overlayMode ? collapsedWidth : (collapsed ? collapsedWidth : drawerWidth);
-    const isRootPage = location.pathname === '/';
-    const showSidebar = !isRootPage;
-    const layoutSidebarWidth = showSidebar && !overlayMode ? effectiveWidth : 0;
 
-    const contentTheme = React.useMemo(() => {
-        const values = theme.breakpoints.values;
-        return createTheme({
-            ...theme,
-            components: {
-                ...theme.components,
-                MuiDialog: {
-                    styleOverrides: {
-                        paper: {
-                            maxHeight: 'calc(100vh - 48px)',
-                        },
-                    },
-                },
-            },
-            breakpoints: {
-                unit: theme.breakpoints.unit,
-                values: {
-                    xs: values.xs,
-                    sm: values.sm + layoutSidebarWidth,
-                    md: values.md + layoutSidebarWidth,
-                    lg: values.lg + layoutSidebarWidth,
-                    xl: values.xl + layoutSidebarWidth,
-                },
-            },
-        });
-    }, [theme, layoutSidebarWidth]);
-
-    const handleSidebarToggle = () => {
-        if (overlayMode) {
-            setMobileMenuOpen((open) => !open);
-            return;
-        }
-        setUserToggled(true);
-        setCollapsed((c) => !c);
-    };
+    // The one route table, shared by both shells.
+    const routes = (
+        <Routes>
+            {navs.map((nav) => (
+                <Route key={nav.id} path={nav.path} element={nav.element} />
+            ))}
+            {/* Route the protocol-handler /receiver through to the app root. The URI is consumed on
+                boot by PluginInstallProvider (which sets the install modal and strips the query), so
+                no NotFound is shown here. */}
+            <Route path="/receiver" element={<Navigate to="/" replace />} />
+            <Route path="/protocol-receiver" element={<Navigate to="/" replace />} />
+            <Route path='*' element={<NotFound />} />
+        </Routes>
+    );
 
     return (
-        <Box sx={{ display: 'flex', flexDirection: 'row' }}>
+        <>
             <CssBaseline />
-            <TopBar />
-            {showSidebar && (
-                <LeftBar
-                    drawerWidth={effectiveWidth}
-                    expandedDrawerWidth={drawerWidth}
-                    collapsed={overlayMode ? true : collapsed}
-                    mobileOpen={mobileMenuOpen}
-                    onToggle={handleSidebarToggle}
-                    overlayMode={overlayMode}
-                />
+            {uiProfile === 'pilot' ? (
+                <PilotShell>{routes}</PilotShell>
+            ) : (
+                <CurrentShell>{routes}</CurrentShell>
             )}
-            <ThemeProvider key={`content-theme-${layoutSidebarWidth}`} theme={contentTheme}>
-                <Box
-                    component="main"
-                    sx={{
-                        flexGrow: 1,
-                        bgcolor: 'background.default',
-                        p: 3,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'flex-start',
-                        alignItems: isRootPage ? 'center' : 'flex-start',
-                        margin: '0 auto',
-                        width: '100%',
-                        minWidth: 0,
-                        overflow: 'clip',
-                    }}
-                >
-                    <Toolbar className="brand-toolbar" />
-
-                    <Box sx={{width: '100%', maxWidth: isRootPage ? 980 : 'none', mx: isRootPage ? 'auto' : 0}}>
-                        <Routes>
-                            {
-                                navs.map((nav) => {
-                                    return (
-                                        <Route key={nav.id} path={nav.path} element={nav.element} />
-                                    );
-                                })
-                            }
-                            {/* Route the protocol-handler /receiver through to the app root. The
-                                URI is consumed on boot by PluginInstallProvider (which
-                                sets the install modal and strips the query), so no
-                                NotFound is shown here. */}
-                            <Route path="/receiver" element={<Navigate to="/" replace />} />
-                            <Route path="/protocol-receiver" element={<Navigate to="/" replace />} />
-                            <Route path='*' element={<NotFound />} />
-                        </Routes>
-                    </Box>
-
-                </Box>
-            </ThemeProvider>
             <PluginInstallDialog />
             <ProtocolRegisterPrompt />
-        </Box>
+        </>
     );
 }
