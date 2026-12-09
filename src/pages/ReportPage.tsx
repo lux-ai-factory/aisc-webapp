@@ -55,6 +55,7 @@ export default function ReportPage() {
     const [error, setError] = useState<string | null>(null);
     const [generateOpen, setGenerateOpen] = useState(false);
     const [pendingDelete, setPendingDelete] = useState<PastReport | null>(null);
+    const stopping = pendingDelete != null && ['preparing', 'pending'].includes(pendingDelete.status);
     // the dashboard's current widgets, and which of them the report collects
     const [widgets, setWidgets] = useState<GridWidget[]>([]);
     const [pickedWidgetKeys, setPickedWidgetKeys] = useState<Set<string>>(new Set());
@@ -227,10 +228,10 @@ export default function ReportPage() {
         try {
             await deleteReport(pid, pendingDelete.pid);
             setPendingDelete(null);
-            toast.success('Report deleted.', { position: 'bottom-right' });
+            toast.success(stopping ? 'Report discarded.' : 'Report deleted.', { position: 'bottom-right' });
             await refresh();
         } catch {
-            toast.error('Could not delete report.', { position: 'bottom-right' });
+            toast.error(stopping ? 'Could not stop generation.' : 'Could not delete report.', { position: 'bottom-right' });
         } finally {
             setDeleting(false);
         }
@@ -309,18 +310,18 @@ export default function ReportPage() {
                                                     </IconButton>
                                                 </Tooltip>
                                             )}
-                                            <Tooltip title="Delete">
+                                            <Tooltip title={pending ? "Stop generation" : "Delete"}>
                                                 <IconButton
                                                     size="small"
                                                     color="error"
-                                                    aria-label={`Delete ${report.period || 'report'}`}
+                                                    aria-label={`${pending ? 'Stop generating' : 'Delete'} ${report.period || 'report'}`}
                                                     disabled={report.status === 'preparing'}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         setPendingDelete(report);
                                                     }}
                                                 >
-                                                    <Icon fontSize="small">delete</Icon>
+                                                    <Icon fontSize="small">{pending ? 'stop' : 'delete'}</Icon>
                                                 </IconButton>
                                             </Tooltip>
                                         </Box>
@@ -595,7 +596,7 @@ export default function ReportPage() {
                 onClose={() => setPendingDelete(null)}
                 maxWidth="xs"
                 fullWidth
-                title="Delete report"
+                title={stopping ? "Stop generation" : "Delete report"}
                 actions={
                     <>
                         <Button
@@ -613,13 +614,15 @@ export default function ReportPage() {
                             onClick={() => void remove()}
                             sx={{ textTransform: 'none' }}
                         >
-                            {deleting ? 'Deleting...' : 'Delete'}
+                            {stopping ? (deleting ? 'Stopping...' : 'Stop') : (deleting ? 'Deleting...' : 'Delete')}
                         </Button>
                     </>
                 }
             >
                 <Typography>
-                    Delete “{pendingDelete?.period || 'Report'}”? This cannot be undone.
+                    {stopping
+                        ? `Stop generating “${pendingDelete?.period || 'Report'}”? This report will be discarded.`
+                        : `Delete “${pendingDelete?.period || 'Report'}”? This cannot be undone.`}
                 </Typography>
             </AppDialog>
         </Box>

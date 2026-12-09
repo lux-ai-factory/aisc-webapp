@@ -534,11 +534,12 @@ describe('ReportPage', () => {
                 const buttons = generateButtons();
                 buttons[buttons.length - 1].click();
             });
-            const deleteButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Delete Report"]');
+            const deleteButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Stop generating Report"]');
             expect(exportEvaluationCharts).toHaveBeenCalled();
             expect(document.body.textContent).toContain('Generating…');
             expect(document.body.textContent).not.toContain('Generating report…');
             expect(deleteButton()?.disabled).toBe(true);
+            expect(deleteButton()?.textContent).toBe('stop');
             expect(document.querySelector('button[aria-label="Download Report"]')).toBeNull();
             await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
             expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -546,13 +547,15 @@ describe('ReportPage', () => {
             expect(submitted).toBe(false);
             await act(async () => finish());
             expect(submitted).toBe(true);
-            expect(document.querySelectorAll('button[aria-label="Delete Report"]')).toHaveLength(1);
+            expect(document.querySelectorAll('button[aria-label="Stop generating Report"]')).toHaveLength(1);
             expect(deleteButton()?.disabled).toBe(false);
+            expect(deleteButton()?.textContent).toBe('stop');
             expect(document.body.textContent).toContain('Generating…');
             completed = true;
             await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
             expect(document.body.textContent).not.toContain('Generating…');
             expect(document.querySelector('button[aria-label="Download Report"]')).not.toBeNull();
+            expect(document.querySelector('button[aria-label="Delete Report"]')?.textContent).toBe('delete');
         } finally {
             vi.useRealTimers();
         }
@@ -570,7 +573,7 @@ describe('ReportPage', () => {
         });
         expect(document.body.textContent).toContain('Chart preparation failed');
         expect(document.body.textContent).not.toContain('Generating…');
-        expect(document.querySelector('button[aria-label="Delete Report"]')).toBeNull();
+        expect(document.querySelector('button[aria-label="Stop generating Report"]')).toBeNull();
         expect(document.querySelector('button[aria-label="Delete 2026-Q3"]')).not.toBeNull();
     });
 
@@ -661,6 +664,19 @@ describe('ReportPage', () => {
         expect(document.body.querySelector('button[aria-label="Download P9"]')).toBeNull();
         // the card carries a chip per selected evaluation (short pid)
         expect(text).toContain('e1e1e1e1');
+        const stop = document.querySelector<HTMLButtonElement>('button[aria-label="Stop generating P9"]');
+        expect(stop?.textContent).toBe('stop');
+        await act(async () => stop!.click());
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Stop generation');
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('This report will be discarded.');
+        const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+            .find(item => item.textContent?.trim() === label)!;
+        await act(async () => button('Cancel').click());
+        expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+        await act(async () => stop!.click());
+        await act(async () => button('Stop').click());
+        expect(vi.mocked(fetch).mock.calls.some(([url, init]) =>
+            String(url).endsWith('/reports/r1') && init?.method === 'DELETE')).toBe(true);
     });
 });
 
