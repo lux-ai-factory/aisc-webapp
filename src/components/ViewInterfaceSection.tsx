@@ -1,7 +1,8 @@
 /**
  * View / Interface — the in-app control for the two presentation/workflow profiles.
  *
- * - Look (`uiProfile`): Current | Pilot — a per-user preference.
+ * - Look (`uiProfile`): Standard | Guided — a per-user preference.
+ *   Standard is the app shell (left navigation); Guided is the assessment/landing look.
  * - Assessment mode (`assessmentMode`): Runner | Compliance — a per-project preference.
  *
  * Both are client-side preferences (localStorage via `UiModeProvider`); toggling re-renders the
@@ -50,8 +51,8 @@ export default function ViewInterfaceSection() {
                         onChange={onLook}
                         aria-label="Interface look"
                     >
-                        <ToggleButton value="current">Current</ToggleButton>
-                        <ToggleButton value="pilot">Pilot</ToggleButton>
+                        <ToggleButton value="app">Standard</ToggleButton>
+                        <ToggleButton value="assessment">Guided</ToggleButton>
                     </ToggleButtonGroup>
                 </Box>
 

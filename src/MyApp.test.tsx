@@ -36,11 +36,11 @@ vi.mock('./context/ProjectContext', () => ({
 }));
 
 // The chrome is not under test here; render it as a passthrough so Routes mount.
-vi.mock('./components/CurrentShell', () => ({
+vi.mock('./components/AppShell', () => ({
     default: ({ children }: { children: React.ReactNode }) => <div data-testid="current-shell">{children}</div>,
 }));
-vi.mock('./components/PilotShell', () => ({
-    default: ({ children }: { children: React.ReactNode }) => <div data-testid="pilot-shell">{children}</div>,
+vi.mock('./components/AssessmentShell', () => ({
+    default: ({ children }: { children: React.ReactNode }) => <div data-testid="assessment-shell">{children}</div>,
 }));
 
 let container: HTMLElement;
@@ -81,23 +81,23 @@ async function render(path: string) {
     await act(async () => {});
 }
 
-describe('MyApp — pilot-flow pages get the LIST scope', () => {
-    it('wraps a pilot-flow page (logs) in .list-page under uiProfile=pilot', async () => {
-        window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+describe('MyApp — assessment-flow pages get the assessment scope', () => {
+    it('wraps a assessment-flow page (logs) in .assessment-page under uiProfile=assessment', async () => {
+        window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
         await render('/projects/demo/logs');
-        expect(document.querySelector('[data-testid="pilot-shell"]')).toBeTruthy();
-        expect(document.querySelector('.list-page')).toBeTruthy();
+        expect(document.querySelector('[data-testid="assessment-shell"]')).toBeTruthy();
+        expect(document.querySelector('.assessment-page')).toBeTruthy();
     });
 
-    it('does not wrap an eval-running page under uiProfile=pilot', async () => {
-        window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    it('does not wrap an eval-running page under uiProfile=assessment', async () => {
+        window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
         await render('/projects/demo/start-eval');
-        expect(document.querySelector('.list-page')).toBeNull();
+        expect(document.querySelector('.assessment-page')).toBeNull();
     });
 
     it('does not wrap anything under the default (current) profile', async () => {
         await render('/projects/demo/logs');
         expect(document.querySelector('[data-testid="current-shell"]')).toBeTruthy();
-        expect(document.querySelector('.list-page')).toBeNull();
+        expect(document.querySelector('.assessment-page')).toBeNull();
     });
 });

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
-import PilotShell from './PilotShell';
+import AssessmentShell from './AssessmentShell';
 import ViewInterfaceSection from './ViewInterfaceSection';
 import { UiModeProvider, useUiMode } from '../context/UiModeContext';
 
@@ -37,10 +37,10 @@ function Harness() {
     const { uiProfile } = useUiMode();
     return (
         <>
-            {uiProfile === 'pilot' ? (
-                <PilotShell>
+            {uiProfile === 'assessment' ? (
+                <AssessmentShell>
                     <span data-testid="page">same-page</span>
-                </PilotShell>
+                </AssessmentShell>
             ) : (
                 <div data-testid="current-shell">
                     <span data-testid="page">same-page</span>
@@ -88,35 +88,35 @@ async function render() {
 }
 
 describe('live shell switch', () => {
-    it('starts on the current shell (default) with the same page content', async () => {
+    it('starts on the standard shell (default) with the same page content', async () => {
         await render();
         expect(document.querySelector('[data-testid="current-shell"]')).toBeTruthy();
-        expect(document.querySelector('.pilot-shell')).toBeNull();
+        expect(document.querySelector('.assessment-shell')).toBeNull();
         expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('same-page');
     });
 
-    it('swaps to the pilot shell live, without a reload, and back again', async () => {
+    it('swaps to the assessment shell live, without a reload, and back again', async () => {
         await render();
 
         await act(async () => {
-            buttonByText('Pilot')?.click();
+            buttonByText('Guided')?.click();
         });
         await act(async () => {});
 
-        // pilot chrome present, current chrome gone; same page content; html mirrored; persisted
-        expect(document.querySelector('.pilot-shell')).toBeTruthy();
+        // assessment chrome present, current chrome gone; same page content; html mirrored; persisted
+        expect(document.querySelector('.assessment-shell')).toBeTruthy();
         expect(document.querySelector('[data-testid="current-shell"]')).toBeNull();
         expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('same-page');
-        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('pilot');
-        expect(window.localStorage.getItem('aisc.uiProfile.v1')).toBe('pilot');
+        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('assessment');
+        expect(window.localStorage.getItem('aisc.uiProfile.v1')).toBe('assessment');
 
         await act(async () => {
-            buttonByText('Current')?.click();
+            buttonByText('Standard')?.click();
         });
         await act(async () => {});
 
         expect(document.querySelector('[data-testid="current-shell"]')).toBeTruthy();
-        expect(document.querySelector('.pilot-shell')).toBeNull();
-        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('current');
+        expect(document.querySelector('.assessment-shell')).toBeNull();
+        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('app');
     });
 });

@@ -22,7 +22,7 @@ import {
     complianceFlow,
     persistAssessmentMode,
     persistUiProfile,
-    pilotShell,
+    assessmentShell,
     resolveAssessmentMode,
     resolveUiProfile,
     type AssessmentMode,
@@ -32,8 +32,8 @@ import {
 type UiModeContextType = {
     uiProfile: UiProfile;
     assessmentMode: AssessmentMode;
-    /** True when the pilot look is selected (the shell swap lands in a later increment). */
-    pilotShell: boolean;
+    /** True when the assessment (guided) look is selected; the shell swap. */
+    assessmentShell: boolean;
     /** True when the compliance workflow (a superset of runner) is selected. */
     complianceFlow: boolean;
     /** The project the assessmentMode is (or would be) stored under, if any. */
@@ -46,9 +46,9 @@ const UiModeContext = createContext<UiModeContextType | undefined>(undefined);
 
 /** The value used when no provider is present (e.g. a component rendered standalone in a test). */
 const FALLBACK_UI_MODE: UiModeContextType = {
-    uiProfile: 'current',
+    uiProfile: 'app',
     assessmentMode: 'runner',
-    pilotShell: false,
+    assessmentShell: false,
     complianceFlow: false,
     projectId: null,
     setUiProfile: () => {},
@@ -90,7 +90,7 @@ export function UiModeProvider({ children }: { children: ReactNode }) {
             value={{
                 uiProfile,
                 assessmentMode,
-                pilotShell: pilotShell(uiProfile),
+                assessmentShell: assessmentShell(uiProfile),
                 complianceFlow: complianceFlow(assessmentMode),
                 projectId: projectUUID,
                 setUiProfile,

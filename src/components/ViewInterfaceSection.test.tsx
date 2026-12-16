@@ -65,20 +65,20 @@ describe('View / Interface section', () => {
         expect(text).toContain('Look');
         expect(text).toContain('Assessment mode');
 
-        expect(buttonByText('Current')?.getAttribute('aria-pressed')).toBe('true');
+        expect(buttonByText('Standard')?.getAttribute('aria-pressed')).toBe('true');
         expect(buttonByText('Runner')?.getAttribute('aria-pressed')).toBe('true');
     });
 
     it('switches the look live and persists it per user', async () => {
         await render();
         await act(async () => {
-            buttonByText('Pilot')?.click();
+            buttonByText('Guided')?.click();
         });
         await act(async () => {});
 
-        expect(window.localStorage.getItem('aisc.uiProfile.v1')).toBe('pilot');
-        expect(buttonByText('Pilot')?.getAttribute('aria-pressed')).toBe('true');
-        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('pilot');
+        expect(window.localStorage.getItem('aisc.uiProfile.v1')).toBe('assessment');
+        expect(buttonByText('Guided')?.getAttribute('aria-pressed')).toBe('true');
+        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('assessment');
     });
 
     it('switches the assessment mode live and persists it per project', async () => {
@@ -94,10 +94,10 @@ describe('View / Interface section', () => {
     });
 
     it('honours a stored override on boot', async () => {
-        window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+        window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
         window.localStorage.setItem('aisc.assessmentMode.v1.p1', 'compliance');
         await render();
-        expect(buttonByText('Pilot')?.getAttribute('aria-pressed')).toBe('true');
+        expect(buttonByText('Guided')?.getAttribute('aria-pressed')).toBe('true');
         expect(buttonByText('Compliance')?.getAttribute('aria-pressed')).toBe('true');
     });
 });

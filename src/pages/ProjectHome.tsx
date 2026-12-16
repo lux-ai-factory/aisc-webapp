@@ -19,7 +19,7 @@ interface Section {
 /** Project overview: AI card, qualification, coverage, ratios, sandbox readiness. */
 const ProjectHome = () => {
     const { projectUUID: pid, projectName } = useProject();
-    const { pilotShell, complianceFlow } = useUiMode();
+    const { assessmentShell, complianceFlow } = useUiMode();
     const [overview, setOverview] = useState<OverviewData | null>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -168,40 +168,40 @@ const ProjectHome = () => {
                     Overview
                 </Typography>
             </Box>
-            {pilotShell ? (complianceFlow && steps.length === 4 ? (
-                <div className="list-landing">
-                    <h2 className="list-landing-title">Plan the assessment</h2>
-                    <div className="list-landing-plan">
+            {assessmentShell ? (complianceFlow && steps.length === 4 ? (
+                <div className="assessment-landing">
+                    <h2 className="assessment-landing-title">Plan the assessment</h2>
+                    <div className="assessment-landing-plan">
                         {steps.slice(0, 3).map((s, i) => (
                             <React.Fragment key={s.n}>
-                                {i > 0 && <div className="list-arrow" aria-hidden="true" />}
-                                <Link className="list-step" to={s.to}>
-                                    <span className="list-step-svc">{s.svc}</span>
+                                {i > 0 && <div className="assessment-arrow" aria-hidden="true" />}
+                                <Link className="assessment-step" to={s.to}>
+                                    <span className="assessment-step-svc">{s.svc}</span>
                                     <h3>{s.n}. {s.title}</h3>
                                     <p>{s.body}</p>
-                                    <span className="list-step-open">Open →</span>
+                                    <span className="assessment-step-open">Open →</span>
                                 </Link>
                             </React.Fragment>
                         ))}
                     </div>
-                    <div className="list-down" aria-hidden="true" />
-                    <Link className="list-step list-step--sandbox" to={`${base}/sandbox`}>
-                        <span className="list-step-svc">Evidence</span>
+                    <div className="assessment-down" aria-hidden="true" />
+                    <Link className="assessment-step assessment-step--sandbox" to={`${base}/sandbox`}>
+                        <span className="assessment-step-svc">Evidence</span>
                         <h3>4. AI Assessment Sandbox</h3>
                         <p>Answer the checklists, run the tests, see the results and compose the report, in one place.</p>
-                        <span className="list-step-open">Open →</span>
+                        <span className="assessment-step-open">Open →</span>
                     </Link>
                 </div>
                 ) : (
-                    <div className="list-landing">
-                        <h2 className="list-landing-title">Assess the AI system</h2>
-                        <div className="list-run-steps">
+                    <div className="assessment-landing">
+                        <h2 className="assessment-landing-title">Assess the AI system</h2>
+                        <div className="assessment-run-steps">
                             {runnerSteps.map((s) => (
-                                <Link key={s.n} className="list-step" to={s.to}>
-                                    <span className="list-step-svc">{s.svc}</span>
+                                <Link key={s.n} className="assessment-step" to={s.to}>
+                                    <span className="assessment-step-svc">{s.svc}</span>
                                     <h3>{s.n}. {s.title}</h3>
                                     <p>{s.body}</p>
-                                    <span className="list-step-open">Open →</span>
+                                    <span className="assessment-step-open">Open →</span>
                                 </Link>
                             ))}
                         </div>

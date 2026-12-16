@@ -30,7 +30,7 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -66,17 +66,17 @@ async function render() {
     await act(async () => {});
 }
 
-describe('GlobalHome — LIST project list', () => {
+describe('GlobalHome — assessment project list', () => {
     it('shows centred project cards and a Create project affordance', async () => {
         await render();
-        expect(document.querySelector('.list-home')).toBeTruthy();
-        expect(document.querySelectorAll('.list-project').length).toBe(2);
+        expect(document.querySelector('.assessment-home')).toBeTruthy();
+        expect(document.querySelectorAll('.assessment-project').length).toBe(2);
         expect(document.body.textContent).toContain('demo');
         const create = Array.from(document.querySelectorAll('button')).find((b) =>
             (b.textContent ?? '').includes('Create project'),
         );
         expect(create).toBeTruthy();
-        const first = document.querySelector('.list-project') as HTMLAnchorElement;
+        const first = document.querySelector('.assessment-project') as HTMLAnchorElement;
         expect(first.getAttribute('href')).toContain('/projects/');
     });
 });

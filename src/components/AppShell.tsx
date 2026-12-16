@@ -1,7 +1,7 @@
 /**
- * CurrentShell — the default webapp chrome (permanent left drawer under the TopBar).
+ * AppShell — the default webapp chrome (permanent left drawer under the TopBar).
  *
- * Rendered when `uiProfile === 'current'`. Provides the chrome only; the route table lives in
+ * Rendered when `uiProfile === 'app'`. Provides the chrome only; the route table lives in
  * `MyApp` and is passed as `children`, so the same routes render under whichever shell is selected.
  */
 import Box from '@mui/material/Box';
@@ -18,7 +18,7 @@ import TopBar from './TopBar';
 const drawerWidth = 320;
 const collapsedWidth = 72;
 
-export default function CurrentShell({ children }: { children: React.ReactNode }) {
+export default function AppShell({ children }: { children: React.ReactNode }) {
     const location = useLocation();
     const theme = useTheme();
     const autoCollapse = useMediaQuery(theme.breakpoints.down('lg'));

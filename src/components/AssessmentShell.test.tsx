@@ -35,12 +35,12 @@ vi.mock('../context/ProjectContext', () => ({
 }));
 
 // The shell reads these at module scope, so stub them before the dynamic import.
-let PilotShell: (props: { children: React.ReactNode }) => React.ReactElement;
+let AssessmentShell: (props: { children: React.ReactNode }) => React.ReactElement;
 
 beforeAll(async () => {
     vi.stubEnv('VITE_SHOW_CELERY_TASKS', 'true');
     vi.stubEnv('VITE_AUTH_ENABLED', 'true');
-    PilotShell = (await import('./PilotShell')).default;
+    AssessmentShell = (await import('./AssessmentShell')).default;
 });
 
 let container: HTMLElement;
@@ -64,24 +64,24 @@ async function render(path = '/projects/demo/overview') {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={[path]}>
-                <PilotShell>
+                <AssessmentShell>
                     <div data-testid="page">page-content</div>
-                </PilotShell>
+                </AssessmentShell>
             </MemoryRouter>,
         );
     });
     await act(async () => {});
 }
 
-describe('PilotShell', () => {
+describe('AssessmentShell', () => {
     it('renders the branded topbar + Manage and no left sidebar, with the page inside', async () => {
         await render();
-        expect(document.querySelector('.pilot-shell')).toBeTruthy();
-        expect(document.querySelector('.pilot-topbar')).toBeTruthy();
-        expect(document.querySelector('.pilot-title')?.textContent).toContain(
+        expect(document.querySelector('.assessment-shell')).toBeTruthy();
+        expect(document.querySelector('.assessment-topbar')).toBeTruthy();
+        expect(document.querySelector('.assessment-title')?.textContent).toContain(
             'AI Assessment Sandbox Configurator',
         );
-        expect(document.querySelector('.pilot-manage')).toBeTruthy();
+        expect(document.querySelector('.assessment-manage')).toBeTruthy();
         expect(document.querySelector('.MuiDrawer-root')).toBeNull();
         expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('page-content');
         expect(document.body.textContent).toContain('alice');
@@ -89,7 +89,7 @@ describe('PilotShell', () => {
 
     it('links Manage entries to the existing project routes', async () => {
         await render();
-        const links = Array.from(document.querySelectorAll('.pilot-menu a')) as HTMLAnchorElement[];
+        const links = Array.from(document.querySelectorAll('.assessment-menu a')) as HTMLAnchorElement[];
         const hrefs = links.map((a) => a.getAttribute('href'));
         expect(hrefs).toContain('/projects/demo/overview');
         expect(hrefs).toContain('/projects/demo/settings#components');
@@ -110,7 +110,7 @@ describe('PilotShell', () => {
 
     it('shows the back link and Manage only inside a project', async () => {
         await render('/');
-        expect(document.querySelector('.pilot-back')).toBeNull();
-        expect(document.querySelector('.pilot-manage')).toBeNull();
+        expect(document.querySelector('.assessment-back')).toBeNull();
+        expect(document.querySelector('.assessment-manage')).toBeNull();
     });
 });

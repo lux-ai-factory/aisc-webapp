@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
-import CurrentShell from './CurrentShell';
+import AppShell from './AppShell';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,23 +45,23 @@ async function render(path: string) {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={[path]}>
-                <CurrentShell>
+                <AppShell>
                     <div data-testid="page">page-content</div>
-                </CurrentShell>
+                </AppShell>
             </MemoryRouter>,
         );
     });
     await act(async () => {});
 }
 
-describe('CurrentShell', () => {
+describe('AppShell', () => {
     it('renders TopBar + LeftBar and the page inside, off the root', async () => {
         await render('/projects/demo/overview');
         expect(document.querySelector('[data-testid="topbar"]')).toBeTruthy();
         expect(document.querySelector('[data-testid="leftbar"]')).toBeTruthy();
         expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('page-content');
-        // no pilot chrome
-        expect(document.querySelector('.pilot-shell')).toBeNull();
+        // no assessment chrome
+        expect(document.querySelector('.assessment-shell')).toBeNull();
     });
 
     it('hides the sidebar on the root page', async () => {

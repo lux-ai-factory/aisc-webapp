@@ -32,9 +32,9 @@ import LogsPage from "./pages/LogsPage.tsx";
 import RiskRegister from "./pages/RiskRegister.tsx";
 import EvidenceHub from "./pages/EvidenceHub.tsx";
 import EvidenceMapPage from "./pages/EvidenceMapPage.tsx";
-import CurrentShell from './components/CurrentShell.tsx';
-import PilotShell from './components/PilotShell.tsx';
-import ListPage from './components/ListPage.tsx';
+import AppShell from './components/AppShell.tsx';
+import AssessmentShell from './components/AssessmentShell.tsx';
+import AssessmentPage from './components/AssessmentPage.tsx';
 import './App.css';
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
@@ -81,7 +81,7 @@ const ProjectContextWrapper: React.FC<ProjectContextWrapperProps> = ({ children 
  * Main application component.
  *
  * Builds the one route table (shared by both shells) and selects the chrome by `uiProfile`:
- * `pilot` renders {@link PilotShell}, anything else renders {@link CurrentShell}. The route table is
+ * `assessment` renders {@link AssessmentShell}, anything else renders {@link AppShell}. The route table is
  * identical across profiles, so switching the profile swaps only the shell — no reload, no route
  * change (I4).
  */
@@ -105,28 +105,28 @@ export default function PermanentDrawerLeft() {
         {
             id: 4, name: 'Settings', path: '/projects/:project_name/settings', element: (
                 <ProjectContextWrapper>
-                    <ListPage><SettingsPage /></ListPage>
+                    <AssessmentPage><SettingsPage /></AssessmentPage>
                 </ProjectContextWrapper>
             )
         },
-        { id: 32, name: 'Catalogue', path: '/projects/:project_name/catalogue', element: <ProjectContextWrapper><ListPage><CataloguePage /></ListPage></ProjectContextWrapper> },
-        { id: 5, name: 'Plugins', path: '/projects/:project_name/plugins', element: <ProjectContextWrapper><ListPage><Plugins /></ListPage></ProjectContextWrapper> },
+        { id: 32, name: 'Catalogue', path: '/projects/:project_name/catalogue', element: <ProjectContextWrapper><AssessmentPage><CataloguePage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 5, name: 'Plugins', path: '/projects/:project_name/plugins', element: <ProjectContextWrapper><AssessmentPage><Plugins /></AssessmentPage></ProjectContextWrapper> },
         { id: 6, name: 'Plugin Config', path: '/projects/:project_name/plugins/:plugin_name', element: <ProjectContextWrapper><PluginConfig /></ProjectContextWrapper> },
         { id: 7, name: 'Plugin Start Evaluation', path: '/projects/:project_name/plugins/evaluation', element: <ProjectContextWrapper><PluginStartEvaluation /></ProjectContextWrapper> },
         { id: 8, name: 'Plugin Evaluations', path: '/projects/:project_name/plugins/evaluations', element: <ProjectContextWrapper><PluginEvaluations /></ProjectContextWrapper> },
         { id: 9, name: 'Plugin Evaluation Measurements', path: '/projects/:project_name/plugins/evaluations/:evaluation_uuid', element: <ProjectContextWrapper><PluginEvaluationMeasurements /></ProjectContextWrapper> },
         { id: 10, name: 'Plugin Evaluations Tasks', path: '/projects/:project_name/plugins/evaluations/tasks', element: <ProjectContextWrapper><PluginEvaluationsTasks /></ProjectContextWrapper> },
         ...(showMonitoring ? [{ id: 12, name: 'Tasks', path: '/projects/:project_name/tasks', element: <ProjectContextWrapper><CeleryTasks /></ProjectContextWrapper> }] : []),
-        { id: 20, name: 'Qualification', path: '/projects/:project_name/qualification', element: <ProjectContextWrapper><ListPage><QualificationPage /></ListPage></ProjectContextWrapper> },
-        { id: 26, name: 'Control objectives', path: '/projects/:project_name/control-objectives', element: <ProjectContextWrapper><ListPage><ControlObjectivesPage /></ListPage></ProjectContextWrapper> },
-        { id: 28, name: 'Risk register', path: '/projects/:project_name/risks', element: <ProjectContextWrapper><ListPage><RiskRegister /></ListPage></ProjectContextWrapper> },
-        { id: 21, name: 'Checklists', path: '/projects/:project_name/checklists', element: <ProjectContextWrapper><ListPage><ChecklistsPage /></ListPage></ProjectContextWrapper> },
+        { id: 20, name: 'Qualification', path: '/projects/:project_name/qualification', element: <ProjectContextWrapper><AssessmentPage><QualificationPage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 26, name: 'Control objectives', path: '/projects/:project_name/control-objectives', element: <ProjectContextWrapper><AssessmentPage><ControlObjectivesPage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 28, name: 'Risk register', path: '/projects/:project_name/risks', element: <ProjectContextWrapper><AssessmentPage><RiskRegister /></AssessmentPage></ProjectContextWrapper> },
+        { id: 21, name: 'Checklists', path: '/projects/:project_name/checklists', element: <ProjectContextWrapper><AssessmentPage><ChecklistsPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 22, name: 'Sandbox', path: '/projects/:project_name/sandbox', element: <ProjectContextWrapper><SandboxPage /></ProjectContextWrapper> },
         { id: 23, name: 'Dashboard', path: '/projects/:project_name/dashboard', element: <ProjectContextWrapper><DashboardPage /></ProjectContextWrapper> },
         { id: 24, name: 'Report', path: '/projects/:project_name/report', element: <ProjectContextWrapper><ReportPage /></ProjectContextWrapper> },
-        { id: 25, name: 'Logs', path: '/projects/:project_name/logs', element: <ProjectContextWrapper><ListPage><LogsPage /></ListPage></ProjectContextWrapper> },
+        { id: 25, name: 'Logs', path: '/projects/:project_name/logs', element: <ProjectContextWrapper><AssessmentPage><LogsPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 27, name: 'Collect evidence', path: '/projects/:project_name/evidence', element: <ProjectContextWrapper><EvidenceHub /></ProjectContextWrapper> },
-        { id: 29, name: 'Evidence map', path: '/projects/:project_name/evidence-map', element: <ProjectContextWrapper><ListPage><EvidenceMapPage /></ListPage></ProjectContextWrapper> },
+        { id: 29, name: 'Evidence map', path: '/projects/:project_name/evidence-map', element: <ProjectContextWrapper><AssessmentPage><EvidenceMapPage /></AssessmentPage></ProjectContextWrapper> },
     ];
 
     // The one route table, shared by both shells.
@@ -147,10 +147,10 @@ export default function PermanentDrawerLeft() {
     return (
         <>
             <CssBaseline />
-            {uiProfile === 'pilot' ? (
-                <PilotShell>{routes}</PilotShell>
+            {uiProfile === 'assessment' ? (
+                <AssessmentShell>{routes}</AssessmentShell>
             ) : (
-                <CurrentShell>{routes}</CurrentShell>
+                <AppShell>{routes}</AppShell>
             )}
             <PluginInstallDialog />
             <ProtocolRegisterPrompt />

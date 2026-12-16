@@ -1,5 +1,5 @@
 /**
- * Create-project affordance for the LIST (pilot) shell, where the uni `TopBar` (and its Add-project
+ * Create-project affordance for the assessment shell, where the standard `TopBar` (and its Add-project
  * button) is not shown. Opens the same Add-project wizard and reuses the one creation path.
  */
 import { useState } from 'react';
@@ -26,7 +26,7 @@ export default function AddProjectButton({ label = 'Create project' }: { label?:
 
     return (
         <>
-            <button type="button" className="list-newbtn" onClick={() => setOpen(true)}>
+            <button type="button" className="assessment-newbtn" onClick={() => setOpen(true)}>
                 {label}
             </button>
             <AddProjectWizard open={open} onClose={() => setOpen(false)} onFinish={onFinish} />

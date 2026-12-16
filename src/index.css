@@ -218,15 +218,15 @@ h1, h2, h3, h4 {
 }
 
 /* ============================================================================
- * LIST style (pilot): the launcher's landing, project list and nested uni embed.
+ * The assessment look: the launcher's landing, project list and the nested embedded app.
  * Tokens/fonts come from :root above.
  * ==========================================================================*/
 
 /* ---- landing: plan steps 1-3 with arrows, then a downward connector to step 4 ---- */
-.list-landing {
+.assessment-landing {
   margin-bottom: 32px;
 }
-.list-landing-title {
+.assessment-landing-title {
   font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
   font-size: 16px;
   font-weight: 600;
@@ -235,15 +235,15 @@ h1, h2, h3, h4 {
   color: var(--heading);
   margin: 0 0 22px;
 }
-.list-landing-plan {
+.assessment-landing-plan {
   display: grid;
   grid-template-columns: 1fr var(--gutter) 1fr var(--gutter) 1fr;
   align-items: stretch;
 }
-.list-arrow {
+.assessment-arrow {
   position: relative;
 }
-.list-arrow::before {
+.assessment-arrow::before {
   content: "";
   position: absolute;
   top: 50%;
@@ -252,7 +252,7 @@ h1, h2, h3, h4 {
   border-top: 3px solid var(--border-strong);
   transform: translateY(-50%);
 }
-.list-arrow::after {
+.assessment-arrow::after {
   content: "";
   position: absolute;
   top: 50%;
@@ -264,11 +264,11 @@ h1, h2, h3, h4 {
   border-bottom: 8px solid transparent;
   border-left: 13px solid var(--border-strong);
 }
-.list-down {
+.assessment-down {
   position: relative;
   height: 50px;
 }
-.list-down::before {
+.assessment-down::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -277,7 +277,7 @@ h1, h2, h3, h4 {
   border-left: 3px solid var(--border-strong);
   transform: translateX(-50%);
 }
-.list-down::after {
+.assessment-down::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -289,7 +289,7 @@ h1, h2, h3, h4 {
   border-right: 8px solid transparent;
   border-top: 13px solid var(--border-strong);
 }
-.list-step {
+.assessment-step {
   position: relative;
   overflow: hidden;
   display: flex;
@@ -301,7 +301,7 @@ h1, h2, h3, h4 {
   text-decoration: none;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
-.list-step::before {
+.assessment-step::before {
   content: "";
   position: absolute;
   top: 0;
@@ -313,15 +313,15 @@ h1, h2, h3, h4 {
   transform-origin: left;
   transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
-.list-step:hover::before {
+.assessment-step:hover::before {
   transform: scaleX(1);
 }
-.list-step:hover {
+.assessment-step:hover {
   border-color: var(--primary);
   transform: translateY(-3px);
   box-shadow: 0 10px 28px rgba(12, 18, 60, 0.09);
 }
-.list-step-svc {
+.assessment-step-svc {
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 500;
@@ -329,7 +329,7 @@ h1, h2, h3, h4 {
   text-transform: uppercase;
   color: var(--faint);
 }
-.list-step h3 {
+.assessment-step h3 {
   margin: 16px 0 8px;
   font-size: 22px;
   font-weight: 600;
@@ -337,12 +337,12 @@ h1, h2, h3, h4 {
   line-height: 1.24;
   color: var(--heading);
 }
-.list-step p {
+.assessment-step p {
   margin: 0;
   color: var(--muted);
   font-size: 15px;
 }
-.list-step-open {
+.assessment-step-open {
   margin-top: auto;
   padding-top: 18px;
   font-family: var(--mono);
@@ -352,35 +352,35 @@ h1, h2, h3, h4 {
   text-transform: uppercase;
   color: var(--primary);
 }
-.list-step--sandbox {
+.assessment-step--sandbox {
   padding: 34px 36px 30px;
 }
-.list-step--sandbox::before {
+.assessment-step--sandbox::before {
   background: var(--accent);
 }
-.list-step--sandbox:hover {
+.assessment-step--sandbox:hover {
   border-color: var(--accent);
 }
-.list-step--sandbox .list-step-open {
+.assessment-step--sandbox .assessment-step-open {
   color: var(--accent);
 }
-.list-step--sandbox h3 {
+.assessment-step--sandbox h3 {
   font-size: 28px;
 }
-.list-run-steps {
+.assessment-run-steps {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 22px;
 }
 
 @media (max-width: 820px) {
-  .list-landing-plan {
+  .assessment-landing-plan {
     grid-template-columns: 1fr;
   }
-  .list-arrow {
+  .assessment-arrow {
     height: 34px;
   }
-  .list-arrow::before {
+  .assessment-arrow::before {
     top: 0;
     bottom: 12px;
     left: 50%;
@@ -389,7 +389,7 @@ h1, h2, h3, h4 {
     border-left: 3px solid var(--border-strong);
     transform: translateX(-50%);
   }
-  .list-arrow::after {
+  .assessment-arrow::after {
     top: auto;
     bottom: 0;
     right: auto;
@@ -402,12 +402,12 @@ h1, h2, h3, h4 {
   }
 }
 
-/* ---- project list (pilot index) ---- */
-.list-home {
+/* ---- project list (assessment index) ---- */
+.assessment-home {
   max-width: 1100px;
   margin: 0 auto;
 }
-.list-home-head {
+.assessment-home-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -415,7 +415,7 @@ h1, h2, h3, h4 {
   margin-bottom: 28px;
   flex-wrap: wrap;
 }
-.list-home-title {
+.assessment-home-title {
   margin: 0;
   font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
   font-size: 16px;
@@ -424,12 +424,12 @@ h1, h2, h3, h4 {
   text-transform: uppercase;
   color: var(--heading);
 }
-.list-projects {
+.assessment-projects {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 22px;
 }
-.list-project {
+.assessment-project {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -440,22 +440,22 @@ h1, h2, h3, h4 {
   text-decoration: none;
   transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
 }
-.list-project:hover {
+.assessment-project:hover {
   border-color: var(--primary);
   transform: translateY(-2px);
   box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
 }
-.list-project-slug {
+.assessment-project-slug {
   color: var(--primary);
 }
-.list-project-name {
+.assessment-project-name {
   margin: 0;
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--heading);
 }
-.list-empty {
+.assessment-empty {
   padding: 52px;
   border: 1px dashed var(--border-strong);
   background: transparent;
@@ -463,7 +463,7 @@ h1, h2, h3, h4 {
   font-size: 16px;
   text-align: center;
 }
-.list-newbtn {
+.assessment-newbtn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -478,20 +478,20 @@ h1, h2, h3, h4 {
   text-transform: uppercase;
   cursor: pointer;
 }
-.list-newbtn:hover {
+.assessment-newbtn:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
 }
 
-/* ---- nested uni app ("app in an app") ---- */
-.pilot-uni-embed {
+/* ---- nested app ("app in an app") ---- */
+.assessment-embed {
   display: flex;
   align-items: stretch;
   border: 1px solid var(--border);
   background: var(--panel);
   min-height: 72vh;
 }
-.pilot-uni-content {
+.assessment-embed-content {
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -503,32 +503,32 @@ h1, h2, h3, h4 {
 }
 
 /* ============================================================================
- * LIST page styling — the pilot-flow pages, only under uiProfile=pilot.
- * `ListPage` adds `.list-page`; the current profile never gets it.
+ * Assessment page styling — the assessment-flow pages, only under uiProfile=assessment.
+ * `AssessmentPage` adds `.assessment-page`; the standard profile never gets it.
  * ==========================================================================*/
 
-.list-page {
+.assessment-page {
   width: 100%;
 }
 
 /* Headers: MuseoModerno titles, mono uppercase section labels. */
-.list-page .page-header-title,
-.list-page h4,
-.list-page h5 {
+.assessment-page .page-header-title,
+.assessment-page h4,
+.assessment-page h5 {
   font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
   color: var(--heading);
   letter-spacing: -0.01em;
 }
-.list-page h6,
-.list-page .MuiTypography-overline {
+.assessment-page h6,
+.assessment-page .MuiTypography-overline {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--muted);
 }
 
-/* Buttons: square, mono uppercase, LIST primary. */
-.list-page .MuiButton-root {
+/* Buttons: square, mono uppercase, assessment primary. */
+.assessment-page .MuiButton-root {
   border-radius: 0;
   text-transform: uppercase;
   font-family: var(--mono);
@@ -536,79 +536,79 @@ h1, h2, h3, h4 {
   font-weight: 500;
   letter-spacing: 0.06em;
 }
-.list-page .gradient-btn {
+.assessment-page .gradient-btn {
   background: var(--primary) !important;
   box-shadow: none !important;
 }
-.list-page .gradient-btn:hover {
+.assessment-page .gradient-btn:hover {
   background: var(--primary-hover) !important;
 }
-.list-page .gradient-btn.Mui-disabled {
+.assessment-page .gradient-btn.Mui-disabled {
   background: var(--border-strong) !important;
 }
 
 /* Cards & papers: hairline borders, square. */
-.list-page .MuiCard-root,
-.list-page .MuiPaper-root {
+.assessment-page .MuiCard-root,
+.assessment-page .MuiPaper-root {
   border-radius: 0;
 }
-.list-page .MuiCard-root {
+.assessment-page .MuiCard-root {
   border: 1px solid var(--border);
   box-shadow: none;
 }
-.list-page .gradient-card {
+.assessment-page .gradient-card {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 0;
   box-shadow: none;
 }
-.list-page .gradient-card:hover {
+.assessment-page .gradient-card:hover {
   border-color: var(--primary);
   box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
   background: var(--panel);
 }
 
 /* Forms: square fields, hairline outline, mono uppercase labels. */
-.list-page .MuiOutlinedInput-root,
-.list-page .MuiAutocomplete-inputRoot,
-.list-page .MuiSelect-select,
-.list-page .MuiInputBase-root {
+.assessment-page .MuiOutlinedInput-root,
+.assessment-page .MuiAutocomplete-inputRoot,
+.assessment-page .MuiSelect-select,
+.assessment-page .MuiInputBase-root {
   border-radius: 0;
 }
-.list-page .MuiOutlinedInput-notchedOutline {
+.assessment-page .MuiOutlinedInput-notchedOutline {
   border-color: var(--border-strong);
 }
-.list-page .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+.assessment-page .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
   border-color: var(--primary);
   border-width: 1px;
 }
-.list-page .MuiInputLabel-root,
-.list-page .MuiFormLabel-root,
-.list-page .MuiFormControlLabel-label {
+.assessment-page .MuiInputLabel-root,
+.assessment-page .MuiFormLabel-root,
+.assessment-page .MuiFormControlLabel-label {
   font-family: var(--mono);
 }
-.list-page .MuiInputLabel-root,
-.list-page .MuiFormLabel-root {
+.assessment-page .MuiInputLabel-root,
+.assessment-page .MuiFormLabel-root {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.list-page .MuiFormHelperText-root,
-.list-page .MuiFormControlLabel-label {
+.assessment-page .MuiFormHelperText-root,
+.assessment-page .MuiFormControlLabel-label {
   font-size: 12px;
 }
-.list-page .MuiTextField-root .MuiInputBase-input,
-.list-page .MuiOutlinedInput-input {
+.assessment-page .MuiTextField-root .MuiInputBase-input,
+.assessment-page .MuiOutlinedInput-input {
   font-size: 14px;
 }
 
 /* Tables: hairline rows, mono uppercase headers. */
-.list-page .MuiTableCell-root {
+.assessment-page .MuiTableCell-root {
   border-color: var(--border);
 }
-.list-page .MuiTableCell-head,
-.list-page .MuiDataGrid-columnHeaderTitle {
+.assessment-page .MuiTableCell-head,
+.assessment-page .MuiDataGrid-columnHeaderTitle {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -618,42 +618,42 @@ h1, h2, h3, h4 {
 }
 
 /* Chips, tabs, tooltips, steppers: square + mono. */
-.list-page .MuiChip-root {
+.assessment-page .MuiChip-root {
   border-radius: 0;
 }
-.list-page .MuiTab-root {
+.assessment-page .MuiTab-root {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 12.5px;
 }
-.list-page .MuiToggleButton-root {
+.assessment-page .MuiToggleButton-root {
   border-radius: 0;
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 12px;
 }
-.list-page .MuiStepLabel-label {
+.assessment-page .MuiStepLabel-label {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 11px;
 }
-.list-page .MuiListItemButton-root,
-.list-page .MuiMenuItem-root {
+.assessment-page .MuiListItemButton-root,
+.assessment-page .MuiMenuItem-root {
   border-radius: 0;
   font-size: 14px;
 }
 
-/* Dialogs (they portal out of `.list-page`): scope by the profile attribute.
-   Minor bleed: any dialog opened while the pilot look is active wears LIST. */
-html[data-ui-profile="pilot"] .MuiDialog-paper {
+/* Dialogs (they portal out of `.assessment-page`): scope by the profile attribute.
+   Minor bleed: any dialog opened while the assessment look is active wears the assessment styling. */
+html[data-ui-profile="assessment"] .MuiDialog-paper {
   border-radius: 0;
   border: 1px solid var(--border-strong);
   box-shadow: 0 30px 70px rgba(12, 18, 60, 0.22);
 }
-html[data-ui-profile="pilot"] .MuiDialog-paper .MuiButton-root {
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiButton-root {
   border-radius: 0;
   text-transform: uppercase;
   font-family: var(--mono);
@@ -661,18 +661,18 @@ html[data-ui-profile="pilot"] .MuiDialog-paper .MuiButton-root {
   font-weight: 500;
   letter-spacing: 0.06em;
 }
-html[data-ui-profile="pilot"] .MuiDialog-paper .MuiInputLabel-root,
-html[data-ui-profile="pilot"] .MuiDialog-paper .MuiFormLabel-root {
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiInputLabel-root,
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiFormLabel-root {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
-html[data-ui-profile="pilot"] .MuiDialog-paper .MuiOutlinedInput-root,
-html[data-ui-profile="pilot"] .MuiDialog-paper .MuiAutocomplete-inputRoot {
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiOutlinedInput-root,
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiAutocomplete-inputRoot {
   border-radius: 0;
 }
-html[data-ui-profile="pilot"] .dialog-paper-blue {
+html[data-ui-profile="assessment"] .dialog-paper-blue {
   border-radius: 0;
 }

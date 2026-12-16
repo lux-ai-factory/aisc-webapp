@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
-import PilotShell from './PilotShell';
+import AssessmentShell from './AssessmentShell';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,24 +42,24 @@ async function render(path: string) {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={[path]}>
-                <PilotShell>
+                <AssessmentShell>
                     <div data-testid="page">page-content</div>
-                </PilotShell>
+                </AssessmentShell>
             </MemoryRouter>,
         );
     });
     await act(async () => {});
 }
 
-describe('PilotShell — the #4 "app in an app"', () => {
-    it('nests the uni layout (LeftBar + content) on a uni-area route', async () => {
+describe('AssessmentShell — the #4 "app in an app"', () => {
+    it('nests the embedded layout (LeftBar + content) on an embedded-area route', async () => {
         await render('/projects/demo/sandbox');
-        expect(document.querySelector('.pilot-uni-embed')).toBeTruthy();
+        expect(document.querySelector('.assessment-embed')).toBeTruthy();
         expect(document.querySelector('.leftbar-embedded')).toBeTruthy();
-        // pilot topbar stays on top
-        expect(document.querySelector('.pilot-topbar')).toBeTruthy();
+        // assessment topbar stays on top
+        expect(document.querySelector('.assessment-topbar')).toBeTruthy();
         // page renders inside the nested content
-        expect(document.querySelector('.pilot-uni-content [data-testid="page"]')?.textContent).toBe('page-content');
+        expect(document.querySelector('.assessment-embed-content [data-testid="page"]')?.textContent).toBe('page-content');
     });
 
     it('hides the compliance entries from the nested nav but keeps the runner ones', async () => {
@@ -75,15 +75,15 @@ describe('PilotShell — the #4 "app in an app"', () => {
         expect(text).toContain('Logs');
     });
 
-    it('renders the LIST-owned routes directly (no nested uni layout)', async () => {
+    it('renders the assessment-owned routes directly (no embedded layout)', async () => {
         await render('/projects/demo/overview');
-        expect(document.querySelector('.pilot-uni-embed')).toBeNull();
+        expect(document.querySelector('.assessment-embed')).toBeNull();
         expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('page-content');
 
         await render('/projects/demo/settings');
-        expect(document.querySelector('.pilot-uni-embed')).toBeNull();
+        expect(document.querySelector('.assessment-embed')).toBeNull();
 
         await render('/projects/demo/logs');
-        expect(document.querySelector('.pilot-uni-embed')).toBeNull();
+        expect(document.querySelector('.assessment-embed')).toBeNull();
     });
 });

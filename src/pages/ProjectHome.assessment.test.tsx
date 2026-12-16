@@ -26,8 +26,8 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    // LIST profile + compliance mode (the numbered plan)
-    window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    // assessment profile + compliance mode (the numbered plan)
+    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
     window.localStorage.setItem('aisc.assessmentMode.v1.p1', 'compliance');
     vi.stubGlobal(
         'fetch',
@@ -78,15 +78,15 @@ async function render() {
     await act(async () => {});
 }
 
-describe('ProjectHome — LIST landing', () => {
+describe('ProjectHome — assessment landing', () => {
     it('renders the numbered plan (1-3) + connector to the sandbox step 4', async () => {
         await render();
-        expect(document.querySelector('.list-landing')).toBeTruthy();
-        const planSteps = document.querySelectorAll('.list-landing-plan .list-step');
+        expect(document.querySelector('.assessment-landing')).toBeTruthy();
+        const planSteps = document.querySelectorAll('.assessment-landing-plan .assessment-step');
         expect(planSteps.length).toBe(3);
-        expect(document.querySelectorAll('.list-arrow').length).toBe(2);
-        expect(document.querySelector('.list-down')).toBeTruthy();
-        const sandbox = document.querySelector('.list-step--sandbox');
+        expect(document.querySelectorAll('.assessment-arrow').length).toBe(2);
+        expect(document.querySelector('.assessment-down')).toBeTruthy();
+        const sandbox = document.querySelector('.assessment-step--sandbox');
         expect(sandbox).toBeTruthy();
         expect(sandbox?.textContent).toContain('AI Assessment Sandbox');
         expect(document.body.textContent).toContain('Plan the assessment');
@@ -94,7 +94,7 @@ describe('ProjectHome — LIST landing', () => {
 
     it('links each step to the existing routes', async () => {
         await render();
-        const hrefs = Array.from(document.querySelectorAll('.list-step')).map((a) => a.getAttribute('href'));
+        const hrefs = Array.from(document.querySelectorAll('.assessment-step')).map((a) => a.getAttribute('href'));
         expect(hrefs).toContain('/projects/demo/qualification');
         expect(hrefs).toContain('/projects/demo/control-objectives');
         expect(hrefs).toContain('/projects/demo/plugins');

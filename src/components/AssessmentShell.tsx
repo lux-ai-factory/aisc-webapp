@@ -1,7 +1,7 @@
 /**
- * PilotShell — the pilot launcher chrome: a branded sticky topbar with a role-aware Manage menu.
+ * AssessmentShell — the assessment launcher chrome: a branded sticky topbar with a role-aware Manage menu.
  *
- * Rendered when `uiProfile === 'pilot'`. Provides the chrome only; the route table lives in `MyApp`
+ * Rendered when `uiProfile === 'assessment'`. Provides the chrome only; the route table lives in `MyApp`
  * and is passed as `children`, so the same routes render under whichever shell is selected. There is
  * no permanent left sidebar — the project landing is the primary navigation, and the Manage menu
  * reaches the project's management pages.
@@ -15,8 +15,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useProject } from '../context/ProjectContext';
 import LeftBar from './LeftBar';
-import { isUniArea } from '../lib/uniArea';
-import './PilotShell.css';
+import { isEmbeddedArea } from '../lib/embeddedArea';
+import './AssessmentShell.css';
 
 const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
 const SHOW_CELERY_TASKS = String(import.meta.env.VITE_SHOW_CELERY_TASKS).toLowerCase() === 'true';
@@ -29,7 +29,7 @@ function Chevron() {
     );
 }
 
-export default function PilotShell({ children }: { children: React.ReactNode }) {
+export default function AssessmentShell({ children }: { children: React.ReactNode }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { projectName, setProjectUUID, setProjectName } = useProject();
@@ -37,10 +37,10 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
 
     const isRoot = location.pathname === '/';
     const inProject = Boolean(projectName) && !isRoot;
-    const uniArea = isUniArea(location.pathname);
+    const embeddedArea = isEmbeddedArea(location.pathname);
     const base = projectName ? `/projects/${projectName}` : null;
 
-    // Same admin gate the current shell uses (realm role `admin`, or auth disabled).
+    // Same admin gate the standard shell uses (realm role `admin`, or auth disabled).
     const isAdmin = roles.includes('admin') || !AUTH_ENABLED;
     const showMonitoring = SHOW_CELERY_TASKS && isAdmin;
 
@@ -75,12 +75,12 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
     const closeMenu = () => setMenuOpen(false);
 
     return (
-        <div className="pilot-shell">
-            <header className="pilot-topbar">
+        <div className="assessment-shell">
+            <header className="assessment-topbar">
                 {inProject && (
                     <button
                         type="button"
-                        className="pilot-back"
+                        className="assessment-back"
                         onClick={leaveProject}
                         aria-label="Back to the projects"
                     >
@@ -90,10 +90,10 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                 <Link to="/" onClick={closeMenu} aria-label="Luxembourg AI Factory">
                     <img src="/laif-logo.svg" alt="Luxembourg AI Factory" />
                 </Link>
-                <span className="pilot-rule" aria-hidden="true" />
-                <h1 className="pilot-title">AI Assessment Sandbox Configurator</h1>
+                <span className="assessment-rule" aria-hidden="true" />
+                <h1 className="assessment-title">AI Assessment Sandbox Configurator</h1>
 
-                <span className="pilot-session">
+                <span className="assessment-session">
                     {AUTH_ENABLED ? (
                         authenticated ? (
                             <>
@@ -114,7 +114,7 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
 
                 {inProject && base && (
                     <details
-                        className="pilot-manage"
+                        className="assessment-manage"
                         ref={menuRef}
                         open={menuOpen}
                         onToggle={(e) => setMenuOpen((e.currentTarget as HTMLDetailsElement).open)}
@@ -123,8 +123,8 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                             Manage
                             <Chevron />
                         </summary>
-                        <div className="pilot-menu">
-                            <span className="pilot-menu-group">Project</span>
+                        <div className="assessment-menu">
+                            <span className="assessment-menu-group">Project</span>
                             <Link to={`${base}/overview`} onClick={closeMenu}>
                                 Project overview
                             </Link>
@@ -134,8 +134,8 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                             <Link to={`${base}/settings#assistant-models`} onClick={closeMenu}>
                                 Assistant models &amp; keys
                             </Link>
-                            <span className="pilot-menu-sep" />
-                            <span className="pilot-menu-group">Inspect</span>
+                            <span className="assessment-menu-sep" />
+                            <span className="assessment-menu-group">Inspect</span>
                             <Link to={`${base}/settings#view-interface`} onClick={closeMenu}>
                                 View / Interface
                             </Link>
@@ -144,8 +144,8 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                             </Link>
                             {showMonitoring && (
                                 <>
-                                    <span className="pilot-menu-sep" />
-                                    <span className="pilot-menu-group">Admin tools</span>
+                                    <span className="assessment-menu-sep" />
+                                    <span className="assessment-menu-group">Admin tools</span>
                                     <Link to={`${base}/tasks`} onClick={closeMenu}>
                                         Background tasks
                                     </Link>
@@ -156,11 +156,11 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                 )}
             </header>
 
-            <main className="pilot-main">
-                {uniArea ? (
-                    <div className="pilot-uni-embed">
+            <main className="assessment-main">
+                {embeddedArea ? (
+                    <div className="assessment-embed">
                         <LeftBar embedded hideCompliance drawerWidth={260} />
-                        <div className="pilot-uni-content">{children}</div>
+                        <div className="assessment-embed-content">{children}</div>
                     </div>
                 ) : (
                     children

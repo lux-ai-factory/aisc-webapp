@@ -2,7 +2,7 @@
  * Create a project from the Add-project wizard payload: create the project, create its component
  * rows, schedule the file uploads in the background, then select and open it.
  *
- * Shared by the uni `TopBar` (current shell) and the LIST "Create project" button (pilot shell) so
+ * Shared by the standard `TopBar` (app shell) and the assessment-shell "Create project" button, so
  * there is one creation path.
  */
 import toast from 'react-hot-toast';

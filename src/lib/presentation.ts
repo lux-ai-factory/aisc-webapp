@@ -3,7 +3,8 @@
  *
  * Two knobs, both read once at boot and then overridable in-app:
  *
- * - `uiProfile` (`current` | `pilot`) — presentation only (shell/nav/theme). Per-user.
+ * - `uiProfile` (`app` | `assessment`) — presentation only (shell/nav/theme). Per-user.
+ *   `app` is the standard shell (left navigation); `assessment` is the guided landing/compliance look.
  * - `assessmentMode` (`runner` | `compliance`) — workflow only. Per-project.
  *
  * Deployment defaults come from the runtime `APP_UI_PROFILE` / `APP_ASSESSMENT_MODE` environment
@@ -11,10 +12,11 @@
  * placeholder, Vite bakes the placeholder into the bundle, and the container entrypoint replaces it.
  * An unset (or unreplaced) placeholder falls back to the safe default below.
  *
- * Overrides are client-side only (localStorage): no backend call, no new model/table/API.
+ * Overrides are client-side only (localStorage): no backend call, no new model/table/API. Legacy
+ * stored look values (`current` / `pilot`) are migrated to `app` / `assessment` on read.
  */
 
-export type UiProfile = 'current' | 'pilot';
+export type UiProfile = 'app' | 'assessment';
 export type AssessmentMode = 'runner' | 'compliance';
 
 /** Per-user look preference. Versioned so a future shape can migrate. */
@@ -33,9 +35,10 @@ function envValue(name: string): string {
     }
 }
 
-/** Deployment default look. `pilot` only when explicitly injected; otherwise `current`. */
+/** Deployment default look. `assessment` only when explicitly injected; otherwise `app`. */
 export function defaultUiProfile(): UiProfile {
-    return envValue('VITE_UI_PROFILE') === 'pilot' ? 'pilot' : 'current';
+    const raw = envValue('VITE_UI_PROFILE');
+    return raw === 'assessment' || raw === 'pilot' ? 'assessment' : 'app';
 }
 
 /** Deployment default workflow. `compliance` only when explicitly injected; otherwise `runner`. */
@@ -59,8 +62,15 @@ function writeLocal(key: string, value: string): void {
     }
 }
 
+/** Map a stored/deployed look value, including the legacy `current`/`pilot`, to the current pair. */
+function normalizeUiProfile(value: unknown): UiProfile | null {
+    if (value === 'app' || value === 'current') return 'app';
+    if (value === 'assessment' || value === 'pilot') return 'assessment';
+    return null;
+}
+
 export function isUiProfile(value: unknown): value is UiProfile {
-    return value === 'current' || value === 'pilot';
+    return value === 'app' || value === 'assessment';
 }
 
 export function isAssessmentMode(value: unknown): value is AssessmentMode {
@@ -68,8 +78,11 @@ export function isAssessmentMode(value: unknown): value is AssessmentMode {
 }
 
 export function readStoredUiProfile(): UiProfile | null {
-    const value = readLocal(UI_PROFILE_KEY);
-    return isUiProfile(value) ? value : null;
+    const raw = readLocal(UI_PROFILE_KEY);
+    const profile = normalizeUiProfile(raw);
+    // Carry a legacy choice forward by rewriting it in the current vocabulary.
+    if (profile && raw !== profile) writeLocal(UI_PROFILE_KEY, profile);
+    return profile;
 }
 
 export function readStoredAssessmentMode(projectId?: string | null): AssessmentMode | null {
@@ -95,7 +108,7 @@ export function persistAssessmentMode(mode: AssessmentMode, projectId?: string |
     writeLocal(assessmentModeKey(projectId), mode);
 }
 
-export const pilotShell = (profile: UiProfile): boolean => profile === 'pilot';
+export const assessmentShell = (profile: UiProfile): boolean => profile === 'assessment';
 
 export const complianceFlow = (mode: AssessmentMode): boolean => mode === 'compliance';
 

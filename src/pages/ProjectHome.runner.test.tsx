@@ -26,8 +26,8 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    // LIST profile + default (runner) mode
-    window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    // assessment profile + default (runner) mode
+    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string) => {
@@ -62,12 +62,12 @@ async function render() {
     await act(async () => {});
 }
 
-describe('ProjectHome — runner landing (pilot profile)', () => {
+describe('ProjectHome — runner landing (assessment profile)', () => {
     it('renders the runner steps and NOT the compliance front-steps', async () => {
         await render();
-        expect(document.querySelector('.list-run-steps')).toBeTruthy();
+        expect(document.querySelector('.assessment-run-steps')).toBeTruthy();
         // no numbered compliance plan
-        expect(document.querySelector('.list-landing-plan')).toBeNull();
+        expect(document.querySelector('.assessment-landing-plan')).toBeNull();
         expect(document.body.textContent).not.toContain('Qualify the AI system');
         expect(document.body.textContent).not.toContain('Set control objectives');
         // runner steps

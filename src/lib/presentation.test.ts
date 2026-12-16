@@ -9,7 +9,7 @@ import {
     defaultUiProfile,
     persistAssessmentMode,
     persistUiProfile,
-    pilotShell,
+    assessmentShell,
     readStoredAssessmentMode,
     readStoredUiProfile,
     resolveAssessmentMode,
@@ -22,24 +22,24 @@ describe('presentation defaults', () => {
         window.localStorage.clear();
     });
 
-    it('defaults to current / runner when the env placeholders are unreplaced', () => {
+    it('defaults to app / runner when the env placeholders are unreplaced', () => {
         vi.stubEnv('VITE_UI_PROFILE', 'APP_UI_PROFILE');
         vi.stubEnv('VITE_ASSESSMENT_MODE', 'APP_ASSESSMENT_MODE');
-        expect(defaultUiProfile()).toBe('current');
+        expect(defaultUiProfile()).toBe('app');
         expect(defaultAssessmentMode()).toBe('runner');
     });
 
     it('honours the injected runtime env values', () => {
-        vi.stubEnv('VITE_UI_PROFILE', 'pilot');
+        vi.stubEnv('VITE_UI_PROFILE', 'assessment');
         vi.stubEnv('VITE_ASSESSMENT_MODE', 'compliance');
-        expect(defaultUiProfile()).toBe('pilot');
+        expect(defaultUiProfile()).toBe('assessment');
         expect(defaultAssessmentMode()).toBe('compliance');
     });
 
     it('treats an unknown value as the safe default', () => {
         vi.stubEnv('VITE_UI_PROFILE', 'something');
         vi.stubEnv('VITE_ASSESSMENT_MODE', '');
-        expect(defaultUiProfile()).toBe('current');
+        expect(defaultUiProfile()).toBe('app');
         expect(defaultAssessmentMode()).toBe('runner');
     });
 });
@@ -52,15 +52,15 @@ describe('presentation persistence', () => {
 
     it('persists and resolves the per-user look', () => {
         expect(readStoredUiProfile()).toBeNull();
-        persistUiProfile('pilot');
-        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('pilot');
-        expect(readStoredUiProfile()).toBe('pilot');
-        expect(resolveUiProfile()).toBe('pilot');
+        persistUiProfile('assessment');
+        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('assessment');
+        expect(readStoredUiProfile()).toBe('assessment');
+        expect(resolveUiProfile()).toBe('assessment');
     });
 
     it('falls back to the default when nothing is stored', () => {
-        vi.stubEnv('VITE_UI_PROFILE', 'pilot');
-        expect(resolveUiProfile()).toBe('pilot');
+        vi.stubEnv('VITE_UI_PROFILE', 'assessment');
+        expect(resolveUiProfile()).toBe('assessment');
     });
 
     it('keys the workflow per project and falls back to a project-less key', () => {
@@ -78,22 +78,33 @@ describe('presentation persistence', () => {
     it('ignores a corrupted stored value', () => {
         window.localStorage.setItem(UI_PROFILE_KEY, 'nonsense');
         expect(readStoredUiProfile()).toBeNull();
-        expect(resolveUiProfile()).toBe('current');
+        expect(resolveUiProfile()).toBe('app');
+    });
+
+    it('migrates a legacy stored look value (pilot/current) to app/assessment', () => {
+        window.localStorage.setItem(UI_PROFILE_KEY, 'pilot');
+        expect(readStoredUiProfile()).toBe('assessment');
+        // it also rewrites the stored value in the current vocabulary
+        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('assessment');
+
+        window.localStorage.setItem(UI_PROFILE_KEY, 'current');
+        expect(readStoredUiProfile()).toBe('app');
+        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('app');
     });
 
     it('exposes the derived booleans', () => {
-        expect(pilotShell('pilot')).toBe(true);
-        expect(pilotShell('current')).toBe(false);
+        expect(assessmentShell('assessment')).toBe(true);
+        expect(assessmentShell('app')).toBe(false);
         expect(complianceFlow('compliance')).toBe(true);
         expect(complianceFlow('runner')).toBe(false);
     });
 
     it('mirrors the values onto <html>', () => {
-        applyUiModeAttributes('pilot', 'compliance');
-        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('pilot');
+        applyUiModeAttributes('assessment', 'compliance');
+        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('assessment');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('compliance');
-        applyUiModeAttributes('current', 'runner');
-        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('current');
+        applyUiModeAttributes('app', 'runner');
+        expect(document.documentElement.getAttribute('data-ui-profile')).toBe('app');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('runner');
     });
 });

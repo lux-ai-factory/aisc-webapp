@@ -163,7 +163,7 @@ function MenuList(props: MenuListProps) {
     )
 }
 
-/** One navigation group; `compliance` marks the entries the LIST (pilot) flow owns as its steps. */
+/** One navigation group; `compliance` marks the entries the assessment flow owns as its steps. */
 type NavItem = { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean, compliance?: boolean };
 type NavGroup = { title: string, compliance?: boolean, items: NavItem[] };
 
@@ -171,8 +171,8 @@ type NavGroup = { title: string, compliance?: boolean, items: NavItem[] };
  * Props interface for the LeftBar component
  * @interface LeftBarProps
  * @property {number} drawerWidth - The width of the drawer in pixels
- * @property {boolean} embedded - Render inline (for the nested uni view) instead of a fixed drawer
- * @property {boolean} hideCompliance - Drop the compliance entries (LIST steps 2/3: objectives, controls, qualification)
+ * @property {boolean} embedded - Render inline (for the embedded app view) instead of a fixed drawer
+ * @property {boolean} hideCompliance - Drop the compliance entries (assessment steps 2/3: objectives, controls, qualification)
  */
 interface LeftBarProps {
     drawerWidth: number;
@@ -220,11 +220,11 @@ const Drawer = styled(MuiDrawer, {
 }));
 
 /**
- * LeftBar component — the uni (pre-merge) left navigation.
+ * LeftBar component — the standard (pre-existing) left navigation.
  *
  * Renders the permanent drawer navigation. When `embedded`, it renders inline (no fixed drawer, no
- * collapse control) so it can sit inside the LIST shell as the nested uni app; `hideCompliance` drops
- * the compliance entries the LIST flow already covers as its landing steps.
+ * collapse control) so it can sit inside the assessment shell as the nested app; `hideCompliance` drops
+ * the compliance entries the assessment flow already covers as its landing steps.
  */
 export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, mobileOpen = false, onToggle, overlayMode = false, embedded = false, hideCompliance = false }: LeftBarProps) {
 
@@ -234,7 +234,7 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
 
     const {projectUUID} = useProject();
 
-    // The navigation, grouped. `compliance` entries are the LIST flow's steps 1–3.
+    // The navigation, grouped. `compliance` entries are the assessment flow's steps 1–3.
     const groups: NavGroup[] = [
         {
             title: 'Project',
@@ -281,7 +281,7 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
         },
     ];
 
-    // In the LIST nesting the compliance steps are shown on the landing, so drop them here.
+    // In the nested app the compliance steps are shown on the landing, so drop them here.
     const shownGroups: NavGroup[] = groups
         .filter((group) => !(hideCompliance && group.compliance))
         .map((group) => ({
