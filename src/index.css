@@ -229,6 +229,24 @@ h1, h2, h3, h4 {
  * ==========================================================================*/
 
 /* ---- landing: plan steps 1-3 with arrows, then a downward connector to step 4 ---- */
+/* Landing header: big project name + mono subtitle (launcher project page). */
+.assessment-project-head {
+  margin-bottom: 28px;
+}
+.assessment-project-title {
+  margin: 0 0 5px;
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-size: 31.2px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--heading);
+}
+.assessment-project-subtitle {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13.8px;
+  color: var(--muted);
+}
 .assessment-landing {
   margin-bottom: 32px;
 }
@@ -531,6 +549,11 @@ h1, h2, h3, h4 {
   font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
   color: var(--heading);
   letter-spacing: -0.01em;
+}
+.assessment-shell .page-header-title {
+  font-size: 31.2px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .assessment-shell h6,
 .assessment-shell .MuiTypography-overline {

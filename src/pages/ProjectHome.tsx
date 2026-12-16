@@ -163,11 +163,18 @@ const ProjectHome = () => {
 
     return (
         <Box>
-            <Box className="page-header" sx={{ mb: 3 }}>
-                <Typography variant="h4" className="page-header-title">
-                    Overview
-                </Typography>
-            </Box>
+            {assessmentShell ? (
+                <div className="assessment-project-head">
+                    <h1 className="assessment-project-title">{projectName ?? 'Project'}</h1>
+                    <p className="assessment-project-subtitle">{projectName}</p>
+                </div>
+            ) : (
+                <Box className="page-header" sx={{ mb: 3 }}>
+                    <Typography variant="h4" className="page-header-title">
+                        Overview
+                    </Typography>
+                </Box>
+            )}
             {assessmentShell ? (complianceFlow && steps.length === 4 ? (
                 <div className="assessment-landing">
                     <section className="assessment-plan-block">

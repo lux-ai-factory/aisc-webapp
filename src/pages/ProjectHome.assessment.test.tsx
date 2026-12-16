@@ -92,6 +92,13 @@ describe('ProjectHome — assessment landing', () => {
         expect(document.body.textContent).toContain('Plan the assessment');
     });
 
+    it('shows the launcher-style project title + subtitle (not the Overview header)', async () => {
+        await render();
+        expect(document.querySelector('.assessment-project-title')?.textContent).toBe('demo');
+        expect(document.querySelector('.assessment-project-subtitle')?.textContent).toBe('demo');
+        expect(document.querySelector('.page-header-title')).toBeNull();
+    });
+
     it('links each step to the existing routes', async () => {
         await render();
         const hrefs = Array.from(document.querySelectorAll('.assessment-step')).map((a) => a.getAttribute('href'));
