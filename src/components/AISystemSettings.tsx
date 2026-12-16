@@ -1090,7 +1090,7 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
 
 export default function AISystemSettings() {
     const { projectUUID, fileUploadingPids, addFileUploadingPid, removeFileUploadingPid } = useProject();
-    const { complianceFlow } = useUiMode();
+    const { complianceFlow, assessmentShell } = useUiMode();
     const [systemInfo, setSystemInfo] = useState<{ pid: string; name: string } | null>(null);
     const [components, setComponents] = useState<AIComponent[]>([]);
     const [loading, setLoading] = useState(true);
@@ -1875,7 +1875,7 @@ export default function AISystemSettings() {
         <Box>
             <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 6, mb: 1 }}>
                 <Box>
-                    <Typography component="h3" variant="h5" gutterBottom sx={{ mb: 0 }}>AI System</Typography>
+                    <Typography component="h3" variant="h5" gutterBottom sx={{ mb: 0 }}>{assessmentShell ? 'System and components' : 'AI System'}</Typography>
                     <Typography variant="body1" sx={{ mt: 1 }}>
                         The assessed AI product/system and its components.
                     </Typography>
