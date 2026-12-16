@@ -955,3 +955,35 @@ html[data-ui-profile="assessment"] .dialog-paper-blue {
   max-width: 420px;
   white-space: pre-wrap;
 }
+
+/* ---- catalogue / checklists cards (assessment look + the explore dialog) ---- */
+.assessment-shell .catalogue-card,
+html[data-ui-profile="assessment"] .MuiDialog-paper .catalogue-card {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--panel);
+  box-shadow: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+.assessment-shell .catalogue-card:hover,
+html[data-ui-profile="assessment"] .MuiDialog-paper .catalogue-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
+}
+.assessment-shell .catalogue-card.is-enabled,
+html[data-ui-profile="assessment"] .MuiDialog-paper .catalogue-card.is-enabled {
+  border-color: var(--primary);
+  background: rgba(0, 15, 223, 0.03);
+}
+.assessment-shell .catalogue-card .MuiTypography-subtitle1,
+html[data-ui-profile="assessment"] .MuiDialog-paper .catalogue-card .MuiTypography-subtitle1 {
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  color: var(--heading);
+}
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root {
+  border-radius: 0;
+}
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlined {
+  border-color: var(--border-strong);
+}
