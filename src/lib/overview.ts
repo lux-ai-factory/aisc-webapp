@@ -23,6 +23,25 @@ export interface OverviewData {
     plugins: { enabled: number; configured: number };
     sandboxReady: boolean;
     sandboxDetail: string;
+    projectDescription: string | null;
+    projectCreatedAt: string | null;
+}
+
+/** The launcher-style slug shown for a project (its name, lower-cased/hyphenated). */
+export function projectSlug(name: string | null | undefined): string {
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) return '';
+    return (
+        trimmed
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || trimmed
+    );
+}
+
+/** A project's created date as YYYY-MM-DD (empty when the backend has none). */
+export function projectCreatedDate(createdAt: string | null | undefined): string {
+    return (createdAt ?? '').slice(0, 10);
 }
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
@@ -42,9 +61,12 @@ export async function getOverview(pid: string): Promise<OverviewData> {
             `/projects/${pid}/assessment-coverage`,
         ),
         get<InstalledChecklist[]>(`/projects/${pid}/controls`),
-        get<{ plugins: OverviewPlugin[]; components: OverviewComponent[] }>(
-            `/projects/${pid}`,
-        ),
+        get<{
+            plugins: OverviewPlugin[];
+            components: OverviewComponent[];
+            description?: string;
+            created_at?: string;
+        }>(`/projects/${pid}`),
     ]);
     const submissions = await Promise.all(
         library.map((cl) =>
@@ -92,5 +114,7 @@ export async function getOverview(pid: string): Promise<OverviewData> {
               : models.length === 0
                 ? 'add a model'
                 : 'add a dataset',
+        projectDescription: project.description ? project.description : null,
+        projectCreatedAt: project.created_at ?? null,
     };
 }

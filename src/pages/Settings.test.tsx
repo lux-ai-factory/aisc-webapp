@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 
 import SettingsPage from './Settings';
 
@@ -83,7 +84,11 @@ afterEach(async () => {
 describe('SettingsPage', () => {
     it('renders the Members section (reachable from the app sidebar Settings entry)', async () => {
         await act(async () => {
-            root.render(<SettingsPage />);
+            root.render(
+                <MemoryRouter>
+                    <SettingsPage />
+                </MemoryRouter>,
+            );
         });
         await act(async () => {});
         await act(async () => {});

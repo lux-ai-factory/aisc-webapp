@@ -6,6 +6,7 @@ import { API_VERSION_PREFIX } from "../config";
 import { useAuth } from "../context/AuthContext";
 import { useUiMode } from "../context/UiModeContext";
 import AddProjectButton from "../components/AddProjectButton";
+import { projectCreatedDate, projectSlug } from "../lib/overview";
 import "../styles/common.css";
 import "./GlobalHome.css";
 
@@ -16,6 +17,8 @@ const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 interface Project {
     pid: string;
     name: string;
+    description?: string;
+    created_at?: string;
 }
 
 const ProjectsList = () => {
@@ -55,12 +58,21 @@ const ProjectsList = () => {
                     <div className="assessment-empty">No projects yet. Create one to begin an assessment.</div>
                 ) : (
                     <div className="assessment-projects">
-                        {projects.map((project) => (
-                            <Link key={project.pid} to={`/projects/${project.name}`} className="assessment-project">
-                                <span className="brand-mono assessment-project-slug">{project.pid}</span>
-                                <h3 className="assessment-project-name">{project.name}</h3>
-                            </Link>
-                        ))}
+                        {projects.map((project) => {
+                            const date = projectCreatedDate(project.created_at);
+                            return (
+                                <Link key={project.pid} to={`/projects/${project.name}`} className="assessment-project">
+                                    <span className="brand-mono assessment-project-slug">
+                                        {projectSlug(project.name) || project.pid}
+                                    </span>
+                                    <h3 className="assessment-project-name">{project.name}</h3>
+                                    {project.description && (
+                                        <p className="assessment-project-desc">{project.description}</p>
+                                    )}
+                                    {date && <span className="assessment-project-date">{date}</span>}
+                                </Link>
+                            );
+                        })}
                     </div>
                 )}
             </div>

@@ -36,8 +36,8 @@ beforeEach(() => {
         vi.fn().mockResolvedValue({
             ok: true,
             json: async () => [
-                { pid: 'p1', name: 'demo' },
-                { pid: 'p2', name: 'other' },
+                { pid: 'p1', name: 'Noa demo', description: 'Demo project', created_at: '2026-11-20T09:00:00Z' },
+                { pid: 'p2', name: 'other', created_at: '2026-11-21T09:00:00Z' },
             ],
         }),
     );
@@ -71,7 +71,10 @@ describe('GlobalHome — assessment project list', () => {
         await render();
         expect(document.querySelector('.assessment-home')).toBeTruthy();
         expect(document.querySelectorAll('.assessment-project').length).toBe(2);
-        expect(document.body.textContent).toContain('demo');
+        expect(document.body.textContent).toContain('Noa demo');
+        expect(document.querySelector('.assessment-project-slug')?.textContent).toBe('noa-demo');
+        expect(document.querySelector('.assessment-project-desc')?.textContent).toBe('Demo project');
+        expect(document.querySelector('.assessment-project-date')?.textContent).toBe('2026-11-20');
         const create = Array.from(document.querySelectorAll('button')).find((b) =>
             (b.textContent ?? '').includes('Create project'),
         );

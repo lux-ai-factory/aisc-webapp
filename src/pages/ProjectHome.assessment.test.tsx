@@ -48,7 +48,15 @@ beforeEach(() => {
                 return Promise.resolve({ ok: true, json: async () => [] });
             }
             if (url.endsWith('/projects/p1')) {
-                return Promise.resolve({ ok: true, json: async () => ({ plugins: [], components: [] }) });
+                return Promise.resolve({
+                    ok: true,
+                    json: async () => ({
+                        plugins: [],
+                        components: [],
+                        description: 'An assessed system',
+                        created_at: '2026-11-20T09:00:00Z',
+                    }),
+                });
             }
             throw new Error(`unexpected fetch: ${url}`);
         }),
@@ -92,10 +100,15 @@ describe('ProjectHome — assessment landing', () => {
         expect(document.body.textContent).toContain('Plan the assessment');
     });
 
-    it('shows the launcher-style project title + subtitle (not the Overview header)', async () => {
+    it('shows the launcher-style project title + subtitle with created date and description', async () => {
         await render();
         expect(document.querySelector('.assessment-project-title')?.textContent).toBe('demo');
-        expect(document.querySelector('.assessment-project-subtitle')?.textContent).toBe('demo');
+        expect(document.querySelector('.assessment-project-subtitle')?.textContent).toBe(
+            'demo · created 2026-11-20',
+        );
+        expect(document.querySelector('.assessment-project-desc')?.textContent).toBe(
+            'An assessed system',
+        );
         expect(document.querySelector('.page-header-title')).toBeNull();
     });
 

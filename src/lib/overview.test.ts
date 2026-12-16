@@ -25,6 +25,8 @@ function stubAll(overrides: Record<string, unknown> = {}) {
         project: {
             plugins: [{ name: 'a', display_name: 'A', enabled: true, config: { x: 1 } }],
             components: [{ component_type: 'model' }, { component_type: 'dataset' }],
+            description: 'a demo project',
+            created_at: '2026-11-20T12:00:00Z',
         },
         ...overrides,
     };
@@ -70,6 +72,8 @@ describe('getOverview', () => {
             plugins: { enabled: 1, configured: 1 },
             sandboxReady: true,
             sandboxDetail: '1 model(s), 1 dataset(s)',
+            projectDescription: 'a demo project',
+            projectCreatedAt: '2026-11-20T12:00:00Z',
         });
     });
 
@@ -86,6 +90,8 @@ describe('getOverview', () => {
         expect(out.sandboxReady).toBe(false);
         expect(out.sandboxDetail).toBe('add a model and a dataset');
         expect(out.checklists).toEqual({ installed: 0, configured: 0, questions: 0 });
+        expect(out.projectDescription).toBeNull();
+        expect(out.projectCreatedAt).toBeNull();
     });
 
     it('throws on HTTP errors', async () => {

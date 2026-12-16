@@ -637,3 +637,10 @@ export const removeProjectMember = async (projectPid: string, subject: string): 
     });
     if (!res.ok) throw new Error(await errorDetail(res, 'Could not remove member'));
 };
+
+/** Delete a project and its project-owned rows (owners/admins; backend enforces). */
+export const deleteProject = async (projectPid: string): Promise<void> => {
+    if (!projectPid) throw new Error('Invalid project id');
+    const res = await fetch(`${API_URL}/projects/${projectPid}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error(await errorDetail(res, 'Could not delete project'));
+};

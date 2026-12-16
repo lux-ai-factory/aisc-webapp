@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import React, { useCallback, useEffect, useState } from "react";
 import { useProject } from "../context/ProjectContext";
 import { useUiMode } from "../context/UiModeContext";
-import { OverviewData, getOverview } from "../lib/overview";
+import { OverviewData, getOverview, projectCreatedDate, projectSlug } from "../lib/overview";
 import "../styles/common.css";
 
 interface Section {
@@ -166,7 +166,15 @@ const ProjectHome = () => {
             {assessmentShell ? (
                 <div className="assessment-project-head">
                     <h1 className="assessment-project-title">{projectName ?? 'Project'}</h1>
-                    <p className="assessment-project-subtitle">{projectName}</p>
+                    <p className="assessment-project-subtitle">
+                        {projectSlug(projectName) || projectName}
+                        {overview?.projectCreatedAt
+                            ? ` · created ${projectCreatedDate(overview.projectCreatedAt)}`
+                            : ''}
+                    </p>
+                    {overview?.projectDescription && (
+                        <p className="assessment-project-desc">{overview.projectDescription}</p>
+                    )}
                 </div>
             ) : (
                 <Box className="page-header" sx={{ mb: 3 }}>

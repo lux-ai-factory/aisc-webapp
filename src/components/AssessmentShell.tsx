@@ -140,6 +140,11 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                                 Members
                             </Link>
                             <span className="assessment-menu-sep" />
+                            <span className="assessment-menu-group">Danger</span>
+                            <Link to={`${base}/settings#delete-project`} onClick={closeMenu}>
+                                Delete project
+                            </Link>
+                            <span className="assessment-menu-sep" />
                             <span className="assessment-menu-group">Inspect</span>
                             <Link to={`${base}/settings#view-interface`} onClick={closeMenu}>
                                 View / Interface

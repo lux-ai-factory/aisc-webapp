@@ -46,6 +46,8 @@ export interface AISystem {
 export interface Project {
     pid: string;
     name: string;
+    description?: string;
+    created_at?: string;
     plugins: Plugin[];
     components: AIComponent[];
 }

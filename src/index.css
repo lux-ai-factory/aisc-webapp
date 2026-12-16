@@ -490,6 +490,19 @@ h1, h2, h3, h4 {
   letter-spacing: -0.015em;
   color: var(--heading);
 }
+.assessment-project-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.assessment-project-date {
+  margin-top: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+}
 .assessment-empty {
   padding: 52px;
   border: 1px dashed var(--border-strong);
@@ -1125,4 +1138,42 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
 }
 .assessment-shell .members-role-card {
   flex: 1 1 200px;
+}
+
+/* ---- project danger zone (assessment look) ---- */
+.assessment-shell .delete-project-title {
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  color: var(--heading);
+  margin: 0 0 12px;
+}
+.assessment-shell .delete-project-note,
+.delete-project-dialog-note {
+  margin: 0 0 16px;
+  max-width: 860px;
+  padding: 10px 16px;
+  border-left: 3px solid var(--error);
+  background: rgba(227, 6, 19, 0.04);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.delete-project-dialog-note {
+  margin-bottom: 14px;
+}
+.assessment-shell .delete-project-open {
+  border-color: var(--error);
+  color: var(--error);
+}
+.assessment-shell .delete-project-open:hover {
+  border-color: var(--error);
+  background: rgba(227, 6, 19, 0.05);
+}
+.delete-project-error {
+  margin-top: 12px !important;
+  font-size: 13px !important;
+}
+.assessment-project-head .assessment-project-desc {
+  margin-top: 6px;
+  max-width: 720px;
 }
