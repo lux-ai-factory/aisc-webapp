@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 import AppDialog from './AppDialog';
 import AppCard from './AppCard';
 import VersionSelect from './VersionSelect';
+import { useUiMode } from '../context/UiModeContext';
 import '../styles/common.css';
 import {
     addRiskMapping,
@@ -57,6 +58,7 @@ export default function RiskRegisterSection({
     pid: string;
     onChanged?: () => void;
 }) {
+    const { assessmentShell } = useUiMode();
     const [risks, setRisks] = useState<ObjectiveRisk[] | null>(null);
     const [mappings, setMappings] = useState<ObjectiveMapping[]>([]);
     const [catalogue, setCatalogue] = useState<ObjectiveCatalogueItem[]>([]);
@@ -282,6 +284,70 @@ export default function RiskRegisterSection({
                     impact × likelihood (1–5), and ratings drive the control
                     objectives&apos; scores.
                 </Typography>
+            ) : assessmentShell ? (
+                <table className="assessment-risk-table">
+                    <thead>
+                        <tr>
+                            <th>Risk</th>
+                            <th>Impact</th>
+                            <th>Likelihood</th>
+                            <th>Risk level</th>
+                            <th>Rationale</th>
+                            <th aria-label="Actions" />
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {risks.map((risk) => {
+                            const picked = pickedVersions[risk.pid];
+                            const shownImpact = picked ? picked.impact : risk.impact;
+                            const shownLikelihood = picked ? picked.likelihood : risk.likelihood;
+                            const rating = (shownImpact ?? 0) * (shownLikelihood ?? 0);
+                            const band = ratingBand(rating);
+                            return (
+                                <tr
+                                    key={risk.pid}
+                                    className="assessment-risk-row"
+                                    onClick={() => openEdit(risk)}
+                                >
+                                    <td className="assessment-risk-name">
+                                        {risk.name || `Risk ${risk.position}`}
+                                    </td>
+                                    <td>
+                                        <span className="assessment-risk-value">
+                                            {shownImpact ?? '—'}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span className="assessment-risk-value">
+                                            {shownLikelihood ?? '—'}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span
+                                            className={`assessment-risk-level assessment-risk-level--${band.label.toLowerCase()}`}
+                                        >
+                                            {rating > 0 ? rating : '—'} · {band.label}
+                                        </span>
+                                    </td>
+                                    <td className="assessment-risk-comment">
+                                        {risk.comment || '—'}
+                                    </td>
+                                    <td onClick={(e) => e.stopPropagation()}>
+                                        <IconButton
+                                            size="small"
+                                            color="error"
+                                            aria-label="Delete risk"
+                                            disabled={busy}
+                                            onClick={() => void removeRisk(risk)}
+                                        >
+                                            <Icon fontSize="small">delete</Icon>
+                                        </IconButton>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
             ) : (
                 <Grid container spacing={2} className="plugins-grid">
                     {risks.map((risk) => {

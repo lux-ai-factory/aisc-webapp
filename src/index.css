@@ -777,3 +777,181 @@ html[data-ui-profile="assessment"] .dialog-paper-blue {
 .assessment-shell .MuiTooltip-tooltip {
   border-radius: 0;
 }
+
+/* ============================================================================
+ * Assessment page layouts — left section-nav + definition-list panels
+ * (mirroring the launcher sub-app pages; assessment look only).
+ * ==========================================================================*/
+.assessment-qual-layout {
+  display: flex;
+  align-items: flex-start;
+}
+.assessment-section-nav {
+  flex: 0 0 220px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 16px 8px 0;
+  border-right: 1px solid var(--border);
+}
+.assessment-section-nav a {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 8px 12px;
+  border-left: 2px solid transparent;
+}
+.assessment-section-nav a:hover {
+  color: var(--primary);
+  border-left-color: var(--primary);
+  background: rgba(0, 15, 223, 0.04);
+}
+.assessment-qual-main {
+  flex: 1;
+  min-width: 0;
+  padding-left: 24px;
+}
+
+/* Launcher-style panel + definition list (AI card). */
+.assessment-panel {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 22px 26px;
+}
+.assessment-panel-title {
+  margin: 0 0 14px;
+  font-family: var(--mono);
+  font-size: 13.2px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.assessment-dl-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.assessment-dl-row:last-child {
+  border-bottom: 0;
+}
+.assessment-dl-row dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-dl-row dd {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+@media (max-width: 820px) {
+  .assessment-qual-layout {
+    flex-direction: column;
+  }
+  .assessment-section-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0 0 8px;
+    align-self: auto;
+  }
+  .assessment-qual-main {
+    padding-left: 0;
+  }
+  .assessment-dl-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+/* ---- risk-rating table (assessment look, mirroring the launcher) ---- */
+.assessment-risk-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.assessment-risk-table th {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.assessment-risk-table td {
+  padding: 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  font-size: 14px;
+}
+.assessment-risk-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.assessment-risk-row {
+  cursor: pointer;
+}
+.assessment-risk-row:hover {
+  background: rgba(0, 15, 223, 0.03);
+}
+.assessment-risk-name {
+  font-weight: 600;
+  max-width: 360px;
+}
+.assessment-risk-value {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.assessment-risk-level {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+}
+.assessment-risk-level--low {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.assessment-risk-level--medium {
+  color: var(--info);
+  border-color: var(--info);
+}
+.assessment-risk-level--high {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.assessment-risk-level--critical {
+  color: var(--error);
+  border-color: var(--error);
+}
+.assessment-risk-level--unrated {
+  color: var(--muted);
+}
+.assessment-risk-comment {
+  color: var(--muted);
+  max-width: 420px;
+  white-space: pre-wrap;
+}

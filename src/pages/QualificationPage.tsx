@@ -14,6 +14,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
 import { useProject } from '../context/ProjectContext';
+import { useUiMode } from '../context/UiModeContext';
 import SideDrawer from '../components/SideDrawer';
 import AppDialog from '../components/AppDialog';
 import AppCard from '../components/AppCard';
@@ -230,6 +231,7 @@ function QuestionnaireDetail({
 
 export default function QualificationPage() {
     const { projectUUID: pid } = useProject();
+    const { assessmentShell } = useUiMode();
     const [questionnaires, setQuestionnaires] = useState<Questionnaire[] | null>(null);
     const [builtIn, setBuiltIn] = useState<DefaultQuestionnaire | null>(null);
     const [selection, setSelection] = useState<string | null>(null);
@@ -1664,7 +1666,7 @@ export default function QualificationPage() {
         </Box>
     ) : null;
 
-    return (
+    const page = (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, width: '100%' }}>
             <Box className="page-header">
                 <Icon fontSize="small" sx={{ color: 'primary.main', alignSelf: 'center' }}>
@@ -1674,13 +1676,50 @@ export default function QualificationPage() {
                     Qualification
                 </Typography>
             </Box>
+            {assessmentShell && (
+                <div className="assessment-qual-head">
+                    <p className="assessment-project-subtitle">
+                        {selCard?.name ?? 'Questionnaire'}
+                        {latestCompleted?.system_version
+                            ? ` · card v${latestCompleted.system_version.number}`
+                            : ''}
+                    </p>
+                </div>
+            )}
+            {assessmentShell && latestCompleted && (() => {
+                const raw = (latestCompleted.answers ?? {}) as Record<string, unknown>;
+                const entries = Object.entries(raw).filter(
+                    ([k, v]) =>
+                        !k.startsWith('__') &&
+                        (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') &&
+                        String(v).trim() !== '',
+                );
+                if (!entries.length) return null;
+                return (
+                    <section id="q-ai-card-summary" className="assessment-panel">
+                        <h3 className="assessment-panel-title">AI card</h3>
+                        <dl className="assessment-dl">
+                            {entries.map(([k, v]) => (
+                                <div className="assessment-dl-row" key={k}>
+                                    <dt>
+                                        {k
+                                            .replace(/[_.]+/g, ' ')
+                                            .replace(/\b\w/g, (c) => c.toUpperCase())}
+                                    </dt>
+                                    <dd>{String(v)}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </section>
+                );
+            })()}
             {error && <Typography color="error">{error}</Typography>}
             {loading ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
                     <CircularProgress />
                 </Box>
             ) : (
-            <Grid container spacing={2} className="plugins-grid">
+            <Grid container spacing={2} className="plugins-grid" id="q-questionnaires">
                 <Grid size={{ xs: 12, md: 6 }}>
                     <AppCard
                         active
@@ -1853,7 +1892,7 @@ export default function QualificationPage() {
                           ? latestCompleted.system_card_jsonld
                           : null;
                 return (
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 2 }}>
+                    <Box id="q-card-graph" sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 2 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                             <Icon fontSize="small" sx={{ color: 'primary.main', alignSelf: 'center' }}>
                                 account_tree
@@ -2308,5 +2347,17 @@ export default function QualificationPage() {
                 </Box>
             </Dialog>
         </Box>
+    );
+
+    if (!assessmentShell) return page;
+    return (
+        <div className="assessment-qual-layout">
+            <nav className="assessment-section-nav" aria-label="Qualification sections">
+                <a href="#q-ai-card-summary">AI card</a>
+                <a href="#q-questionnaires">Questionnaires</a>
+                {latestCompleted && <a href="#q-card-graph">AI card graph</a>}
+            </nav>
+            <div className="assessment-qual-main">{page}</div>
+        </div>
     );
 }
