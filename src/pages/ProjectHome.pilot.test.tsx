@@ -26,8 +26,9 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    // LIST profile
+    // LIST profile + compliance mode (the numbered plan)
     window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    window.localStorage.setItem('aisc.assessmentMode.v1.p1', 'compliance');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string) => {

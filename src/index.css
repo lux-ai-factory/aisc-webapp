@@ -367,6 +367,11 @@ h1, h2, h3, h4 {
 .list-step--sandbox h3 {
   font-size: 28px;
 }
+.list-run-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 22px;
+}
 
 @media (max-width: 820px) {
   .list-landing-plan {

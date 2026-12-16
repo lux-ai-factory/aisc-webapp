@@ -19,7 +19,7 @@ interface Section {
 /** Project overview: AI card, qualification, coverage, ratios, sandbox readiness. */
 const ProjectHome = () => {
     const { projectUUID: pid, projectName } = useProject();
-    const { pilotShell } = useUiMode();
+    const { pilotShell, complianceFlow } = useUiMode();
     const [overview, setOverview] = useState<OverviewData | null>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -134,6 +134,33 @@ const ProjectHome = () => {
           ]
         : [];
 
+    // Runner landing: no compliance front-steps. Run/evaluate, results, report.
+    const runnerSteps = base
+        ? [
+              {
+                  n: '1',
+                  svc: 'Run tests',
+                  title: 'Run the tests',
+                  body: 'Start an evaluation and watch it complete.',
+                  to: `${base}/sandbox`,
+              },
+              {
+                  n: '2',
+                  svc: 'Results',
+                  title: 'See the results',
+                  body: 'Measurements and the results dashboard.',
+                  to: `${base}/dashboard`,
+              },
+              {
+                  n: '3',
+                  svc: 'Report',
+                  title: 'Compose the report',
+                  body: 'Assemble, publish and download the report.',
+                  to: `${base}/report`,
+              },
+          ]
+        : [];
+
     return (
         <Box>
             <Box className="page-header" sx={{ mb: 3 }}>
@@ -141,7 +168,7 @@ const ProjectHome = () => {
                     Overview
                 </Typography>
             </Box>
-            {pilotShell && steps.length === 4 ? (
+            {pilotShell ? (complianceFlow && steps.length === 4 ? (
                 <div className="list-landing">
                     <h2 className="list-landing-title">Plan the assessment</h2>
                     <div className="list-landing-plan">
@@ -165,6 +192,21 @@ const ProjectHome = () => {
                         <span className="list-step-open">Open →</span>
                     </Link>
                 </div>
+                ) : (
+                    <div className="list-landing">
+                        <h2 className="list-landing-title">Assess the AI system</h2>
+                        <div className="list-run-steps">
+                            {runnerSteps.map((s) => (
+                                <Link key={s.n} className="list-step" to={s.to}>
+                                    <span className="list-step-svc">{s.svc}</span>
+                                    <h3>{s.n}. {s.title}</h3>
+                                    <p>{s.body}</p>
+                                    <span className="list-step-open">Open →</span>
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
+                )
             ) : (
             <Box className="brand-block">
                 <Typography variant="h5" className="brand-block-title">
