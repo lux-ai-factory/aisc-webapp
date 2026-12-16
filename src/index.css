@@ -435,6 +435,7 @@ h1, h2, h3, h4 {
 
 /* ---- project list (assessment index) ---- */
 .assessment-home {
+  width: 100%;
   max-width: 1360px;
   margin: 0 auto;
 }

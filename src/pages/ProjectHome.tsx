@@ -247,64 +247,66 @@ const ProjectHome = () => {
             )}
             {error && <Typography color="error">{error}</Typography>}
             {overview === null && !error && <CircularProgress />}
-            <Grid container spacing={2}>
-                {sections.map((section) => (
-                    <Grid key={section.label} size={{ xs: 12, sm: 6, md: 4 }}>
-                        <AppCard
-                            active
-                            header={
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <Box
-                                        sx={{
-                                            width: 34,
-                                            height: 34,
-                                            borderRadius: '50%',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            bgcolor: `${section.tone}1f`,
-                                            color: section.tone,
-                                            flexShrink: 0,
-                                        }}
-                                    >
-                                        <Icon fontSize="small">{section.icon}</Icon>
-                                    </Box>
-                                    <Typography
-                                        variant="caption"
-                                        color="text.secondary"
-                                        sx={{
-                                            fontWeight: 600,
-                                            textTransform: 'uppercase',
-                                            letterSpacing: '0.05em',
-                                        }}
-                                    >
-                                        {section.label}
-                                    </Typography>
-                                </Box>
-                            }
-                            footer={
-                                section.to ? (
-                                    <Box sx={{ ml: 'auto' }}>
-                                        <Button
-                                            component={Link}
-                                            to={section.to}
-                                            size="small"
-                                            variant="outlined"
-                                            sx={{ textTransform: 'none', borderRadius: '8px' }}
+            {!assessmentShell && (
+                <Grid container spacing={2}>
+                    {sections.map((section) => (
+                        <Grid key={section.label} size={{ xs: 12, sm: 6, md: 4 }}>
+                            <AppCard
+                                active
+                                header={
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                        <Box
+                                            sx={{
+                                                width: 34,
+                                                height: 34,
+                                                borderRadius: '50%',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                bgcolor: `${section.tone}1f`,
+                                                color: section.tone,
+                                                flexShrink: 0,
+                                            }}
                                         >
-                                            Open
-                                        </Button>
+                                            <Icon fontSize="small">{section.icon}</Icon>
+                                        </Box>
+                                        <Typography
+                                            variant="caption"
+                                            color="text.secondary"
+                                            sx={{
+                                                fontWeight: 600,
+                                                textTransform: 'uppercase',
+                                                letterSpacing: '0.05em',
+                                            }}
+                                        >
+                                            {section.label}
+                                        </Typography>
                                     </Box>
-                                ) : undefined
-                            }
-                        >
-                            <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
-                                {section.value}
-                            </Typography>
-                        </AppCard>
-                    </Grid>
-                ))}
-            </Grid>
+                                }
+                                footer={
+                                    section.to ? (
+                                        <Box sx={{ ml: 'auto' }}>
+                                            <Button
+                                                component={Link}
+                                                to={section.to}
+                                                size="small"
+                                                variant="outlined"
+                                                sx={{ textTransform: 'none', borderRadius: '8px' }}
+                                            >
+                                                Open
+                                            </Button>
+                                        </Box>
+                                    ) : undefined
+                                }
+                            >
+                                <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
+                                    {section.value}
+                                </Typography>
+                            </AppCard>
+                        </Grid>
+                    ))}
+                </Grid>
+            )}
         </Box>
     );
 };

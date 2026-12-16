@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useProject } from '../context/ProjectContext';
 import LeftBar from './LeftBar';
 import { isEmbeddedArea } from '../lib/embeddedArea';
+import { keycloakAccountUrl } from '../auth/keycloakAccount';
 import './AssessmentShell.css';
 
 const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
@@ -73,6 +74,8 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
     };
 
     const closeMenu = () => setMenuOpen(false);
+    const accountUrl = keycloakAccountUrl();
+    const showManage = Boolean((inProject && base) || isRoot);
 
     return (
         <div className="assessment-shell">
@@ -112,7 +115,7 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                     )}
                 </span>
 
-                {inProject && base && (
+                {showManage && (
                     <details
                         className="assessment-manage"
                         ref={menuRef}
@@ -124,42 +127,50 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                             <Chevron />
                         </summary>
                         <div className="assessment-menu">
-                            <span className="assessment-menu-group">Project</span>
-                            <Link to={`${base}/overview`} onClick={closeMenu}>
-                                Project overview
-                            </Link>
-                            <Link to={`${base}/settings#components`} onClick={closeMenu}>
-                                Components &amp; connections
-                            </Link>
-                            <Link to={`${base}/settings#assistant-models`} onClick={closeMenu}>
-                                Assistant models &amp; keys
-                            </Link>
-                            <span className="assessment-menu-sep" />
-                            <span className="assessment-menu-group">People</span>
-                            <Link to={`${base}/settings#members`} onClick={closeMenu}>
-                                Members
-                            </Link>
-                            <span className="assessment-menu-sep" />
-                            <span className="assessment-menu-group">Danger</span>
-                            <Link to={`${base}/settings#delete-project`} onClick={closeMenu}>
-                                Delete project
-                            </Link>
-                            <span className="assessment-menu-sep" />
-                            <span className="assessment-menu-group">Inspect</span>
-                            <Link to={`${base}/settings#view-interface`} onClick={closeMenu}>
-                                View / Interface
-                            </Link>
-                            <Link to={`${base}/logs`} onClick={closeMenu}>
-                                Activity log
-                            </Link>
-                            {showMonitoring && (
+                            {inProject && base ? (
                                 <>
-                                    <span className="assessment-menu-sep" />
-                                    <span className="assessment-menu-group">Admin tools</span>
-                                    <Link to={`${base}/tasks`} onClick={closeMenu}>
-                                        Background tasks
+                                    <span className="assessment-menu-group">Project</span>
+                                    <Link to={`${base}/overview`} onClick={closeMenu}>
+                                        Project overview
                                     </Link>
+                                    <Link to={`${base}/settings#components`} onClick={closeMenu}>
+                                        Components &amp; connections
+                                    </Link>
+                                    <Link to={`${base}/settings#assistant-models`} onClick={closeMenu}>
+                                        Assistant models &amp; keys
+                                    </Link>
+                                    <span className="assessment-menu-sep" />
+                                    <span className="assessment-menu-group">People</span>
+                                    <Link to={`${base}/settings#members`} onClick={closeMenu}>
+                                        Members
+                                    </Link>
+                                    <span className="assessment-menu-sep" />
+                                    <span className="assessment-menu-group">Danger</span>
+                                    <Link to={`${base}/settings#delete-project`} onClick={closeMenu}>
+                                        Delete project
+                                    </Link>
+                                    <span className="assessment-menu-sep" />
+                                    <span className="assessment-menu-group">Inspect</span>
+                                    <Link to={`${base}/settings#view-interface`} onClick={closeMenu}>
+                                        View / Interface
+                                    </Link>
+                                    <Link to={`${base}/logs`} onClick={closeMenu}>
+                                        Activity log
+                                    </Link>
+                                    {showMonitoring && (
+                                        <>
+                                            <span className="assessment-menu-sep" />
+                                            <span className="assessment-menu-group">Admin tools</span>
+                                            <Link to={`${base}/tasks`} onClick={closeMenu}>
+                                                Background tasks
+                                            </Link>
+                                        </>
+                                    )}
                                 </>
+                            ) : (
+                                <a href={accountUrl || undefined} onClick={closeMenu}>
+                                    My account
+                                </a>
                             )}
                         </div>
                     </details>

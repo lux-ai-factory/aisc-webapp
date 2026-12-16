@@ -98,6 +98,11 @@ describe('ProjectHome — assessment landing', () => {
         expect(sandbox).toBeTruthy();
         expect(sandbox?.textContent).toContain('AI Assessment Sandbox');
         expect(document.body.textContent).toContain('Plan the assessment');
+        // Only the 4 steps in the assessment look — no overview section cards.
+        expect(document.querySelectorAll('.assessment-step').length).toBe(4);
+        expect(document.querySelectorAll('.MuiCard-root').length).toBe(0);
+        expect(document.querySelectorAll('.gradient-card').length).toBe(0);
+        expect(document.body.textContent).not.toContain('key covered');
     });
 
     it('shows the launcher-style project title + subtitle with created date and description', async () => {

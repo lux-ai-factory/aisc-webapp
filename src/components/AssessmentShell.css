@@ -174,15 +174,24 @@
   background: var(--border);
 }
 
-/* ---- content: full width (no centered box); pages own their layout ---- */
+/* ---- content: centered launcher main (max-width 1632; page/header full width) ---- */
 .assessment-main {
   flex: 1;
   width: 100%;
-  padding: 40px 32px 32px;
+  max-width: 1632px;
+  margin: 0 auto;
+  padding: 48px 38.4px 38.4px;
+  min-height: calc(100vh - 89px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
 }
 /* The embedded standard app fills the whole page, edge-to-edge (no inner frame). */
 .assessment-main--embedded {
+  max-width: none;
+  margin: 0;
   padding: 0;
+  min-height: 0;
 }
 
 @media (max-width: 820px) {

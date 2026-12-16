@@ -102,6 +102,8 @@ describe('ProjectHome overview', () => {
         expect(text).toContain('1/1 configured');
         expect(text).toContain('0/1 configured');
         expect(text).toContain('ready (1 model(s), 1 dataset(s))');
+        // Standard app profile keeps the overview section cards.
+        expect(document.querySelectorAll('.MuiCard-root').length).toBeGreaterThan(0);
     });
 
     it('links sections to their pages', async () => {

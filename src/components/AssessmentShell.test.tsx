@@ -49,6 +49,8 @@ let root: Root;
 beforeEach(() => {
     h.auth = { authenticated: true, username: 'alice', roles: ['admin'] };
     h.project = { projectName: 'demo' };
+    vi.stubEnv('VITE_KEYCLOAK_URL', 'http://localhost:8081');
+    vi.stubEnv('VITE_KEYCLOAK_REALM', 'aisc');
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -58,6 +60,7 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
     document.body.innerHTML = '';
+    vi.unstubAllEnvs();
 });
 
 async function render(path = '/projects/demo/overview') {
@@ -99,6 +102,19 @@ describe('AssessmentShell', () => {
         expect(hrefs).toContain('/projects/demo/settings#delete-project');
         expect(hrefs).toContain('/projects/demo/logs');
         expect(hrefs).toContain('/projects/demo/tasks');
+        // The in-project menu stays as it was (My account is home-only).
+        expect(document.body.textContent).not.toContain('My account');
+    });
+
+    it('shows Manage on home with only My account linking to the Keycloak account console', async () => {
+        await render('/');
+        expect(document.querySelector('.assessment-manage')).toBeTruthy();
+        const links = Array.from(document.querySelectorAll('.assessment-menu a')) as HTMLAnchorElement[];
+        expect(links.length).toBe(1);
+        expect(links[0].textContent).toBe('My account');
+        expect(links[0].getAttribute('href')).toBe(
+            'http://localhost:8081/realms/aisc/account/',
+        );
     });
 
     it('is role-gated: admin tools only for admins', async () => {
@@ -110,9 +126,9 @@ describe('AssessmentShell', () => {
         expect(text).toContain('Components & connections');
     });
 
-    it('shows the back link and Manage only inside a project', async () => {
+    it('shows the back link only inside a project (Manage is on home too)', async () => {
         await render('/');
         expect(document.querySelector('.assessment-back')).toBeNull();
-        expect(document.querySelector('.assessment-manage')).toBeNull();
+        expect(document.querySelector('.assessment-manage')).toBeTruthy();
     });
 });

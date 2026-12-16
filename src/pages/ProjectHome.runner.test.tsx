@@ -74,5 +74,7 @@ describe('ProjectHome — runner landing (assessment profile)', () => {
         expect(document.body.textContent).toContain('Run the tests');
         expect(document.body.textContent).toContain('See the results');
         expect(document.body.textContent).toContain('Compose the report');
+        // No overview section cards in the assessment look either.
+        expect(document.querySelectorAll('.MuiCard-root').length).toBe(0);
     });
 });
