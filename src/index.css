@@ -496,3 +496,178 @@ h1, h2, h3, h4 {
   flex: 0 0 auto;
   overflow-y: auto;
 }
+
+/* ============================================================================
+ * LIST page styling — the pilot-flow pages, only under uiProfile=pilot.
+ * `ListPage` adds `.list-page`; the current profile never gets it.
+ * ==========================================================================*/
+
+.list-page {
+  width: 100%;
+}
+
+/* Headers: MuseoModerno titles, mono uppercase section labels. */
+.list-page .page-header-title,
+.list-page h4,
+.list-page h5 {
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  color: var(--heading);
+  letter-spacing: -0.01em;
+}
+.list-page h6,
+.list-page .MuiTypography-overline {
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* Buttons: square, mono uppercase, LIST primary. */
+.list-page .MuiButton-root {
+  border-radius: 0;
+  text-transform: uppercase;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.list-page .gradient-btn {
+  background: var(--primary) !important;
+  box-shadow: none !important;
+}
+.list-page .gradient-btn:hover {
+  background: var(--primary-hover) !important;
+}
+.list-page .gradient-btn.Mui-disabled {
+  background: var(--border-strong) !important;
+}
+
+/* Cards & papers: hairline borders, square. */
+.list-page .MuiCard-root,
+.list-page .MuiPaper-root {
+  border-radius: 0;
+}
+.list-page .MuiCard-root {
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.list-page .gradient-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+.list-page .gradient-card:hover {
+  border-color: var(--primary);
+  box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
+  background: var(--panel);
+}
+
+/* Forms: square fields, hairline outline, mono uppercase labels. */
+.list-page .MuiOutlinedInput-root,
+.list-page .MuiAutocomplete-inputRoot,
+.list-page .MuiSelect-select,
+.list-page .MuiInputBase-root {
+  border-radius: 0;
+}
+.list-page .MuiOutlinedInput-notchedOutline {
+  border-color: var(--border-strong);
+}
+.list-page .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: var(--primary);
+  border-width: 1px;
+}
+.list-page .MuiInputLabel-root,
+.list-page .MuiFormLabel-root,
+.list-page .MuiFormControlLabel-label {
+  font-family: var(--mono);
+}
+.list-page .MuiInputLabel-root,
+.list-page .MuiFormLabel-root {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.list-page .MuiFormHelperText-root,
+.list-page .MuiFormControlLabel-label {
+  font-size: 12px;
+}
+.list-page .MuiTextField-root .MuiInputBase-input,
+.list-page .MuiOutlinedInput-input {
+  font-size: 14px;
+}
+
+/* Tables: hairline rows, mono uppercase headers. */
+.list-page .MuiTableCell-root {
+  border-color: var(--border);
+}
+.list-page .MuiTableCell-head,
+.list-page .MuiDataGrid-columnHeaderTitle {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* Chips, tabs, tooltips, steppers: square + mono. */
+.list-page .MuiChip-root {
+  border-radius: 0;
+}
+.list-page .MuiTab-root {
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 12.5px;
+}
+.list-page .MuiToggleButton-root {
+  border-radius: 0;
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 12px;
+}
+.list-page .MuiStepLabel-label {
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 11px;
+}
+.list-page .MuiListItemButton-root,
+.list-page .MuiMenuItem-root {
+  border-radius: 0;
+  font-size: 14px;
+}
+
+/* Dialogs (they portal out of `.list-page`): scope by the profile attribute.
+   Minor bleed: any dialog opened while the pilot look is active wears LIST. */
+html[data-ui-profile="pilot"] .MuiDialog-paper {
+  border-radius: 0;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 30px 70px rgba(12, 18, 60, 0.22);
+}
+html[data-ui-profile="pilot"] .MuiDialog-paper .MuiButton-root {
+  border-radius: 0;
+  text-transform: uppercase;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+html[data-ui-profile="pilot"] .MuiDialog-paper .MuiInputLabel-root,
+html[data-ui-profile="pilot"] .MuiDialog-paper .MuiFormLabel-root {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+html[data-ui-profile="pilot"] .MuiDialog-paper .MuiOutlinedInput-root,
+html[data-ui-profile="pilot"] .MuiDialog-paper .MuiAutocomplete-inputRoot {
+  border-radius: 0;
+}
+html[data-ui-profile="pilot"] .dialog-paper-blue {
+  border-radius: 0;
+}

@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => {
     test: {
       server: {
         deps: {
-          inline: [/@rjsf\//],
+          inline: [/@rjsf\//, /@mui\/x-charts/, /@mui\/x-data-grid/],
         },
       },
     },
