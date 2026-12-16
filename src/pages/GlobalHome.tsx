@@ -1,9 +1,11 @@
 import { Box, Card, CardActionArea, CardContent, Typography } from "@mui/material";
 import Grid from "@mui/material/Grid2";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { API_VERSION_PREFIX } from "../config";
 import { useAuth } from "../context/AuthContext";
+import { useUiMode } from "../context/UiModeContext";
+import AddProjectButton from "../components/AddProjectButton";
 import "../styles/common.css";
 import "./GlobalHome.css";
 
@@ -21,6 +23,7 @@ const ProjectsList = () => {
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
+    const { pilotShell } = useUiMode();
 
     useEffect(() => {
         fetch(`${API_URL}/projects`)
@@ -40,6 +43,29 @@ const ProjectsList = () => {
 
     if (loading) return <Typography sx={{ textAlign: 'center', mt: 4 }}>Loading...</Typography>;
     if (error) return <Typography color="error" sx={{ textAlign: 'center', mt: 4 }}>Error: {error}</Typography>;
+
+    if (pilotShell) {
+        return (
+            <div className="list-home">
+                <div className="list-home-head">
+                    <h2 className="list-home-title">Projects</h2>
+                    <AddProjectButton label="Create project" />
+                </div>
+                {projects.length === 0 ? (
+                    <div className="list-empty">No projects yet. Create one to begin an assessment.</div>
+                ) : (
+                    <div className="list-projects">
+                        {projects.map((project) => (
+                            <Link key={project.pid} to={`/projects/${project.name}`} className="list-project">
+                                <span className="brand-mono list-project-slug">{project.pid}</span>
+                                <h3 className="list-project-name">{project.name}</h3>
+                            </Link>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    }
 
     return (
         <Box sx={{ width: 1, maxWidth: 900, mx: 'auto', px: 2 }}>

@@ -44,6 +44,17 @@ type UiModeContextType = {
 
 const UiModeContext = createContext<UiModeContextType | undefined>(undefined);
 
+/** The value used when no provider is present (e.g. a component rendered standalone in a test). */
+const FALLBACK_UI_MODE: UiModeContextType = {
+    uiProfile: 'current',
+    assessmentMode: 'runner',
+    pilotShell: false,
+    complianceFlow: false,
+    projectId: null,
+    setUiProfile: () => {},
+    setAssessmentMode: () => {},
+};
+
 export function UiModeProvider({ children }: { children: ReactNode }) {
     const { projectUUID } = useProject();
     const [uiProfile, setUiProfileState] = useState<UiProfile>(() => resolveUiProfile());
@@ -93,8 +104,6 @@ export function UiModeProvider({ children }: { children: ReactNode }) {
 
 export function useUiMode(): UiModeContextType {
     const context = useContext(UiModeContext);
-    if (!context) {
-        throw new Error("useUiMode must be used within a UiModeProvider");
-    }
-    return context;
+    // Tolerate a missing provider (rendered standalone) — fall back to the safe defaults.
+    return context ?? FALLBACK_UI_MODE;
 }

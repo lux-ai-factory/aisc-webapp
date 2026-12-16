@@ -2,8 +2,9 @@ import { Typography, Box, Button, Icon, CircularProgress } from "@mui/material";
 import AppCard from "../components/AppCard";
 import Grid from "@mui/material/Grid2";
 import { Link } from "react-router-dom";
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useProject } from "../context/ProjectContext";
+import { useUiMode } from "../context/UiModeContext";
 import { OverviewData, getOverview } from "../lib/overview";
 import "../styles/common.css";
 
@@ -18,6 +19,7 @@ interface Section {
 /** Project overview: AI card, qualification, coverage, ratios, sandbox readiness. */
 const ProjectHome = () => {
     const { projectUUID: pid, projectName } = useProject();
+    const { pilotShell } = useUiMode();
     const [overview, setOverview] = useState<OverviewData | null>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -139,6 +141,31 @@ const ProjectHome = () => {
                     Overview
                 </Typography>
             </Box>
+            {pilotShell && steps.length === 4 ? (
+                <div className="list-landing">
+                    <h2 className="list-landing-title">Plan the assessment</h2>
+                    <div className="list-landing-plan">
+                        {steps.slice(0, 3).map((s, i) => (
+                            <React.Fragment key={s.n}>
+                                {i > 0 && <div className="list-arrow" aria-hidden="true" />}
+                                <Link className="list-step" to={s.to}>
+                                    <span className="list-step-svc">{s.svc}</span>
+                                    <h3>{s.n}. {s.title}</h3>
+                                    <p>{s.body}</p>
+                                    <span className="list-step-open">Open →</span>
+                                </Link>
+                            </React.Fragment>
+                        ))}
+                    </div>
+                    <div className="list-down" aria-hidden="true" />
+                    <Link className="list-step list-step--sandbox" to={`${base}/sandbox`}>
+                        <span className="list-step-svc">Evidence</span>
+                        <h3>4. AI Assessment Sandbox</h3>
+                        <p>Answer the checklists, run the tests, see the results and compose the report, in one place.</p>
+                        <span className="list-step-open">Open →</span>
+                    </Link>
+                </div>
+            ) : (
             <Box className="brand-block">
                 <Typography variant="h5" className="brand-block-title">
                     Plan the assessment
@@ -158,6 +185,7 @@ const ProjectHome = () => {
                     ))}
                 </Box>
             </Box>
+            )}
             {error && <Typography color="error">{error}</Typography>}
             {overview === null && !error && <CircularProgress />}
             <Grid container spacing={2}>

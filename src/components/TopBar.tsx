@@ -16,8 +16,8 @@ import {API_VERSION_PREFIX} from '../config';
 import {NavLink, useLocation} from 'react-router-dom';
 import {ThemeProvider} from '@emotion/react';
 import {useNavigate} from 'react-router-dom';
-import toast from 'react-hot-toast';
 import AppDialog from './AppDialog';
+import { createProjectFromWizard } from '../lib/createProject';
 import "./TopBar.css";
 import "./addProjectButton.css";
 import AddProjectWizard from "./addProjectWizard.tsx";
@@ -106,51 +106,15 @@ const TopBar: React.FC = () => {
     };
 
     const addProject = async (wizardData: any) => {
-        const { name, components } = wizardData;
-
-        // 1. Create project
-        const newProject = await apiCall('/projects', 'POST', { name });
+        const newProject = await createProjectFromWizard(wizardData, {
+            setProjectUUID,
+            setProjectName,
+            addFileUploadingPid,
+            removeFileUploadingPid,
+            navigate,
+        });
         if (!newProject) return;
-
         setProjects([...projects, newProject]);
-
-        const uploads: Promise<unknown>[] = [];
-
-        // 2. Create COMPONENT rows (dataset/model) and schedule background file uploads
-        for (const c of components ?? []) {
-            if (!c.name || c.name.trim().length < 1) continue;
-
-            const created = await fetch(
-                `${API_URL}/projects/${newProject.pid}/components`,
-                {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name: c.name, component_type: c.type })
-                }
-            ).then(r => r.json());
-
-            c.pid = created.pid;
-
-            if (c.file) {
-                addFileUploadingPid(c.pid);
-                const formData = new FormData();
-                formData.append("file", c.file);
-                uploads.push(
-                    fetch(`${API_URL}/components/${c.pid}/data`, { method: "PUT", body: formData }).then(() => {
-                        toast.success(`Component \`${c.name}\` uploaded`, { position: 'bottom-right' });
-                    }).finally(() => removeFileUploadingPid(c.pid))
-                );
-            }
-        }
-
-        setProjectUUID(newProject.pid);
-        setProjectName(newProject.name);
-
-        // 4. Navigate
-        navigate(`/projects/${newProject.name}/plugins`);
-
-        // 5. Upload files in background
-        await Promise.allSettled(uploads);
     };
 
 

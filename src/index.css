@@ -216,3 +216,283 @@ h1, h2, h3, h4 {
   /* background: linear-gradient(to right, #D7193B, #50328C) !important; */
   background: linear-gradient(to right, #001075, #D7193B) !important;
 }
+
+/* ============================================================================
+ * LIST style (pilot): the launcher's landing, project list and nested uni embed.
+ * Tokens/fonts come from :root above.
+ * ==========================================================================*/
+
+/* ---- landing: plan steps 1-3 with arrows, then a downward connector to step 4 ---- */
+.list-landing {
+  margin-bottom: 32px;
+}
+.list-landing-title {
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--heading);
+  margin: 0 0 22px;
+}
+.list-landing-plan {
+  display: grid;
+  grid-template-columns: 1fr var(--gutter) 1fr var(--gutter) 1fr;
+  align-items: stretch;
+}
+.list-arrow {
+  position: relative;
+}
+.list-arrow::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  right: 12px;
+  border-top: 3px solid var(--border-strong);
+  transform: translateY(-50%);
+}
+.list-arrow::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-left: 13px solid var(--border-strong);
+}
+.list-down {
+  position: relative;
+  height: 50px;
+}
+.list-down::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  bottom: 12px;
+  border-left: 3px solid var(--border-strong);
+  transform: translateX(-50%);
+}
+.list-down::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 13px solid var(--border-strong);
+}
+.list-step {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 26px 22px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+.list-step::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--primary);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.list-step:hover::before {
+  transform: scaleX(1);
+}
+.list-step:hover {
+  border-color: var(--primary);
+  transform: translateY(-3px);
+  box-shadow: 0 10px 28px rgba(12, 18, 60, 0.09);
+}
+.list-step-svc {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.list-step h3 {
+  margin: 16px 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.24;
+  color: var(--heading);
+}
+.list-step p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.list-step-open {
+  margin-top: auto;
+  padding-top: 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.list-step--sandbox {
+  padding: 34px 36px 30px;
+}
+.list-step--sandbox::before {
+  background: var(--accent);
+}
+.list-step--sandbox:hover {
+  border-color: var(--accent);
+}
+.list-step--sandbox .list-step-open {
+  color: var(--accent);
+}
+.list-step--sandbox h3 {
+  font-size: 28px;
+}
+
+@media (max-width: 820px) {
+  .list-landing-plan {
+    grid-template-columns: 1fr;
+  }
+  .list-arrow {
+    height: 34px;
+  }
+  .list-arrow::before {
+    top: 0;
+    bottom: 12px;
+    left: 50%;
+    right: auto;
+    border-top: 0;
+    border-left: 3px solid var(--border-strong);
+    transform: translateX(-50%);
+  }
+  .list-arrow::after {
+    top: auto;
+    bottom: 0;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    border-left: 8px solid transparent;
+    border-right: 8px solid transparent;
+    border-top: 13px solid var(--border-strong);
+    border-bottom: 0;
+  }
+}
+
+/* ---- project list (pilot index) ---- */
+.list-home {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.list-home-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.list-home-title {
+  margin: 0;
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--heading);
+}
+.list-projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 22px;
+}
+.list-project {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+.list-project:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
+}
+.list-project-slug {
+  color: var(--primary);
+}
+.list-project-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--heading);
+}
+.list-empty {
+  padding: 52px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  text-align: center;
+}
+.list-newbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 19px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.list-newbtn:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+/* ---- nested uni app ("app in an app") ---- */
+.pilot-uni-embed {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  min-height: 72vh;
+}
+.pilot-uni-content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px;
+}
+.leftbar-embedded {
+  flex: 0 0 auto;
+  overflow-y: auto;
+}

@@ -14,6 +14,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../context/AuthContext';
 import { useProject } from '../context/ProjectContext';
+import LeftBar from './LeftBar';
+import { isUniArea } from '../lib/uniArea';
 import './PilotShell.css';
 
 const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
@@ -35,6 +37,7 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
 
     const isRoot = location.pathname === '/';
     const inProject = Boolean(projectName) && !isRoot;
+    const uniArea = isUniArea(location.pathname);
     const base = projectName ? `/projects/${projectName}` : null;
 
     // Same admin gate the current shell uses (realm role `admin`, or auth disabled).
@@ -153,7 +156,16 @@ export default function PilotShell({ children }: { children: React.ReactNode }) 
                 )}
             </header>
 
-            <main className="pilot-main">{children}</main>
+            <main className="pilot-main">
+                {uniArea ? (
+                    <div className="pilot-uni-embed">
+                        <LeftBar embedded hideCompliance drawerWidth={260} />
+                        <div className="pilot-uni-content">{children}</div>
+                    </div>
+                ) : (
+                    children
+                )}
+            </main>
         </div>
     );
 }

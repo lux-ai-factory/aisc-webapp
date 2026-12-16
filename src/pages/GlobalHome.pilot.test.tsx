@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+
+import GlobalHome from './GlobalHome';
+import { UiModeProvider } from '../context/UiModeContext';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock('../context/AuthContext', () => ({
+    useAuth: () => ({ authenticated: true, roles: [], username: 'alice' }),
+}));
+
+vi.mock('../context/ProjectContext', () => ({
+    useProject: () => ({
+        projectUUID: null,
+        projectName: null,
+        setProjectUUID: () => {},
+        setProjectName: () => {},
+        fileUploadingPids: new Set<string>(),
+        addFileUploadingPid: () => {},
+        removeFileUploadingPid: () => {},
+    }),
+}));
+
+let container: HTMLElement;
+let root: Root;
+
+beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem('aisc.uiProfile.v1', 'pilot');
+    vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => [
+                { pid: 'p1', name: 'demo' },
+                { pid: 'p2', name: 'other' },
+            ],
+        }),
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+});
+
+afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
+});
+
+async function render() {
+    await act(async () => {
+        root.render(
+            <MemoryRouter initialEntries={['/']}>
+                <UiModeProvider>
+                    <GlobalHome />
+                </UiModeProvider>
+            </MemoryRouter>,
+        );
+    });
+    await act(async () => {});
+}
+
+describe('GlobalHome — LIST project list', () => {
+    it('shows centred project cards and a Create project affordance', async () => {
+        await render();
+        expect(document.querySelector('.list-home')).toBeTruthy();
+        expect(document.querySelectorAll('.list-project').length).toBe(2);
+        expect(document.body.textContent).toContain('demo');
+        const create = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Create project'),
+        );
+        expect(create).toBeTruthy();
+        const first = document.querySelector('.list-project') as HTMLAnchorElement;
+        expect(first.getAttribute('href')).toContain('/projects/');
+    });
+});

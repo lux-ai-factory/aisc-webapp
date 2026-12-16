@@ -163,10 +163,16 @@ function MenuList(props: MenuListProps) {
     )
 }
 
+/** One navigation group; `compliance` marks the entries the LIST (pilot) flow owns as its steps. */
+type NavItem = { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean, compliance?: boolean };
+type NavGroup = { title: string, compliance?: boolean, items: NavItem[] };
+
 /**
  * Props interface for the LeftBar component
  * @interface LeftBarProps
  * @property {number} drawerWidth - The width of the drawer in pixels
+ * @property {boolean} embedded - Render inline (for the nested uni view) instead of a fixed drawer
+ * @property {boolean} hideCompliance - Drop the compliance entries (LIST steps 2/3: objectives, controls, qualification)
  */
 interface LeftBarProps {
     drawerWidth: number;
@@ -175,6 +181,8 @@ interface LeftBarProps {
     mobileOpen?: boolean;
     onToggle?: () => void;
     overlayMode?: boolean;
+    embedded?: boolean;
+    hideCompliance?: boolean;
 }
 
 const Drawer = styled(MuiDrawer, {
@@ -212,20 +220,13 @@ const Drawer = styled(MuiDrawer, {
 }));
 
 /**
- * LeftBar component
- * Main navigation drawer component for the application
- * Contains multiple sections of navigation items:
- * - Overview
- * - Data Analysis
- * - Model Evaluation
- * - Risk Management
+ * LeftBar component — the uni (pre-merge) left navigation.
  *
- * Uses Material-UI's permanent drawer with custom width
- *
- * @param {LeftBarProps} props - Component props
- * @returns {JSX.Element} A permanent drawer with navigation menu
+ * Renders the permanent drawer navigation. When `embedded`, it renders inline (no fixed drawer, no
+ * collapse control) so it can sit inside the LIST shell as the nested uni app; `hideCompliance` drops
+ * the compliance entries the LIST flow already covers as its landing steps.
  */
-export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, mobileOpen = false, onToggle, overlayMode = false }: LeftBarProps) {
+export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, mobileOpen = false, onToggle, overlayMode = false, embedded = false, hideCompliance = false }: LeftBarProps) {
 
     const { roles } = useAuth();
     const showMonitoring = (!AUTH_ENABLED || roles.includes('admin')) && String(import.meta.env.VITE_SHOW_CELERY_TASKS).toLowerCase() === 'true';
@@ -233,12 +234,68 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
 
     const {projectUUID} = useProject();
 
+    // The navigation, grouped. `compliance` entries are the LIST flow's steps 1–3.
+    const groups: NavGroup[] = [
+        {
+            title: 'Project',
+            items: [
+                { text: 'Overview', icon: <DashboardIcon />, target: `/projects/${projectName}/overview` },
+                { text: 'Settings', icon: <SettingsIcon />, target: `/projects/${projectName}/settings` },
+            ],
+        },
+        {
+            title: 'Assessment',
+            compliance: true,
+            items: [
+                { text: 'Qualification', icon: <FactCheckIcon />, target: `/projects/${projectName}/qualification`, compliance: true },
+                { text: 'Control objectives', icon: <TrackChangesIcon />, target: `/projects/${projectName}/control-objectives`, compliance: true },
+            ],
+        },
+        {
+            title: 'Catalogue',
+            items: [
+                { text: 'Checklists', icon: <ChecklistIcon />, target: `/projects/${projectName}/checklists`, compliance: true },
+                { text: 'Plugins', icon: <ExtensionIcon />, target: `/projects/${projectName}/plugins` },
+            ],
+        },
+        {
+            title: 'Execution',
+            items: [
+                { text: 'Sandbox', icon: <ScienceIcon />, target: `/projects/${projectName}/sandbox` },
+                { text: 'Collect evidence', icon: <LibraryBooksIcon />, target: `/projects/${projectName}/evidence` },
+            ],
+        },
+        {
+            title: 'Results',
+            items: [
+                { text: 'Dashboard', icon: <InsightsIcon />, target: `/projects/${projectName}/dashboard` },
+                { text: 'Report', icon: <DescriptionIcon />, target: `/projects/${projectName}/report` },
+                { text: 'Logs', icon: <ReceiptLongIcon />, target: `/projects/${projectName}/logs` },
+            ],
+        },
+        {
+            title: 'System',
+            items: [
+                ...(showMonitoring ? [{ text: 'Tasks', icon: <TaskAltIcon />, target: `/projects/${projectName}/tasks` }] : []),
+            ],
+        },
+    ];
+
+    // In the LIST nesting the compliance steps are shown on the landing, so drop them here.
+    const shownGroups: NavGroup[] = groups
+        .filter((group) => !(hideCompliance && group.compliance))
+        .map((group) => ({
+            ...group,
+            items: hideCompliance ? group.items.filter((item) => !item.compliance) : group.items,
+        }))
+        .filter((group) => group.items.length > 0 || !hideCompliance);
+
     const menuBody = (isCollapsedView: boolean, onNavigate?: () => void) => (
         <>
-            <Toolbar className="brand-toolbar" />
+            {!embedded && <Toolbar className="brand-toolbar" />}
             {projectName &&
                 <Box sx={{ overflow: 'auto' }}>
-                    {isCollapsedView ? (
+                    {!embedded && (isCollapsedView ? (
                         <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}>
                             <Tooltip title="Expand menu" placement="right" arrow>
                                 <IconButton
@@ -273,72 +330,32 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
                                 </IconButton>
                             </Tooltip>
                         </Box>
-                    )}
+                    ))}
                     {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                    <MenuList
-                        title={isCollapsedView ? "Project" : "Project"}
-                        collapsed={isCollapsedView}
-                         onNavigate={onNavigate}
-                         items={[
-                             { text: 'Overview', icon: <DashboardIcon />, target: `/projects/${projectName}/overview` },
-                             { text: 'Settings', icon: <SettingsIcon />, target: `/projects/${projectName}/settings` },
-                         ]}
-                     />
-                     {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                      <MenuList
-                          title="Assessment"
-                          collapsed={isCollapsedView}
-                          onNavigate={onNavigate}
-                           items={[
-                               { text: 'Qualification', icon: <FactCheckIcon />, target: `/projects/${projectName}/qualification` },
-                               { text: 'Control objectives', icon: <TrackChangesIcon />, target: `/projects/${projectName}/control-objectives` },
-                           ]}
-                      />
-                      {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                      <MenuList
-                          title="Catalogue"
-                          collapsed={isCollapsedView}
-                          onNavigate={onNavigate}
-                          items={[
-                              { text: 'Checklists', icon: <ChecklistIcon />, target: `/projects/${projectName}/checklists` },
-                              { text: 'Plugins', icon: <ExtensionIcon />, target: `/projects/${projectName}/plugins` },
-                          ]}
-                      />
-                      {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                      <MenuList
-                          title="Execution"
-                          collapsed={isCollapsedView}
-                          onNavigate={onNavigate}
-                           items={[
-                               { text: 'Sandbox', icon: <ScienceIcon />, target: `/projects/${projectName}/sandbox` },
-                               { text: 'Collect evidence', icon: <LibraryBooksIcon />, target: `/projects/${projectName}/evidence` },
-                           ]}
-                      />
-                      {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                      <MenuList
-                          title="Results"
-                          collapsed={isCollapsedView}
-                          onNavigate={onNavigate}
-                           items={[
-                               { text: 'Dashboard', icon: <InsightsIcon />, target: `/projects/${projectName}/dashboard` },
-                               { text: 'Report', icon: <DescriptionIcon />, target: `/projects/${projectName}/report` },
-                               { text: 'Logs', icon: <ReceiptLongIcon />, target: `/projects/${projectName}/logs` },
-                           ]}
-                      />
-                      {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                      <MenuList
-                          title="System"
-                          collapsed={isCollapsedView}
-                          onNavigate={onNavigate}
-                           items={[
-                               ...(showMonitoring ? [{ text: 'Tasks', icon: <TaskAltIcon />, target: `/projects/${projectName}/tasks` }] : []),
-                           ]}
-                      />
-                      {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
+                    {shownGroups.map((group, index) => (
+                        <React.Fragment key={group.title}>
+                            {index > 0 && !isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
+                            <MenuList
+                                title={group.title}
+                                collapsed={isCollapsedView}
+                                onNavigate={onNavigate}
+                                items={group.items}
+                            />
+                        </React.Fragment>
+                    ))}
+                    {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
                  </Box>
              }
          </>
      );
+
+    if (embedded) {
+        return (
+            <Box className="leftbar-embedded" sx={{ width: drawerWidth, bgcolor: '#f7f7f8', borderRight: '1px solid #e5e7eb' }}>
+                {menuBody(false)}
+            </Box>
+        );
+    }
 
     if (overlayMode) {
         return (
