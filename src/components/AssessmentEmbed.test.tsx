@@ -75,15 +75,41 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
         expect(text).toContain('Logs');
     });
 
-    it('renders the assessment-owned routes directly (no embedded layout)', async () => {
-        await render('/projects/demo/overview');
-        expect(document.querySelector('.assessment-embed')).toBeNull();
-        expect(document.querySelector('[data-testid="page"]')?.textContent).toBe('page-content');
+    it('renders the assessment-flow routes directly (no embedded layout)', async () => {
+        for (const route of [
+            'overview',
+            'settings',
+            'logs',
+            'qualification',
+            'control-objectives',
+            'risks',
+            'catalogue',
+            'plugins',
+            'checklists',
+            'evidence-map',
+        ]) {
+            await render(`/projects/demo/${route}`);
+            expect(document.querySelector('.assessment-embed'), route).toBeNull();
+            expect(document.querySelector('.leftbar-embedded'), route).toBeNull();
+            expect(document.querySelector('[data-testid="page"]')?.textContent, route).toBe('page-content');
+        }
+    });
 
-        await render('/projects/demo/settings');
-        expect(document.querySelector('.assessment-embed')).toBeNull();
-
-        await render('/projects/demo/logs');
-        expect(document.querySelector('.assessment-embed')).toBeNull();
+    it('keeps the runner/step-4 routes embedded (uni left nav + content)', async () => {
+        for (const route of [
+            'sandbox',
+            'evidence',
+            'plugins/evaluation',
+            'plugins/evaluations',
+            'dashboard',
+            'report',
+            'tasks',
+            'start-eval',
+        ]) {
+            await render(`/projects/demo/${route}`);
+            expect(document.querySelector('.assessment-embed'), route).toBeTruthy();
+            expect(document.querySelector('.leftbar-embedded'), route).toBeTruthy();
+            expect(document.querySelector('.assessment-topbar'), route).toBeTruthy();
+        }
     });
 });
