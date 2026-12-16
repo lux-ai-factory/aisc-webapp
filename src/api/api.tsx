@@ -580,3 +580,60 @@ export const aggregateEvaluationMeasurements = async (evaluationPid: string, agg
     if (!res.ok) throw new Error('Failed to aggregate measurements');
     return await res.json();
 };
+
+/** A project member (backend MemberOut): subject is the stable identity key. */
+export interface ProjectMember {
+    subject: string;
+    email: string | null;
+    role: string;
+}
+
+async function errorDetail(res: Response, fallback: string): Promise<string> {
+    try {
+        const body = await res.json();
+        if (body && typeof body.detail === 'string' && body.detail) return body.detail;
+    } catch {
+        /* not JSON */
+    }
+    return `${fallback} (HTTP ${res.status})`;
+}
+
+export const listProjectMembers = async (projectPid: string): Promise<ProjectMember[]> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/members`);
+    if (!res.ok) throw new Error(await errorDetail(res, 'Could not load members'));
+    return (await res.json()) as ProjectMember[];
+};
+
+export const addProjectMember = async (
+    projectPid: string,
+    data: { subject: string; email?: string | null; role: string },
+): Promise<ProjectMember> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, 'Could not add member'));
+    return (await res.json()) as ProjectMember;
+};
+
+export const setProjectMemberRole = async (
+    projectPid: string,
+    subject: string,
+    role: string,
+): Promise<ProjectMember> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/members/${encodeURIComponent(subject)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, 'Could not change role'));
+    return (await res.json()) as ProjectMember;
+};
+
+export const removeProjectMember = async (projectPid: string, subject: string): Promise<void> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/members/${encodeURIComponent(subject)}`, {
+        method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, 'Could not remove member'));
+};

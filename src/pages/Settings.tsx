@@ -21,6 +21,7 @@ import AdaptersSection from '../components/AdaptersSection';
 import AssistantModelsSection from '../components/AssistantModelsSection';
 import AllowedHostsSection from '../components/AllowedHostsSection';
 import ViewInterfaceSection from '../components/ViewInterfaceSection';
+import MembersSection from '../components/MembersSection';
 import AppDialog from '../components/AppDialog';
 import AppCard from '../components/AppCard';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -473,6 +474,8 @@ export default function SettingsPage() {
             <ProjectConfigsSection />
 
             {projectUUID && <AllowedHostsSection projectPid={projectUUID} />}
+
+            <MembersSection />
         </Box>
     );
 }
