@@ -771,3 +771,12 @@ html[data-ui-profile="assessment"] .dialog-paper-blue {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+/* Selects render a div (not an input) — give them the launcher mono value too. */
+.assessment-shell .MuiSelect-select {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.assessment-shell .MuiAlert-root,
+.assessment-shell .MuiTooltip-tooltip {
+  border-radius: 0;
+}
