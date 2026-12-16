@@ -170,20 +170,22 @@ const ProjectHome = () => {
             </Box>
             {assessmentShell ? (complianceFlow && steps.length === 4 ? (
                 <div className="assessment-landing">
-                    <h2 className="assessment-landing-title">Plan the assessment</h2>
-                    <div className="assessment-landing-plan">
-                        {steps.slice(0, 3).map((s, i) => (
-                            <React.Fragment key={s.n}>
-                                {i > 0 && <div className="assessment-arrow" aria-hidden="true" />}
-                                <Link className="assessment-step" to={s.to}>
-                                    <span className="assessment-step-svc">{s.svc}</span>
-                                    <h3>{s.n}. {s.title}</h3>
-                                    <p>{s.body}</p>
-                                    <span className="assessment-step-open">Open →</span>
-                                </Link>
-                            </React.Fragment>
-                        ))}
-                    </div>
+                    <section className="assessment-plan-block">
+                        <h2 className="assessment-landing-title">Plan the assessment</h2>
+                        <div className="assessment-landing-plan">
+                            {steps.slice(0, 3).map((s, i) => (
+                                <React.Fragment key={s.n}>
+                                    {i > 0 && <div className="assessment-arrow" aria-hidden="true" />}
+                                    <Link className="assessment-step" to={s.to}>
+                                        <span className="assessment-step-svc">{s.svc}</span>
+                                        <h3>{s.n}. {s.title}</h3>
+                                        <p>{s.body}</p>
+                                        <span className="assessment-step-open">Open →</span>
+                                    </Link>
+                                </React.Fragment>
+                            ))}
+                        </div>
+                    </section>
                     <div className="assessment-down" aria-hidden="true" />
                     <Link className="assessment-step assessment-step--sandbox" to={`${base}/sandbox`}>
                         <span className="assessment-step-svc">Evidence</span>

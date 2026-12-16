@@ -80,6 +80,12 @@ body {
   min-height: 100vh;
 }
 
+/* The launcher body scale (assessment look only): Raleway 15px / 1.5. */
+html[data-ui-profile="assessment"] body {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 /* One cold wash of brand blue, one warm of accent: depth without noise
    (the launcher's `body::after`). Kept behind the app content. */
 body::after {
@@ -226,14 +232,19 @@ h1, h2, h3, h4 {
 .assessment-landing {
   margin-bottom: 32px;
 }
+.assessment-plan-block {
+  border: 1px solid var(--border);
+  padding: 18px 24px 20px;
+  background: rgba(255, 255, 255, 0.55);
+}
 .assessment-landing-title {
-  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
-  font-size: 16px;
+  font-family: var(--mono);
+  font-size: 13.2px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--heading);
-  margin: 0 0 22px;
+  color: var(--muted);
+  margin: 0 0 14px;
 }
 .assessment-landing-plan {
   display: grid;
@@ -294,7 +305,7 @@ h1, h2, h3, h4 {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 24px 26px 22px;
+  padding: 22px 32px 20px;
   border: 1px solid var(--border);
   background: var(--panel);
   color: inherit;
@@ -323,7 +334,7 @@ h1, h2, h3, h4 {
 }
 .assessment-step-svc {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13.2px;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -331,7 +342,7 @@ h1, h2, h3, h4 {
 }
 .assessment-step h3 {
   margin: 16px 0 8px;
-  font-size: 22px;
+  font-size: 26.4px;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.24;
@@ -346,14 +357,16 @@ h1, h2, h3, h4 {
   margin-top: auto;
   padding-top: 18px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.6px;
   font-weight: 500;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--primary);
 }
 .assessment-step--sandbox {
-  padding: 34px 36px 30px;
+  padding: 44px 48px 38px;
+  text-align: center;
+  align-items: center;
 }
 .assessment-step--sandbox::before {
   background: var(--accent);
@@ -365,7 +378,7 @@ h1, h2, h3, h4 {
   color: var(--accent);
 }
 .assessment-step--sandbox h3 {
-  font-size: 28px;
+  font-size: 34px;
 }
 .assessment-run-steps {
   display: grid;
@@ -404,7 +417,7 @@ h1, h2, h3, h4 {
 
 /* ---- project list (assessment index) ---- */
 .assessment-home {
-  max-width: 1100px;
+  max-width: 1360px;
   margin: 0 auto;
 }
 .assessment-home-head {
@@ -425,15 +438,19 @@ h1, h2, h3, h4 {
   color: var(--heading);
 }
 .assessment-projects {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px;
 }
 .assessment-project {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 28px;
+  gap: 12px;
+  width: 440px;
+  max-width: 100%;
+  min-height: 210px;
+  padding: 34px;
   border: 1px solid var(--border);
   background: var(--panel);
   color: inherit;
@@ -450,7 +467,7 @@ h1, h2, h3, h4 {
 }
 .assessment-project-name {
   margin: 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--heading);
@@ -467,12 +484,12 @@ h1, h2, h3, h4 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 19px;
+  padding: 13px 20px;
   border: 1px solid var(--primary);
   background: var(--primary);
   color: #fff;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -503,24 +520,20 @@ h1, h2, h3, h4 {
 }
 
 /* ============================================================================
- * Assessment page styling — the assessment-flow pages, only under uiProfile=assessment.
- * `AssessmentPage` adds `.assessment-page`; the standard profile never gets it.
+ * Assessment look — shared control skin, only inside `.assessment-shell`
+ * (uiProfile=assessment). The standard (app) profile never has this class.
  * ==========================================================================*/
 
-.assessment-page {
-  width: 100%;
-}
-
 /* Headers: MuseoModerno titles, mono uppercase section labels. */
-.assessment-page .page-header-title,
-.assessment-page h4,
-.assessment-page h5 {
+.assessment-shell .page-header-title,
+.assessment-shell h4,
+.assessment-shell h5 {
   font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
   color: var(--heading);
   letter-spacing: -0.01em;
 }
-.assessment-page h6,
-.assessment-page .MuiTypography-overline {
+.assessment-shell h6,
+.assessment-shell .MuiTypography-overline {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -528,120 +541,121 @@ h1, h2, h3, h4 {
 }
 
 /* Buttons: square, mono uppercase, assessment primary. */
-.assessment-page .MuiButton-root {
+.assessment-shell .MuiButton-root {
   border-radius: 0;
   text-transform: uppercase;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.1em;
 }
-.assessment-page .gradient-btn {
+.assessment-shell .gradient-btn {
   background: var(--primary) !important;
   box-shadow: none !important;
 }
-.assessment-page .gradient-btn:hover {
+.assessment-shell .gradient-btn:hover {
   background: var(--primary-hover) !important;
 }
-.assessment-page .gradient-btn.Mui-disabled {
+.assessment-shell .gradient-btn.Mui-disabled {
   background: var(--border-strong) !important;
 }
 
 /* Cards & papers: hairline borders, square. */
-.assessment-page .MuiCard-root,
-.assessment-page .MuiPaper-root {
+.assessment-shell .MuiCard-root,
+.assessment-shell .MuiPaper-root {
   border-radius: 0;
 }
-.assessment-page .MuiCard-root {
+.assessment-shell .MuiCard-root {
   border: 1px solid var(--border);
   box-shadow: none;
 }
-.assessment-page .gradient-card {
+.assessment-shell .gradient-card {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 0;
   box-shadow: none;
 }
-.assessment-page .gradient-card:hover {
+.assessment-shell .gradient-card:hover {
   border-color: var(--primary);
   box-shadow: 0 10px 26px rgba(12, 18, 60, 0.09);
   background: var(--panel);
 }
 
 /* Forms: square fields, hairline outline, mono uppercase labels. */
-.assessment-page .MuiOutlinedInput-root,
-.assessment-page .MuiAutocomplete-inputRoot,
-.assessment-page .MuiSelect-select,
-.assessment-page .MuiInputBase-root {
+.assessment-shell .MuiOutlinedInput-root,
+.assessment-shell .MuiAutocomplete-inputRoot,
+.assessment-shell .MuiSelect-select,
+.assessment-shell .MuiInputBase-root {
   border-radius: 0;
 }
-.assessment-page .MuiOutlinedInput-notchedOutline {
+.assessment-shell .MuiOutlinedInput-notchedOutline {
   border-color: var(--border-strong);
 }
-.assessment-page .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+.assessment-shell .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
   border-color: var(--primary);
   border-width: 1px;
 }
-.assessment-page .MuiInputLabel-root,
-.assessment-page .MuiFormLabel-root,
-.assessment-page .MuiFormControlLabel-label {
+.assessment-shell .MuiInputLabel-root,
+.assessment-shell .MuiFormLabel-root,
+.assessment-shell .MuiFormControlLabel-label {
   font-family: var(--mono);
 }
-.assessment-page .MuiInputLabel-root,
-.assessment-page .MuiFormLabel-root {
-  font-size: 11px;
-  letter-spacing: 0.08em;
+.assessment-shell .MuiInputLabel-root,
+.assessment-shell .MuiFormLabel-root {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.assessment-page .MuiFormHelperText-root,
-.assessment-page .MuiFormControlLabel-label {
+.assessment-shell .MuiFormHelperText-root,
+.assessment-shell .MuiFormControlLabel-label {
   font-size: 12px;
 }
-.assessment-page .MuiTextField-root .MuiInputBase-input,
-.assessment-page .MuiOutlinedInput-input {
+.assessment-shell .MuiTextField-root .MuiInputBase-input,
+.assessment-shell .MuiOutlinedInput-input {
+  font-family: var(--mono);
   font-size: 14px;
 }
 
 /* Tables: hairline rows, mono uppercase headers. */
-.assessment-page .MuiTableCell-root {
+.assessment-shell .MuiTableCell-root {
   border-color: var(--border);
 }
-.assessment-page .MuiTableCell-head,
-.assessment-page .MuiDataGrid-columnHeaderTitle {
+.assessment-shell .MuiTableCell-head,
+.assessment-shell .MuiDataGrid-columnHeaderTitle {
   font-family: var(--mono);
   font-size: 11px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 600;
 }
 
 /* Chips, tabs, tooltips, steppers: square + mono. */
-.assessment-page .MuiChip-root {
+.assessment-shell .MuiChip-root {
   border-radius: 0;
 }
-.assessment-page .MuiTab-root {
+.assessment-shell .MuiTab-root {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 12.5px;
 }
-.assessment-page .MuiToggleButton-root {
+.assessment-shell .MuiToggleButton-root {
   border-radius: 0;
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 12px;
 }
-.assessment-page .MuiStepLabel-label {
+.assessment-shell .MuiStepLabel-label {
   font-family: var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 11px;
 }
-.assessment-page .MuiListItemButton-root,
-.assessment-page .MuiMenuItem-root {
+.assessment-shell .MuiListItemButton-root,
+.assessment-shell .MuiMenuItem-root {
   border-radius: 0;
   font-size: 14px;
 }
@@ -657,21 +671,28 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiButton-root {
   border-radius: 0;
   text-transform: uppercase;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.1em;
 }
 html[data-ui-profile="assessment"] .MuiDialog-paper .MuiInputLabel-root,
 html[data-ui-profile="assessment"] .MuiDialog-paper .MuiFormLabel-root {
   font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
 }
 html[data-ui-profile="assessment"] .MuiDialog-paper .MuiOutlinedInput-root,
 html[data-ui-profile="assessment"] .MuiDialog-paper .MuiAutocomplete-inputRoot {
   border-radius: 0;
+}
+html[data-ui-profile="assessment"] .MuiDialog-paper .MuiOutlinedInput-input {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+html[data-ui-profile="assessment"] .MuiBackdrop-root {
+  background-color: rgba(12, 18, 60, 0.35);
 }
 html[data-ui-profile="assessment"] .dialog-paper-blue {
   border-radius: 0;
