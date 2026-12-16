@@ -3,14 +3,10 @@
  * Contains styles for the root container, logos, animations, and utility classes
  */
 
-/* Root container styles
- * Sets maximum width and centers content with padding
- */
+/* Root container styles — full width; pages own their own padding/layout. */
 #root {
-  max-width: 1600px;
-  margin: 0 auto;
-  padding: 2rem;
-  /*text-align: center;*/
+  width: 100%;
+  min-height: 100vh;
 }
 
 /* Logo styles

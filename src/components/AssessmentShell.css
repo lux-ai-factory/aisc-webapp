@@ -174,13 +174,15 @@
   background: var(--border);
 }
 
-/* ---- content ---- */
+/* ---- content: full width (no centered box); pages own their layout ---- */
 .assessment-main {
   flex: 1;
   width: 100%;
-  max-width: 1360px;
-  margin: 0 auto;
   padding: 40px 32px 32px;
+}
+/* The embedded standard app fills the whole page, edge-to-edge (no inner frame). */
+.assessment-main--embedded {
+  padding: 0;
 }
 
 @media (max-width: 820px) {
@@ -193,5 +195,8 @@
   }
   .assessment-main {
     padding: 28px 18px 32px;
+  }
+  .assessment-main--embedded {
+    padding: 0;
   }
 }

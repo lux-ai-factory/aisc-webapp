@@ -156,7 +156,7 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                 )}
             </header>
 
-            <main className="assessment-main">
+            <main className={`assessment-main${embeddedArea ? ' assessment-main--embedded' : ''}`}>
                 {embeddedArea ? (
                     <div className="assessment-embed">
                         <LeftBar embedded hideCompliance drawerWidth={260} />

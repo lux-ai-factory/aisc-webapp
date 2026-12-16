@@ -518,19 +518,16 @@ h1, h2, h3, h4 {
   border-color: var(--primary-hover);
 }
 
-/* ---- nested app ("app in an app") ---- */
+/* ---- nested standard app (fills the whole page, edge-to-edge) ---- */
 .assessment-embed {
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--border);
-  background: var(--panel);
   min-height: 72vh;
 }
 .assessment-embed-content {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 24px;
 }
 .leftbar-embedded {
   flex: 0 0 auto;
