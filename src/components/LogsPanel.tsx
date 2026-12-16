@@ -8,7 +8,6 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import Paper from '@mui/material/Paper';
@@ -39,8 +38,6 @@ interface LedgerEvent {
 }
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
-
-const LOG_PAGE = 200;
 
 function outcomeColor(outcome?: string): 'success' | 'error' | 'default' {
     if (!outcome) return 'default';
@@ -111,43 +108,23 @@ function DetailTable({ data }: { data: LedgerEvent }) {
 const LogsPanel = forwardRef<LogsPanelHandle, { pid: string }>(function LogsPanel({ pid }, ref) {
     const [events, setEvents] = useState<LedgerEvent[] | null>(null);
     const [loading, setLoading] = useState(true);
-    const [hasMore, setHasMore] = useState(false);
     const [selected, setSelected] = useState<LedgerEvent | null>(null);
     const mountedRef = useRef(true);
 
     const refresh = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch(`${API_URL}/projects/${pid}/logs?offset=0&limit=${LOG_PAGE}`);
+            const res = await fetch(`${API_URL}/projects/${pid}/logs`);
             const data = await res.json();
             if (!mountedRef.current) return;
-            const page = data?.events ?? [];
-            setEvents(page);
-            setHasMore(page.length === LOG_PAGE);
+            setEvents(data?.events ?? []);
         } catch {
             if (!mountedRef.current) return;
             setEvents([]);
-            setHasMore(false);
         } finally {
             if (mountedRef.current) setLoading(false);
         }
     }, [pid]);
-
-    const loadMore = useCallback(async () => {
-        if (loading) return;
-        setLoading(true);
-        try {
-            const offset = events?.length ?? 0;
-            const res = await fetch(`${API_URL}/projects/${pid}/logs?offset=${offset}&limit=${LOG_PAGE}`);
-            const data = await res.json();
-            if (!mountedRef.current) return;
-            const page = data?.events ?? [];
-            setEvents((prev) => [...(prev ?? []), ...page]);
-            setHasMore(page.length === LOG_PAGE);
-        } finally {
-            if (mountedRef.current) setLoading(false);
-        }
-    }, [pid, events, loading]);
 
     useImperativeHandle(ref, () => ({ refresh }));
 
@@ -262,19 +239,6 @@ const LogsPanel = forwardRef<LogsPanelHandle, { pid: string }>(function LogsPane
                     />
                 </Paper>
             )}
-            {hasMore && rows.length > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'center', mt: 1 }}>
-                    <Button
-                        variant="outlined"
-                        onClick={() => void loadMore()}
-                        disabled={loading}
-                        sx={{ textTransform: 'none' }}
-                    >
-                        {loading ? 'Loading…' : 'Load older events'}
-                    </Button>
-                </Box>
-            )}
-
             <SideDrawer
                 open={selected !== null}
                 onClose={() => setSelected(null)}
