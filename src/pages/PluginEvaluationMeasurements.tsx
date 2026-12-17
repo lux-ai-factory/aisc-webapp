@@ -1,15 +1,9 @@
+import { MeasurementChart } from '../components/plots/MeasurementPlotView';
 import {useState, useMemo} from 'react';
 import {useQuery, useQueries} from '@tanstack/react-query'
 import {API_VERSION_PREFIX} from "../config.tsx";
 import {useParams} from "react-router-dom";
-import MeasurementsLineChart from "../components/plugin/MeasurementsLineChart.tsx";
 import {Artifact, Measurement, MetricVisualization, PluginFeatureFlags, ZippedFile} from "../models/models.tsx";
-import MeasurementsDataGrid from "../components/plugin/MeasurementsDataGrid.tsx";
-import MeasurementsScatterChart from "../components/plugin/MeasurementsScatterChart.tsx";
-import MeasurementsRadarChart from "../components/plugin/MeasurementsRadarChart.tsx";
-import MeasurementsKDEChart from "../components/plugin/MeasurementsKDEChart.tsx";
-import MeasurementsBarsChart from "../components/plugin/MeasurementsBarsChart.tsx";
-import MeasurementsPieChart from "../components/plugin/MeasurementsPieChart.tsx";
 import MeasurementsExplorer from "../components/plugin/MeasurementsExplorer.tsx";
 import KpiScorecard from "../components/plugin/KpiScorecard.tsx";
 import ZipFileList from "../components/ZipFileList.tsx";
@@ -22,7 +16,7 @@ import {
     AccordionDetails,
     AccordionSummary,
     Box, Button, Card, CardContent, Divider, Paper, Tooltip,
-    Typography, FormControl, InputLabel, Select, MenuItem, OutlinedInput, Chip, Stack, IconButton, Alert
+    Typography, FormControl, InputLabel, Select, MenuItem, OutlinedInput, Chip, Stack, IconButton
 } from "@mui/material";
 import GenericCsvDataGrid from "../components/GenericCsvDataGrid.tsx";
 import GenericTextDataGrid from "../components/GenericTextDataGrid.tsx";
@@ -317,46 +311,9 @@ function PluginEvaluationMeasurements() {
         setGroupByInput('');
     };
 
-    const renderVisualization = (pluginResult: PluginQueryResult, visualization: MetricVisualization) => {
-        const filteredMeasurements = pluginResult.measurements!.filter((m: Measurement) => {
-            if (!visualization.metrics.includes(m.name)) return false;
-
-            if (visualization.filter_dimensions && Object.keys(visualization.filter_dimensions).length > 0) {
-                return Object.entries(visualization.filter_dimensions).every(([dimKey, allowedValues]) => {
-                    const itemValue = m.dimensions?.[dimKey];
-                    return (allowedValues ?? []).includes(itemValue as string | number | boolean);
-                });
-            }
-
-            return true;
-        });
-
-        if (filteredMeasurements.length === 0) {
-            return (
-                <Alert severity="warning" sx={{ my: 2 }}>
-                    Cannot show result: no matching measurements found for the selected metrics, filters, or groups for this evaluation.
-                </Alert>
-            );
-        }
-
-        const data = filteredMeasurements;
-        const title = visualization.title || undefined;
-        const description = visualization.description || undefined;
-        const metricLabelDimension = visualization.metric_label_dimension || undefined;
-        const groupByDimensionsList = visualization.group_by_dimensions || undefined;
-        const facetByDimension = visualization.facet_by_dimension?.[0] || undefined;
-
-        switch (visualization.chart_type) {
-            case 'table': return <MeasurementsDataGrid title={title} description={description} data={data}/>;
-            case 'line': return <MeasurementsLineChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} />;
-            case 'scatter': return <MeasurementsScatterChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} />;
-            case 'kde': return <MeasurementsKDEChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} />;
-            case 'bars': return <MeasurementsBarsChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} facetByDimension={facetByDimension} />;
-            case 'radar': return <MeasurementsRadarChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} />;
-            case 'pie': return <MeasurementsPieChart title={title} description={description} data={data} metricLabelDimension={metricLabelDimension} groupByDimensions={groupByDimensionsList} />;
-            default: return null;
-        }
-    };
+    const renderVisualization = (pluginResult: PluginQueryResult, visualization: MetricVisualization) => (
+        <MeasurementChart data={pluginResult.measurements ?? []} visualization={visualization} />
+    );
 
     const renderArtifactPreview = (artifact: Artifact & { artifact_name?: string }) => {
         switch (artifact.preview.type) {

@@ -19,11 +19,6 @@ interface MeasurementsBarChartProps {
     groupByDimensions?: string[];
     /** If true, stack the series instead of grouping them side-by-side */
     stacked?: boolean;
-    /** Split the data into one chart per value of this dimension ("facets");
-     *  within each facet the remaining groupByDimensions become the series.
-     *  This is the "iterate" counterpart of grouping: e.g. group by d2 inside
-     *  each value of d1. A chart per facet value. */
-    facetByDimension?: string;
     fallbackSeriesLabel?: string;
     /** Shared chart height for both faceted and non-faceted plots. */
     height?: number;
@@ -39,9 +34,9 @@ interface MeasurementsBarChartProps {
 }
 
 /** One bar chart: metric labels on the X axis, one series per group. */
-function BarChartBody({
+export function MeasurementsBarChart({
     title, description, data, metricLabelDimension, groupByDimensions, stacked = false, fallbackSeriesLabel, height, compact, labelOverrides, seriesOrder, yMin: pinnedMin, yMax: pinnedMax,
-}: Omit<MeasurementsBarChartProps, "facetByDimension"> & { fallbackSeriesLabel?: string }) {
+}: MeasurementsBarChartProps) {
     const [hidden, setHidden] = useState<string[]>([]);
 
     const metricLabels: string[] = Array.from(new Set(data.map(m => getMetricLabel(m, metricLabelDimension))));
@@ -142,54 +137,5 @@ function BarChartBody({
         </Box>
     );
 }
-
-/** Bar plot with optional "facets": when facetByDimension is set, one chart is
- *  drawn per facet value, each plotting the groups inside it. */
-export const MeasurementsBarChart = (props: MeasurementsBarChartProps) => {
-    const { title, data, facetByDimension } = props;
-
-    if (!facetByDimension) {
-        return <BarChartBody {...props} />;
-    }
-
-    const facetValues: string[] = Array.from(
-        new Set(
-            data
-                .map(m => m.dimensions?.[facetByDimension])
-                .filter(v => v !== undefined && v !== null)
-                .map(String),
-        ),
-    ).sort();
-
-    if (facetValues.length === 0) {
-        return <BarChartBody {...props} />;
-    }
-
-    return (
-        <Box sx={{ width: '100%', minWidth: 0 }}>
-            {title && (
-                <Typography variant="h6" gutterBottom>
-                    {title}
-                </Typography>
-            )}
-            {facetValues.map((value) => (
-                <Box key={value} sx={{ mb: 1.5, width: '100%', minWidth: 0 }}>
-                    <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 0.5 }}>
-                        {facetByDimension}: {value}
-                        <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                            ({data.filter(m => String(m.dimensions?.[facetByDimension]) === value).length} measurements)
-                        </Typography>
-                    </Typography>
-                    <BarChartBody
-                        {...props}
-                        height={props.height}
-                        data={data.filter(m => String(m.dimensions?.[facetByDimension]) === value)}
-                        fallbackSeriesLabel={`${facetByDimension}: ${value}`}
-                    />
-                </Box>
-            ))}
-        </Box>
-    );
-};
 
 export default MeasurementsBarChart;
