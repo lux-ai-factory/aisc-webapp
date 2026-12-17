@@ -1901,3 +1901,173 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
     width: 100%;
   }
 }
+
+/* ---- assessment qualification: readonly saved card + AI card page ---- */
+.assessment-qual-saved-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--border-strong);
+  background: var(--panel);
+  padding: 22px 26px;
+  margin-bottom: 18px;
+}
+.assessment-qual-saved-title {
+  margin: 4px 0 6px;
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--heading);
+}
+.assessment-qual-saved-meta {
+  margin: 0;
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--muted);
+}
+.assessment-qual-saved-questionnaire {
+  margin: 5px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--faint);
+}
+.assessment-qual-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.assessment-qual-read-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.assessment-qual-read-field {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.assessment-qual-read-field:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.assessment-qual-read-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1.45;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-qual-read-value {
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assessment-qual-read-blank {
+  color: var(--faint);
+  font-style: italic;
+}
+.assessment-qual-read-chips {
+  margin-top: 2px;
+}
+.assessment-qual-read-chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: #f5f6ff;
+  color: var(--primary);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.assessment-qual-read-repeat {
+  margin: 0 0 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+}
+.assessment-qual-read-repeat h3 {
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-qual-ai-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.assessment-qual-ai-downloads {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assessment-qual-ai-downloads a.assessment-qual-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.assessment-qual-ai-subhead {
+  margin: 20px 0 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-qual-ai-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px 24px;
+}
+.assessment-qual-ai-overview .assessment-qual-read-field {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.assessment-qual-ai-empty {
+  padding: 18px 20px;
+  border: 1px dashed var(--border-strong);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.assessment-qual-ai-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+}
+.assessment-qual-ai-empty p {
+  margin: 0;
+}
+.assessment-qual-card-graph {
+  margin-top: 4px;
+}

@@ -199,6 +199,11 @@ export function completeQualification(
 }
 
 /** Reopen a completed qualification as a draft (keeps its card until rebuilt). */
+/** The saved AI card + answers as a PDF (the backend's report renderer). */
+export function aiCardPdfUrl(pid: string, qualificationPid: string): string {
+    return `${API_URL}/projects/${pid}/qualification/${qualificationPid}/ai-card.pdf`;
+}
+
 export function reopenQualification(pid: string, qualificationPid: string): Promise<Qualification> {
     return request<Qualification>(`/projects/${pid}/qualification/${qualificationPid}/reopen`, {
         method: 'POST',

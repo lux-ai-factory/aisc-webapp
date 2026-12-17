@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     addProjectQuestionnaire,
+    aiCardPdfUrl,
     answerableQuestions,
     completeQualification,
     describeSetDiff,
@@ -53,6 +54,12 @@ describe('qualification api', () => {
         expect(fetch).toHaveBeenCalledWith(
             expect.stringContaining('/projects/p1/qualification'),
             expect.objectContaining({ method: 'POST' }),
+        );
+    });
+
+    it('builds the AI card PDF URL for a qualification', () => {
+        expect(aiCardPdfUrl('p1', 'q1')).toContain(
+            '/projects/p1/qualification/q1/ai-card.pdf',
         );
     });
 

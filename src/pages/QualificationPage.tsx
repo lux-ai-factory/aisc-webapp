@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -35,6 +35,7 @@ import {
     Questionnaire,
     QuestionnaireVersion,
     addProjectQuestionnaire,
+    aiCardPdfUrl,
     answerableQuestions,
     applyPrefill,
     completeQualification,
@@ -98,6 +99,67 @@ function newestQualificationFirst(a: Qualification, b: Qualification): number {
 /** The revision suffix shown with a card version when it is a correction. */
 function revisionSuffix(revision: number | undefined): string {
     return revision && revision > 1 ? ` · r${revision}` : '';
+}
+
+function versionLabelFor(number: number | undefined, revision: number | undefined): string {
+    const n = number ?? 1;
+    const r = revision ?? 1;
+    return r > 1 ? `Version ${n}, revision ${r}` : `Version ${n}`;
+}
+
+function selectOptionLabel(spec: FormFieldSpec | undefined, value: string): string {
+    if (!value) return '';
+    const option = spec?.options?.find((o) => o.value === value);
+    return option?.label ?? option?.title ?? value;
+}
+
+function savedDateLabel(iso: string | undefined): string {
+    if (!iso) return '';
+    return `${iso.replace('T', ' ').slice(0, 16)} UTC`;
+}
+
+function downloadBlobFile(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function aiCardJsonldOf(qualification: Qualification | null): string | null {
+    if (!qualification) return null;
+    const card = (qualification.system_card ?? {}) as Record<string, Json>;
+    if (typeof card['jsonld'] === 'string' && card['jsonld']) return card['jsonld'];
+    return typeof qualification.system_card_jsonld === 'string' &&
+        qualification.system_card_jsonld
+        ? qualification.system_card_jsonld
+        : null;
+}
+
+function aiCardHasGraph(qualification: Qualification | null): boolean {
+    if (!qualification) return false;
+    const card = (qualification.system_card ?? {}) as Record<string, Json>;
+    const view = card['view'];
+    if (view && typeof view === 'object' && !Array.isArray(view) && Object.keys(view).length > 0) {
+        return true;
+    }
+    const jsonld = aiCardJsonldOf(qualification);
+    if (!jsonld) return false;
+    try {
+        const parsed = JSON.parse(jsonld) as unknown;
+        if (Array.isArray(parsed)) return parsed.length > 0;
+        if (parsed && typeof parsed === 'object') {
+            const record = parsed as Record<string, unknown>;
+            if (Array.isArray(record['@graph'])) return record['@graph'].length > 0;
+            if (typeof record['@id'] === 'string') return true;
+        }
+    } catch {
+        /* not a graph */
+    }
+    return false;
 }
 
 function definitionSummary(definition: Record<string, Json>): string {
@@ -556,6 +618,7 @@ export default function QualificationPage() {
     const [assessmentActiveSection, setAssessmentActiveSection] = useState('identification-and-use');
     const [assessmentPages, setAssessmentPages] = useState<Record<string, number>>({});
     const [assessmentSaveChoice, setAssessmentSaveChoice] = useState<'' | 'system' | 'correction'>('');
+    const [assessmentAiError, setAssessmentAiError] = useState<string | null>(null);
     const [prefillBusy, setPrefillBusy] = useState(false);
     const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
     const [prefillError, setPrefillError] = useState<string | null>(null);
@@ -1539,16 +1602,21 @@ export default function QualificationPage() {
     const assessmentDefinition = answerQ?.definition ?? assessmentTarget?.definition ?? {};
     const assessmentSections = assessmentQuestionSections(assessmentDefinition);
 
-    const startAssessmentAnswer = async (target: {
-        id: string;
-        name: string;
-        definition: Record<string, Json>;
-        versionPid: string | null;
-    }) => {
+    const startAssessmentAnswer = async (
+        target: {
+            id: string;
+            name: string;
+            definition: Record<string, Json>;
+            versionPid: string | null;
+        },
+        fromSaved: Qualification | null = null,
+        sectionId = 'identification-and-use',
+    ) => {
         setAssessmentPanel('none');
-        setAssessmentActiveSection('identification-and-use');
+        setAssessmentActiveSection(sectionId);
         setAssessmentPages({});
         setAssessmentSaveChoice('');
+        setAssessmentAiError(null);
         setPrefillNotice(null);
         setPrefillError(null);
         setSavedDraft(null);
@@ -1561,6 +1629,41 @@ export default function QualificationPage() {
             definition: target.definition,
             versionPid: target.versionPid,
         });
+        if (fromSaved) {
+            const split = splitBlocksFromAnswers(fromSaved.answers ?? {});
+            const answers: Record<string, string> = {};
+            for (const [key, value] of Object.entries(split.answers)) {
+                if (key.startsWith('__')) continue;
+                if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+                    answers[key] = String(value);
+                }
+            }
+            setFieldAnswers(answers);
+            setBlockState({
+                profile: { ...split.blocks.profile },
+                tags: {
+                    targetSystem: [...split.blocks.tags.targetSystem],
+                    sector: [...split.blocks.tags.sector],
+                    marketForm: [...split.blocks.tags.marketForm],
+                    locality: [...split.blocks.tags.locality],
+                },
+                components: (split.blocks.components ?? []).map((row) => ({ ...row })),
+                risks: split.blocks.risks.map((row) => ({
+                    ...row,
+                    impactAreas: [...row.impactAreas],
+                })),
+            });
+            const patch = (fromSaved.answers ?? {})['__patch'];
+            setPatchState(
+                patch && typeof patch === 'object' && !Array.isArray(patch)
+                    ? (patch as Record<string, Json>)
+                    : {},
+            );
+            if (fromSaved.questionnaire_version != null) {
+                setAnswerVersionSel(String(fromSaved.questionnaire_version));
+            }
+            setSavedDraft(fromSaved);
+        }
     };
 
     const prefillAssessment = async (file: File) => {
@@ -1711,6 +1814,31 @@ export default function QualificationPage() {
     const assessmentCurrentRevision =
         assessmentLatestCompleted?.system_version?.revision ?? 1;
     const assessmentNextRevision = assessmentCurrentRevision + 1;
+    const savedQualification = assessmentLatestCompleted;
+    const savedSplit = savedQualification
+        ? splitBlocksFromAnswers(savedQualification.answers ?? {})
+        : null;
+    const savedFieldAnswers: Record<string, string> = {};
+    if (savedSplit) {
+        for (const [key, value] of Object.entries(savedSplit.answers)) {
+            if (key.startsWith('__')) continue;
+            if (
+                typeof value === 'string' ||
+                typeof value === 'number' ||
+                typeof value === 'boolean'
+            ) {
+                savedFieldAnswers[key] = String(value);
+            }
+        }
+    }
+    const savedBlocks = savedSplit?.blocks ?? emptyBlocks();
+    const savedCard = (savedQualification?.system_card ?? {}) as Record<string, Json>;
+    const savedCardView =
+        savedCard['view'] && typeof savedCard['view'] === 'object' && !Array.isArray(savedCard['view'])
+            ? (savedCard['view'] as Record<string, Json>)
+            : null;
+    const savedCardJsonld = aiCardJsonldOf(savedQualification);
+    const savedCardHasGraph = aiCardHasGraph(savedQualification);
     const activeAssessmentSection =
         assessmentSections.find((s) => s.id === assessmentActiveSection) ??
         assessmentSections[0] ??
@@ -2478,6 +2606,535 @@ export default function QualificationPage() {
         return renderAssessmentQuestionSection(activeAssessmentSection);
     };
 
+    // --- Saved card: readonly answers, header and AI card page ---------------
+
+    const readonlyBlank = <span className="assessment-qual-read-blank">Left blank</span>;
+
+    const readonlyRow = (
+        key: string,
+        label: string,
+        citation: string | null | undefined,
+        optional: string | null | undefined,
+        value: ReactNode,
+    ) => (
+        <div className="assessment-qual-read-field" key={key}>
+            <div className="assessment-qual-read-label">
+                {label}
+                <AssessmentFieldTags citation={citation} optional={optional} />
+            </div>
+            <div className="assessment-qual-read-value">{value ?? readonlyBlank}</div>
+        </div>
+    );
+
+    const readonlyTags = (values: string[], spec: FormFieldSpec | undefined): ReactNode => {
+        if (values.length === 0) return null;
+        return (
+            <div className="assessment-qual-chips assessment-qual-read-chips">
+                {values.map((value) => (
+                    <span className="assessment-qual-read-chip" key={value}>
+                        {selectOptionLabel(spec, value)}
+                    </span>
+                ))}
+            </div>
+        );
+    };
+
+    const renderReadonlyIdentification = () => {
+        const meta = assessmentSectionsMeta('identification-and-use');
+        return (
+            <section className="assessment-qual-section-card" id="identification-and-use">
+                <h2 className="assessment-qual-section-heading">
+                    {meta.label || 'Identification and use'}
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                <div className="assessment-qual-read-list">
+                    {identSpecs.map((spec) => {
+                        let value: ReactNode = null;
+                        if (spec.fieldType === 'textarea') {
+                            const text =
+                                savedBlocks.profile[
+                                    spec.key as keyof QualificationBlocks['profile']
+                                ] ||
+                                savedFieldAnswers[spec.key] ||
+                                '';
+                            value = text || null;
+                        } else if (spec.fieldType === 'multiselect') {
+                            const tagKey = tagKeyOf(spec);
+                            value = readonlyTags(savedBlocks.tags[tagKey] ?? [], spec);
+                        } else if (spec.fieldType === 'select dropdown') {
+                            const raw = savedFieldAnswers[spec.key] ?? '';
+                            value = raw ? selectOptionLabel(spec, raw) : null;
+                        } else {
+                            const raw = savedFieldAnswers[spec.key] ?? '';
+                            value = raw || null;
+                        }
+                        return readonlyRow(
+                            spec.key,
+                            spec.label ?? spec.key,
+                            spec.citation,
+                            spec.optional,
+                            value,
+                        );
+                    })}
+                </div>
+            </section>
+        );
+    };
+
+    const renderReadonlyQuestions = (section: AssessmentSection) => {
+        const meta = assessmentSectionsMeta(section.id);
+        return (
+            <section className="assessment-qual-section-card" id={section.id} key={section.id}>
+                <h2 className="assessment-qual-section-heading">
+                    {section.title}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                <div className="assessment-qual-read-list">
+                    {section.questions.map((q) => {
+                        const qMeta = questionMetaFor(q.field, q);
+                        const value = (savedFieldAnswers[q.field] ?? '').trim();
+                        return readonlyRow(
+                            q.field,
+                            qMeta.label,
+                            qMeta.citation,
+                            qMeta.optional,
+                            value || null,
+                        );
+                    })}
+                </div>
+            </section>
+        );
+    };
+
+    const renderReadonlyComponents = () => {
+        const meta = assessmentSectionsMeta('system-components');
+        const components = savedBlocks.components ?? [];
+        return (
+            <section className="assessment-qual-section-card" id="system-components">
+                <h2 className="assessment-qual-section-heading">
+                    {meta.label || 'System components'}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                {components.length === 0 ? (
+                    <p className="assessment-qual-hint">No components were saved.</p>
+                ) : (
+                    components.map((row, index) => (
+                        <div
+                            className="assessment-qual-read-repeat"
+                            key={row.key || `saved-component-${index}`}
+                        >
+                            <h3>Component {index + 1}</h3>
+                            <div className="assessment-qual-read-list">
+                                {readonlyRow(
+                                    'name',
+                                    componentNameSpec?.label ?? 'Name',
+                                    componentNameSpec?.citation,
+                                    undefined,
+                                    row.name || null,
+                                )}
+                                {readonlyRow(
+                                    'type',
+                                    componentTypeSpec?.label ?? 'Type',
+                                    componentTypeSpec?.citation,
+                                    componentTypeSpec?.optional,
+                                    row.type ? selectOptionLabel(componentTypeSpec, row.type) : null,
+                                )}
+                                {readonlyRow(
+                                    'provider',
+                                    componentProviderSpec?.label ?? 'Who provides it',
+                                    componentProviderSpec?.citation,
+                                    componentProviderSpec?.optional,
+                                    selectOptionLabel(
+                                        componentProviderSpec,
+                                        row.provider || 'in_house',
+                                    ),
+                                )}
+                                {row.provider === 'third_party' &&
+                                    readonlyRow(
+                                        'providerName',
+                                        componentProviderNameSpec?.label ?? 'Third party',
+                                        componentProviderNameSpec?.citation,
+                                        componentProviderNameSpec?.optional,
+                                        row.providerName || null,
+                                    )}
+                                {readonlyRow(
+                                    'role',
+                                    componentRoleSpec?.label ?? 'What it does in the system',
+                                    componentRoleSpec?.citation,
+                                    componentRoleSpec?.optional,
+                                    row.role || null,
+                                )}
+                            </div>
+                        </div>
+                    ))
+                )}
+            </section>
+        );
+    };
+
+    const renderReadonlyRisks = () => {
+        const meta = assessmentSectionsMeta('risk-identification');
+        const risks = savedBlocks.risks ?? [];
+        const withTerm = (text: string, term: string) => {
+            const main = text.trim();
+            if (main && term) return `${main} (${term})`;
+            return main || term;
+        };
+        return (
+            <section className="assessment-qual-section-card" id="risk-identification">
+                <h2 className="assessment-qual-section-heading">
+                    {meta.label || 'Risk identification'}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                {risks.length === 0 ? (
+                    <p className="assessment-qual-hint">No risks were saved.</p>
+                ) : (
+                    risks.map((row, index) => (
+                        <div className="assessment-qual-read-repeat" key={`saved-risk-${index}`}>
+                            <h3>Risk {index + 1}</h3>
+                            <div className="assessment-qual-read-list">
+                                {readonlyRow(
+                                    'risk',
+                                    riskRiskSpec?.label ?? 'What could go wrong',
+                                    riskRiskSpec?.citation,
+                                    undefined,
+                                    row.risk || null,
+                                )}
+                                {readonlyRow(
+                                    'source',
+                                    riskSourceSpec?.label ?? 'What causes it',
+                                    riskSourceSpec?.citation,
+                                    undefined,
+                                    withTerm(
+                                        row.source,
+                                        selectOptionLabel(riskSourceTermSpec, row.sourceTerm),
+                                    ) || null,
+                                )}
+                                {readonlyRow(
+                                    'vulnerability',
+                                    riskVulnerabilitySpec?.label ??
+                                        'Which weakness in the system makes it possible',
+                                    riskVulnerabilitySpec?.citation,
+                                    riskVulnerabilitySpec?.optional,
+                                    row.vulnerability || null,
+                                )}
+                                {readonlyRow(
+                                    'consequence',
+                                    riskConsequenceSpec?.label ?? 'What happens as a result',
+                                    riskConsequenceSpec?.citation,
+                                    undefined,
+                                    withTerm(
+                                        row.consequence,
+                                        selectOptionLabel(
+                                            riskConsequenceTermSpec,
+                                            row.consequenceTerm,
+                                        ),
+                                    ) || null,
+                                )}
+                                {readonlyRow(
+                                    'impactTerm',
+                                    riskImpactTermSpec?.label ?? 'Kind of harm',
+                                    riskImpactTermSpec?.citation,
+                                    undefined,
+                                    row.impactTerm
+                                        ? selectOptionLabel(riskImpactTermSpec, row.impactTerm)
+                                        : null,
+                                )}
+                                {readonlyRow(
+                                    'affected',
+                                    riskAffectedSpec?.label ?? 'Who is affected',
+                                    riskAffectedSpec?.citation,
+                                    undefined,
+                                    row.affected
+                                        ? selectOptionLabel(riskAffectedSpec, row.affected)
+                                        : null,
+                                )}
+                                {readonlyRow(
+                                    'area',
+                                    riskAreaSpec?.label ?? 'What is affected',
+                                    riskAreaSpec?.citation,
+                                    undefined,
+                                    readonlyTags(row.impactAreas, riskAreaSpec),
+                                )}
+                            </div>
+                        </div>
+                    ))
+                )}
+            </section>
+        );
+    };
+
+    const renderReadonlyActiveSection = () => {
+        if (!activeAssessmentSection) return null;
+        if (activeAssessmentSection.id === 'identification-and-use') {
+            return renderReadonlyIdentification();
+        }
+        if (activeAssessmentSection.id === 'system-components') {
+            return renderReadonlyComponents();
+        }
+        if (activeAssessmentSection.id === 'risk-identification') {
+            return renderReadonlyRisks();
+        }
+        return renderReadonlyQuestions(activeAssessmentSection);
+    };
+
+    const renderSavedHeader = () => {
+        if (!savedQualification) return null;
+        const sv = savedQualification.system_version;
+        const systemName =
+            savedFieldAnswers['systemName'] ||
+            sv?.name ||
+            assessmentTarget?.name ||
+            'AI system';
+        const company = savedFieldAnswers['company'] ?? '';
+        const release = savedFieldAnswers['systemVersion'] || sv?.version || '';
+        const savedAt = savedDateLabel(sv?.created_at);
+        const questionnaireVersion = savedQualification.questionnaire_version ?? 1;
+        return (
+            <div className="assessment-qual-saved-head">
+                <div>
+                    <span className="assessment-qual-kicker">
+                        AI card · {versionLabelFor(sv?.number, sv?.revision)}
+                    </span>
+                    <h3 className="assessment-qual-saved-title">{systemName}</h3>
+                    <p className="assessment-qual-saved-meta">
+                        {[
+                            company,
+                            release ? `System release ${release}` : '',
+                            savedAt ? `saved ${savedAt}` : '',
+                        ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </p>
+                    <p className="assessment-qual-saved-questionnaire">
+                        Questionnaire: {assessmentTarget?.name ?? 'Questionnaire'} v
+                        {questionnaireVersion}
+                    </p>
+                </div>
+                <div className="assessment-qual-saved-actions">
+                    <button
+                        type="button"
+                        className="assessment-qual-btn primary"
+                        disabled={!assessmentTarget || busy !== null}
+                        onClick={() => {
+                            if (!assessmentTarget) return;
+                            void startAssessmentAnswer(
+                                assessmentTarget,
+                                savedQualification,
+                                assessmentActiveSection === 'ai-card' ||
+                                    !assessmentSections.some(
+                                        (s) => s.id === assessmentActiveSection,
+                                    )
+                                    ? 'identification-and-use'
+                                    : assessmentActiveSection,
+                            );
+                        }}
+                    >
+                        Update the answers
+                    </button>
+                </div>
+            </div>
+        );
+    };
+
+    const renderAssessmentAiCardPage = () => {
+        if (!savedQualification) return null;
+        const sv = savedQualification.system_version;
+        const systemName =
+            savedFieldAnswers['systemName'] ||
+            sv?.name ||
+            assessmentTarget?.name ||
+            'AI system';
+        const company = savedFieldAnswers['company'] || '—';
+        const release = savedFieldAnswers['systemVersion'] || sv?.version || '—';
+        const provider = sv?.provider || '—';
+        const cardLabel = (() => {
+            const viewSummary = savedCardView?.['summary'];
+            const legacyCard = savedCard['card'];
+            const legacySummary =
+                legacyCard && typeof legacyCard === 'object' && !Array.isArray(legacyCard)
+                    ? (legacyCard as Record<string, Json>)['summary']
+                    : undefined;
+            for (const raw of [viewSummary, legacySummary]) {
+                if (
+                    raw &&
+                    typeof raw === 'object' &&
+                    !Array.isArray(raw) &&
+                    typeof (raw as Record<string, Json>)['label'] === 'string'
+                ) {
+                    return String((raw as Record<string, Json>)['label']);
+                }
+            }
+            return '—';
+        })();
+        const cardProvider =
+            typeof savedCard['provider'] === 'string' ? String(savedCard['provider']) : '';
+        const cardFormat =
+            typeof savedCard['format'] === 'string' ? String(savedCard['format']) : '';
+        const nodeCount =
+            typeof savedCard['nodes'] === 'number'
+                ? savedCard['nodes']
+                : typeof savedCardView?.['counts'] === 'object' &&
+                    savedCardView?.['counts'] !== null &&
+                    !Array.isArray(savedCardView?.['counts']) &&
+                    typeof (savedCardView?.['counts'] as Record<string, Json>)['nodes'] === 'number'
+                  ? Number((savedCardView?.['counts'] as Record<string, Json>)['nodes'])
+                  : null;
+        const tripleCount =
+            typeof savedCard['triples'] === 'number'
+                ? savedCard['triples']
+                : typeof savedCardView?.['counts'] === 'object' &&
+                    savedCardView?.['counts'] !== null &&
+                    !Array.isArray(savedCardView?.['counts']) &&
+                    typeof (savedCardView?.['counts'] as Record<string, Json>)['triples'] === 'number'
+                  ? Number((savedCardView?.['counts'] as Record<string, Json>)['triples'])
+                  : null;
+        const number = sv?.number;
+        const revision = sv?.revision ?? 1;
+        const fileSuffix = number
+            ? `v${number}${revision > 1 ? `-r${revision}` : ''}`
+            : 'draft';
+        const pdfHref = aiCardPdfUrl(pid, savedQualification.pid);
+        const jsonldContent =
+            savedQualification.system_card_jsonld ??
+            savedCardJsonld ??
+            JSON.stringify(savedCard, null, 2);
+        const downloadJson = () => {
+            downloadBlobFile(
+                new Blob([toJsonText(savedCard)], { type: 'application/json' }),
+                `ai-card-${fileSuffix}.json`,
+            );
+        };
+        const downloadJsonld = () => {
+            downloadBlobFile(
+                new Blob([jsonldContent], { type: 'application/ld+json' }),
+                `ai-card-${fileSuffix}.jsonld`,
+            );
+        };
+        const downloadPdf = async () => {
+            try {
+                setAssessmentAiError(null);
+                const res = await fetch(pdfHref);
+                if (!res.ok) throw new Error(`request failed: ${res.status}`);
+                const blob = await res.blob();
+                downloadBlobFile(blob, `ai-card-${fileSuffix}.pdf`);
+            } catch (e) {
+                setAssessmentAiError(
+                    e instanceof Error ? e.message : 'could not download the PDF',
+                );
+            }
+        };
+        const answersCount = Object.keys(savedFieldAnswers).length;
+        const componentsCount = savedBlocks.components.length;
+        const risksCount = savedBlocks.risks.length;
+        const overviewRows: Array<[string, ReactNode]> = [
+            ['System', systemName],
+            ['Company', company],
+            ['System release', release],
+            ['Card version', versionLabelFor(number, revision)],
+            ['Card label', cardLabel],
+            [
+                'Card',
+                [
+                    cardFormat,
+                    cardProvider,
+                    nodeCount != null ? `${nodeCount} nodes` : '',
+                    tripleCount != null ? `${tripleCount} triples` : '',
+                ]
+                    .filter(Boolean)
+                    .join(' · ') || '—',
+            ],
+            ['Provider', provider],
+            [
+                'Questionnaire',
+                `${assessmentTarget?.name ?? 'Questionnaire'} v${savedQualification.questionnaire_version ?? 1}`,
+            ],
+            ['Saved', savedDateLabel(sv?.created_at) || '—'],
+            [
+                'Answers',
+                `${answersCount} answers · ${componentsCount} components · ${risksCount} risks`,
+            ],
+        ];
+        return (
+            <section
+                className="assessment-qual-section-card assessment-qual-ai-card"
+                aria-label="AI card"
+            >
+                <div className="assessment-qual-ai-head">
+                    <div>
+                        <span className="assessment-qual-kicker">
+                            AI card · {versionLabelFor(number, revision)}
+                        </span>
+                        <h2 className="assessment-qual-section-heading">{systemName}</h2>
+                    </div>
+                    <div className="assessment-qual-ai-downloads">
+                        <a
+                            className="assessment-qual-btn"
+                            href={pdfHref}
+                            download={`ai-card-${fileSuffix}.pdf`}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                void downloadPdf();
+                            }}
+                        >
+                            Download PDF
+                        </a>
+                        <button
+                            type="button"
+                            className="assessment-qual-btn"
+                            onClick={downloadJson}
+                        >
+                            Download JSON
+                        </button>
+                        <button
+                            type="button"
+                            className="assessment-qual-btn"
+                            onClick={downloadJsonld}
+                        >
+                            JSON-LD
+                        </button>
+                    </div>
+                </div>
+                {assessmentAiError && (
+                    <p className="assessment-qual-error" role="alert">
+                        {assessmentAiError}
+                    </p>
+                )}
+                <h3 className="assessment-qual-ai-subhead">Overview</h3>
+                <div className="assessment-qual-read-list assessment-qual-ai-overview">
+                    {overviewRows.map(([label, value]) => (
+                        <div className="assessment-qual-read-field" key={label}>
+                            <div className="assessment-qual-read-label">{label}</div>
+                            <div className="assessment-qual-read-value">{value}</div>
+                        </div>
+                    ))}
+                </div>
+                <h3 className="assessment-qual-ai-subhead">Ontology diagram</h3>
+                {savedCardHasGraph ? (
+                    <div className="assessment-qual-card-graph">
+                        <CardGraph
+                            view={savedCardView}
+                            jsonld={savedCardJsonld}
+                            height={560}
+                        />
+                    </div>
+                ) : (
+                    <div className="assessment-qual-ai-empty" role="note">
+                        <strong>No ontology graph on this AI card.</strong>
+                        <p>
+                            This card was built with the summary fallback because the ontology
+                            service is not configured, so there is no graph to draw. The saved
+                            answers, overview and JSON/JSON-LD/PDF downloads are still available.
+                        </p>
+                    </div>
+                )}
+            </section>
+        );
+    };
+
     const assessmentView = (
         <div className="assessment-qual-page">
             <div className="assessment-qual-top">
@@ -2545,7 +3202,9 @@ export default function QualificationPage() {
                         {assessmentSections.map((section) => {
                             const active = answerQ
                                 ? activeAssessmentSection?.id === section.id
-                                : false;
+                                : savedQualification
+                                  ? assessmentActiveSection === section.id
+                                  : false;
                             return (
                                 <button
                                     key={section.id}
@@ -2553,11 +3212,18 @@ export default function QualificationPage() {
                                     className={active ? 'is-active' : undefined}
                                     aria-current={active ? 'true' : undefined}
                                     onClick={() => {
-                                        if (!answerQ && assessmentTarget) {
+                                        if (answerQ) {
                                             setAssessmentActiveSection(section.id);
-                                            void startAssessmentAnswer(assessmentTarget);
-                                        } else {
+                                        } else if (savedQualification) {
+                                            setAssessmentPanel('none');
                                             setAssessmentActiveSection(section.id);
+                                        } else if (assessmentTarget) {
+                                            setAssessmentActiveSection(section.id);
+                                            void startAssessmentAnswer(
+                                                assessmentTarget,
+                                                null,
+                                                section.id,
+                                            );
                                         }
                                     }}
                                 >
@@ -2565,6 +3231,28 @@ export default function QualificationPage() {
                                 </button>
                             );
                         })}
+                        {savedQualification && (
+                            <button
+                                type="button"
+                                className={
+                                    !answerQ && assessmentActiveSection === 'ai-card'
+                                        ? 'is-active'
+                                        : undefined
+                                }
+                                aria-current={
+                                    !answerQ && assessmentActiveSection === 'ai-card'
+                                        ? 'true'
+                                        : undefined
+                                }
+                                onClick={() => {
+                                    setAnswerQ(null);
+                                    setAssessmentPanel('none');
+                                    setAssessmentActiveSection('ai-card');
+                                }}
+                            >
+                                AI card
+                            </button>
+                        )}
                     </nav>
 
                     <div className="assessment-qual-main">
@@ -2860,6 +3548,20 @@ export default function QualificationPage() {
                                         Cancel
                                     </button>
                                 </div>
+                            </section>
+                        ) : !answerQ &&
+                          savedQualification &&
+                          assessmentActiveSection === 'ai-card' ? (
+                            <section
+                                className="assessment-qual-saved"
+                                aria-label="Saved AI card"
+                            >
+                                {renderAssessmentAiCardPage()}
+                            </section>
+                        ) : !answerQ && savedQualification ? (
+                            <section className="assessment-qual-saved" aria-label="Saved answers">
+                                {renderSavedHeader()}
+                                {renderReadonlyActiveSection()}
                             </section>
                         ) : (
                             <section className="assessment-qual-panel assessment-qual-landing">

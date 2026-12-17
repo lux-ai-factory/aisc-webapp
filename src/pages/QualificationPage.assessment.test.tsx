@@ -142,6 +142,16 @@ function jsonResponse(payload: unknown, status = 200) {
 }
 
 beforeEach(() => {
+    if (!('ResizeObserver' in globalThis)) {
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                observe() {}
+                unobserve() {}
+                disconnect() {}
+            },
+        );
+    }
     calls = [];
     selection = null;
     qualifications = [];
@@ -629,8 +639,244 @@ describe('QualificationPage — assessment main flow', () => {
         await act(async () => {});
         expect(calls.some((c) => c.url.includes('/projects/p1/qualification/d1/complete'))).toBe(true);
         expect(document.querySelector('.assessment-qual-form')).toBeNull();
-        expect(document.body.textContent).toContain('Latest AI card: v1');
+        // Saving returns to the readonly saved card view, with the AI card nav item.
+        expect(document.querySelector('.assessment-qual-saved')).toBeTruthy();
+        expect(document.body.textContent).toContain('AI card · Version 1');
+        expect(document.body.textContent).toContain('Update the answers');
+        expect(document.body.textContent).toContain('Questionnaire: Annex IV default v1');
+        expect(
+            Array.from(document.querySelectorAll('.assessment-qual-nav button')).map((b) =>
+                (b.textContent ?? '').trim(),
+            ),
+        ).toEqual([
+            'Identification and use',
+            'General description',
+            'Development and design',
+            'System components',
+            'Risk identification',
+            'AI card',
+        ]);
         expect(button('Latest AI card').disabled).toBe(false);
+    });
+
+    function savedCard(over: Record<string, unknown> = {}) {
+        return {
+            pid: 'd2',
+            questionnaire_id: 'annex-iv-default',
+            questionnaire_version: 1,
+            answers: {
+                systemName: 'Noa',
+                systemVersion: 'v0.1.0',
+                company: 'Luxembourg Institute of Science and Technology (LIST)',
+                systemType: 'NarrowAI',
+                purpose: 'ProducingRecommendation',
+                'q:annex-1:1a': 'The saved first answer.',
+                __blocks: {
+                    profile: {
+                        description: 'Saved description of the assistant.',
+                        targetUseCase: 'Referral to the right service.',
+                    },
+                    tags: {
+                        targetSystem: ['NaturalLanguageGeneration'],
+                        sector: ['PublicService'],
+                    },
+                    components: [
+                        {
+                            key: 'c1',
+                            name: 'OpenAI model',
+                            role: 'Answers the question',
+                            type: 'llm',
+                            provider: 'third_party',
+                            providerName: 'OpenAI (gpt-4o-mini)',
+                        },
+                    ],
+                    risks: [
+                        {
+                            risk: 'A person is sent to the wrong service',
+                            source: 'The model misreads the need',
+                            sourceTerm: 'InaccurateRecommendation',
+                            vulnerability: '',
+                            consequence: 'The person does not get help',
+                            consequenceTerm: 'Bias',
+                            impactTerm: 'DiscriminatoryTreatment',
+                            affected: 'VulnerablePerson',
+                            impactAreas: ['RightToNondiscrimination'],
+                            control: '',
+                            followUpControl: '',
+                            controlTerm: '',
+                            followUpControlTerm: '',
+                        },
+                    ],
+                },
+            },
+            system_card: {
+                format: 'airo-min',
+                provider: 'backend-fallback',
+                nodes: 0,
+                triples: 0,
+                card: { summary: { label: 'qualification summary (no service configured)' } },
+            },
+            system_card_jsonld: JSON.stringify({ provider: 'backend-fallback', nodes: 0 }),
+            system_version: {
+                pid: 'sv1',
+                project_id: 'p1',
+                number: 1,
+                revision: 1,
+                name: 'Noa',
+                version: 'v0.1.0',
+                provider: 'LIST',
+                description: '',
+                created_at: '2026-11-20T09:45:00Z',
+                created_by: 'alice',
+            },
+            status: 'completed',
+            ...over,
+        };
+    }
+
+    it('shows saved answers readonly, with Update the answers opening the prefilled editor', async () => {
+        qualifications = [savedCard()];
+        await renderPage();
+
+        expect(document.querySelector('.assessment-qual-saved')).toBeTruthy();
+        expect(document.querySelector('.assessment-qual-form')).toBeNull();
+        expect(document.getElementById('systemName')).toBeNull();
+        const savedHead = document.querySelector('.assessment-qual-saved-head')?.textContent ?? '';
+        expect(savedHead).toContain('AI card · Version 1');
+        expect(savedHead).toContain('Noa');
+        expect(savedHead).toContain('Luxembourg Institute of Science and Technology (LIST)');
+        expect(savedHead).toContain('System release v0.1.0');
+        expect(savedHead).toContain('saved 2026-11-20 09:45 UTC');
+        expect(savedHead).toContain('Questionnaire: Annex IV default v1');
+        expect(button('Update the answers')).toBeTruthy();
+        // saved identification values are text, not editable inputs
+        expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain('Noa');
+        expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain(
+            'Saved description of the assistant.',
+        );
+
+        await goToSection('General description');
+        expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain(
+            'The saved first answer.',
+        );
+        expect(document.querySelector('.assessment-qual-form')).toBeNull();
+
+        await goToSection('System components');
+        expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain(
+            'OpenAI model',
+        );
+        expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain(
+            'OpenAI (gpt-4o-mini)',
+        );
+
+        await goToSection('Risk identification');
+        const riskText = document.querySelector('.assessment-qual-saved')?.textContent ?? '';
+        expect(riskText).toContain('A person is sent to the wrong service');
+        expect(riskText).toContain('Inaccurate Recommendation');
+        expect(riskText).toContain('Right To Non-discrimination');
+        expect(riskText).toContain('Vulnerable Person');
+
+        await goToSection('Identification and use');
+        await act(async () => {
+            button('Update the answers').click();
+        });
+        await act(async () => {});
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-form')).toBeTruthy();
+        expect(byId<HTMLInputElement>('systemName').value).toBe('Noa');
+        expect(byId<HTMLTextAreaElement>('description').value).toBe(
+            'Saved description of the assistant.',
+        );
+        await goToSection('System components');
+        expect(byId<HTMLInputElement>('component:0:name').value).toBe('OpenAI model');
+        expect(document.body.textContent).toContain('What does this save do?');
+        expect(
+            document.querySelectorAll('input[type="radio"][name="change"]').length,
+        ).toBe(2);
+    });
+
+    it('shows the AI card nav page with overview, downloads and the fallback notice', async () => {
+        qualifications = [savedCard()];
+        const blobs: Blob[] = [];
+        vi.stubGlobal('URL', {
+            ...URL,
+            createObjectURL: vi.fn((blob: Blob) => {
+                blobs.push(blob);
+                return 'blob:ai-card';
+            }),
+            revokeObjectURL: vi.fn(),
+        });
+        await renderPage();
+
+        const navTexts = Array.from(
+            document.querySelectorAll('.assessment-qual-nav button'),
+        ).map((b) => (b.textContent ?? '').trim());
+        expect(navTexts[navTexts.length - 1]).toBe('AI card');
+
+        await goToSection('AI card');
+        const page = document.querySelector('.assessment-qual-ai-card');
+        expect(page).toBeTruthy();
+        const text = page?.textContent ?? '';
+        expect(text).toContain('AI card · Version 1');
+        expect(text).toContain('Noa');
+        expect(text).toContain('backend-fallback');
+        expect(text).toContain('qualification summary (no service configured)');
+        expect(text).toContain('6 answers · 1 components · 1 risks');
+        // honest empty state: no graph canvas when the fallback card has no view/graph
+        expect(text).toContain('summary fallback');
+        expect(text).toContain('ontology service is not configured');
+        expect(document.querySelector('.react-flow')).toBeNull();
+
+        const pdf = Array.from(document.querySelectorAll('a')).find((a) =>
+            (a.textContent ?? '').includes('Download PDF'),
+        ) as HTMLAnchorElement | undefined;
+        expect(pdf).toBeTruthy();
+        expect(pdf?.getAttribute('href')).toContain(
+            '/projects/p1/qualification/d2/ai-card.pdf',
+        );
+
+        await act(async () => {
+            button('Download JSON').click();
+        });
+        await act(async () => {
+            button('JSON-LD').click();
+        });
+        expect(blobs.length).toBe(2);
+        const json = JSON.parse(await blobs[0].text()) as Record<string, unknown>;
+        expect((json['card'] as Record<string, unknown>)['summary']).toEqual({
+            label: 'qualification summary (no service configured)',
+        });
+        expect(await blobs[1].text()).toBe(JSON.stringify({ provider: 'backend-fallback', nodes: 0 }));
+    });
+
+    it('reuses CardGraph on the AI card page when the card has a view', async () => {
+        const view = {
+            system: {
+                id: 'sys1',
+                label: 'Noa',
+                cls: 'AISystem',
+                vair: 'DecisionSupport',
+                fullText: 'Noa',
+            },
+            rows: [],
+            chains: [],
+        };
+        qualifications = [
+            savedCard({
+                system_card: {
+                    format: 'airo',
+                    provider: 'ontology-service',
+                    view,
+                    card: { summary: { label: 'Noa card' } },
+                },
+                system_card_jsonld: JSON.stringify({ '@id': 'sys1', label: 'Noa' }),
+            }),
+        ];
+        await renderPage();
+        await goToSection('AI card');
+        expect(document.querySelector('.assessment-qual-card-graph')).toBeTruthy();
+        expect(document.querySelector('.assessment-qual-ai-empty')).toBeNull();
+        expect(document.querySelector('.react-flow')).toBeTruthy();
     });
 
     it('AI card versions and Questionnaire setup open inline panels; Back returns', async () => {
@@ -697,8 +943,14 @@ describe('QualificationPage — assessment main flow', () => {
         };
         await renderPage();
         expect(document.body.textContent).toContain('latest AI card v1');
-
-        await continueToForm();
+        // an existing saved card opens in the readonly view; Update opens the editor
+        expect(document.querySelector('.assessment-qual-saved')).toBeTruthy();
+        await act(async () => {
+            button('Update the answers').click();
+        });
+        await act(async () => {});
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-form')).toBeTruthy();
         // current card is v1 r1, so a correction is saved as v1 r2
         expect(document.body.textContent).toContain(
             'Correcting the description of Version 1 (saved as Version 1, revision 2)',
@@ -722,8 +974,9 @@ describe('QualificationPage — assessment main flow', () => {
         );
         expect(completeCall?.url).toContain('?change=correction');
         expect(document.querySelector('.assessment-qual-form')).toBeNull();
+        expect(document.querySelector('.assessment-qual-saved')).toBeTruthy();
         expect(document.body.textContent).toContain('latest AI card v1 · r2');
-        expect(document.body.textContent).toContain('Latest AI card: v1 · r2');
+        expect(document.body.textContent).toContain('AI card · Version 1, revision 2');
 
         await act(async () => {
             button('AI card versions').click();
