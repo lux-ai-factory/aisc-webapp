@@ -21,9 +21,10 @@ import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import AppDialog from '../AppDialog';
 import type { Measurement, MetricVisualization } from '../../models/models';
 import { evalTitle } from '../../lib/sandbox';
-import { EVAL_DIM_KEY, availableDimensionKeys, availableMetrics, selectMeasurements, vizToChartFields, type ChartFields, type DashboardEval, type GridWidget } from '../../lib/dashboardCharts';
-import { renderVisualization } from './dashboardPlot';
-import { buildDistinctSeriesKeys, computeYDomainFromVisible, getGroupLabel, getMetricLabel, labelFromSeriesKey } from '../plugin/ChartUtils';
+import { EVAL_DIM_KEY, availableDimensionKeys, availableMetrics, vizToChartFields, type ChartFields, type DashboardEval, type GridWidget } from '../../lib/dashboardCharts';
+import { MeasurementPlot } from '../plots/MeasurementPlot';
+import { MeasurementPlotView, MeasurementPlotPanel } from '../plots/MeasurementPlotView';
+import { computeYDomainFromVisible, getMetricLabel } from '../plugin/ChartUtils';
 
 const CHART_TYPES = ['line', 'bars', 'scatter', 'kde', 'radar', 'pie', 'table'] as const;
 
@@ -144,17 +145,14 @@ export default function ChartBuilderDialog({
         return Array.from(values).sort();
     }, [pluginData, filterKey]);
 
-    // Facet values available for the chosen facet dimension (e.g. "fold → a,b,c").
-    const facetValueOptions = useMemo(() => {
-        if (!facetDim) return [];
-        const values = new Set<string>();
-        pluginData.forEach((m) => {
-            const v = m.dimensions?.[facetDim];
-            if (v !== undefined && v !== null) values.add(String(v));
-        });
-        return Array.from(values).sort();
-    }, [pluginData, facetDim]);
+    const plot = useMemo(() => new MeasurementPlot(pluginData, {
+        chart_type: chartType, metrics, filter_dimensions: filters,
+        group_by_dimensions: groupBy, metric_label_dimension: labelDim,
+        facet_by_dimension: facetDim ? [facetDim] : undefined, y_min: toBound(yMin), y_max: toBound(yMax),
+    }, { groupByEvaluation: true }), [pluginData, chartType, metrics, filters, groupBy, labelDim, facetDim, yMin, yMax]);
 
+    // Facet values available for the chosen facet dimension (e.g. "fold → a,b,c").
+    const facetValueOptions = useMemo(() => plot.panels.filter(p => p.label).map(p => p.key), [plot]);
     // Reconciling the facet selection with the data instead of resetting it:
     // choosing a different facet dimension defaults to every currently available
     // value (a new selection session); if data arrives late and the user has not
@@ -253,44 +251,10 @@ export default function ChartBuilderDialog({
         setGroupByInput('');
     };
 
-    /** Parse an entered axis bound; blank/invalid input means auto-fit. */
-    const toBound = (entered: string): number | undefined => {
-        const n = Number(entered);
-        return entered.trim() !== '' && Number.isFinite(n) ? n : undefined;
-    };
-
-    const viz: MetricVisualization = {
-        chart_type: chartType,
-        metrics,
-        filter_dimensions: Object.keys(filters).length ? filters : undefined,
-        metric_label_dimension: labelDim || undefined,
-        group_by_dimensions: groupBy.length ? groupBy : undefined,
-        facet_by_dimension: facetDim ? [facetDim] : undefined,
-        y_min: toBound(yMin),
-        y_max: toBound(yMax),
-    };
-
-    // Data scoped to the chosen facet charts (default all): the live preview and the
-    // legend labels both reflect exactly which facet charts will be added.
-    const scopedData = useMemo(() => {
-        if (!facetDim || facets.length === 0) return pluginData;
-        return selectMeasurements(pluginData, [], { [facetDim]: facets });
-    }, [pluginData, facetDim, facets]);
-
-    // Legend labels exactly as the chart renders them (respecting the selected
-    // metrics + filter rules, with the evaluation dimension always grouped), so
-    // the user can rename each visible series. Bars and radar render one series per run/group
-    // (their axes already carry the metrics), so their legends list group labels
-    // rather than "metric (run)" composites.
-    const availableLabels = useMemo(() => {
-        const data = selectMeasurements(scopedData, metrics, filters);
-        const group: string[] = [...(groupBy.length ? groupBy : []), EVAL_DIM_KEY];
-        if (chartType === 'bars' || chartType === 'radar') {
-            return Array.from(new Set(data.map((m) => getGroupLabel(m, group)))).sort();
-        }
-        const keys = buildDistinctSeriesKeys(data, group, labelDim || undefined);
-        return Array.from(new Set(keys.map(labelFromSeriesKey))).sort();
-    }, [scopedData, metrics, filters, groupBy, labelDim, chartType]);
+    const selectedPanels = useMemo(() => plot.panels.filter(p => !p.label || facets.includes(p.key)), [plot, facets]);
+    const availableLabels = useMemo(() => plot.seriesLabels(
+        facets.length ? selectedPanels.flatMap(p => p.rows) : plot.rows,
+    ), [plot, facets, selectedPanels]);
 
     // The user's chosen order (labelOrder) comes first; the rest follow naturally.
     const displayedLabels = useMemo(() => {
@@ -311,51 +275,34 @@ export default function ChartBuilderDialog({
     // Per-(facet, metric) counterparts: legend labels and their ordering, scoped to
     // one unit, so each faceted preview chart gets its own title/comment/legend block.
     const unitKey = (value: string, metric: string) => (metric ? `${value}::${metric}` : value);
-    const unitData = (value: string, metric: string) =>
-        selectMeasurements(scopedData, metric ? [metric] : [], { [facetDim]: [value] });
-
-    const facetLabelsOf = (value: string, metric: string): string[] => {
-        const data = unitData(value, metric);
-        const group: string[] = [...(groupBy.length ? groupBy : []), EVAL_DIM_KEY];
-        if (chartType === 'bars' || chartType === 'radar') {
-            return Array.from(new Set(data.map((m) => getGroupLabel(m, group)))).sort();
-        }
-        const keys = buildDistinctSeriesKeys(data, group, labelDim || undefined);
-        return Array.from(new Set(keys.map(labelFromSeriesKey))).sort();
-    };
-
-    const orderedFacetLabels = (value: string, metric: string): string[] => {
-        const labels = facetLabelsOf(value, metric);
-        const chosen = facetOrder[unitKey(value, metric)] ?? [];
+    const orderedFacetLabels = (key: string, rows: Measurement[]): string[] => {
+        const labels = plot.seriesLabels(rows);
+        const chosen = facetOrder[key] ?? [];
         const order = chosen.filter((l) => labels.includes(l));
         const rest = labels.filter((l) => !order.includes(l));
         return [...order, ...rest];
     };
 
-    const moveFacetLabel = (value: string, metric: string, index: number, dir: number) => {
-        const order = orderedFacetLabels(value, metric);
+    const moveFacetLabel = (key: string, order: string[], index: number, dir: number) => {
         const target = index + dir;
         if (target < 0 || target >= order.length) return;
         const next = [...order];
         const [item] = next.splice(index, 1);
         next.splice(target, 0, item);
-        setFacetOrder((prev) => ({ ...prev, [unitKey(value, metric)]: next }));
+        setFacetOrder((prev) => ({ ...prev, [key]: next }));
     };
 
     // Measurements may still load after a plugin and evaluations are selected.
     const hasSelection = plugins.length > 0 && Boolean(plugin) && evaluations.length > 0;
 
     const facetEnabled = Boolean(facetDim);
-    const previewFacets = facetEnabled ? facetValueOptions.filter((v) => facets.includes(v)) : [];
-    // Render a single (non-faceted) chart per facet in the preview.
-    const singleViz: MetricVisualization = { ...viz, facet_by_dimension: undefined };
-    // Several metrics → one plot per (facet, metric); otherwise one per facet value.
-    const metricSplit = facetEnabled && metrics.length > 1;
-    const previewUnits = previewFacets.flatMap((value) =>
-        (metricSplit ? metrics : ['']).map((metric) => ({ value, metric })),
-    );
-    const unitLabel = (value: string, metric: string) =>
-        `${facetDim}: ${value}${metric ? ` · ${metric}` : ''}`;
+    // Each selected (facet, metric) can be saved as its own widget.
+    const previewUnits = useMemo(() => selectedPanels.filter(p => p.label).flatMap(panel =>
+        (metrics.length > 1 ? metrics : ['']).map(metric => ({
+            value: panel.key, metric,
+            panel: metric ? { ...panel, rows: panel.rows.filter(row => row.name === metric) } : panel,
+        })),
+    ), [selectedPanels, metrics]);
     // The full default widget title (the header a chart shows without one), used to
     // pre-fill the title field in every case — faceted or not.
     const defaultTitle = `${plugins.find((p) => p.name === plugin)?.displayName ?? plugin} · ${
@@ -363,8 +310,8 @@ export default function ChartBuilderDialog({
     }`;
     // Fit each unit chart's height to its own category count (in compact mode),
     // so narrow facets don't render as oversized blank charts.
-    const facetChartHeight = (value: string, metric: string): number => {
-        const categories = new Set(unitData(value, metric).map((m) => getMetricLabel(m, labelDim || undefined))).size;
+    const facetChartHeight = (rows: Measurement[]): number => {
+        const categories = new Set(rows.map((m) => getMetricLabel(m, labelDim || undefined))).size;
         return Math.max(180, Math.min(360, 90 + categories * 26));
     };
 
@@ -372,10 +319,9 @@ export default function ChartBuilderDialog({
     const yAxisEnabled = chartType === 'line' || chartType === 'bars';
     /** Auto-fitted y-domain (same padding as the charts) for a data set. */
     const domainOf = (measurements: Measurement[]): { yMin?: number; yMax?: number } => {
-        const hits = selectMeasurements(measurements, metrics, filters);
-        if (hits.length === 0) return {};
+        if (measurements.length === 0) return {};
         return computeYDomainFromVisible(
-            [{ id: '__preview__', label: '__preview__', data: hits.map((m) => m.score) }],
+            [{ id: '__preview__', label: '__preview__', data: measurements.map((m) => m.score) }],
             [],
         );
     };
@@ -668,36 +614,30 @@ export default function ChartBuilderDialog({
                             Live preview
                         </Typography>
                         {facetEnabled ? (
-                            previewFacets.length === 0 ? (
+                            previewUnits.length === 0 ? (
                                 hasSelection ? (
-                                    renderVisualization(scopedData, viz, labelOverrides, displayedLabels)
+                                    <MeasurementPlotView plot={plot} labelOverrides={labelOverrides} seriesOrder={displayedLabels} />
                                 ) : (
                                     <Alert severity="info">Select a plugin with measurements to preview the chart.</Alert>
                                 )
                             ) : (
-                                previewUnits.map(({ value, metric }) => {
+                                previewUnits.map(({ value, metric, panel }) => {
                                     const key = unitKey(value, metric);
+                                    const label = metric ? `${panel.label} · ${metric}` : panel.label;
+                                    const order = orderedFacetLabels(key, panel.rows);
                                     return (
                                         <Box
                                             key={key}
                                             sx={{ borderTop: 1, borderColor: 'divider', pt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}
                                         >
                                             <Typography variant="subtitle1" fontWeight={600}>
-                                                {unitLabel(value, metric)}
+                                                {label}
                                             </Typography>
                                             {hasSelection ? (
-                                                renderVisualization(
-                                                    unitData(value, metric),
-                                                    {
-                                                        ...singleViz,
-                                                        y_min: toBound(facetYMin[key] ?? ''),
-                                                        y_max: toBound(facetYMax[key] ?? ''),
-                                                    },
-                                                    facetOverrides[key],
-                                                    orderedFacetLabels(value, metric),
-                                                    facetChartHeight(value, metric),
-                                                    true,
-                                                )
+                                                <MeasurementPlotPanel plot={plot} panel={panel} compact
+                                                    yMin={toBound(facetYMin[key] ?? '')} yMax={toBound(facetYMax[key] ?? '')}
+                                                    labelOverrides={facetOverrides[key]} seriesOrder={order}
+                                                    height={facetChartHeight(panel.rows)} />
                                             ) : (
                                                 <Alert severity="info">No measurements yet to preview.</Alert>
                                             )}
@@ -705,7 +645,7 @@ export default function ChartBuilderDialog({
                                                 size="small"
                                                 fullWidth
                                                 label="Widget title (optional)"
-                                                value={facetTitles[key] ?? `${defaultTitle} · ${unitLabel(value, metric)}`}
+                                                value={facetTitles[key] ?? `${defaultTitle} · ${label}`}
                                                 onChange={(e) =>
                                                     setFacetTitles((prev) => ({ ...prev, [key]: e.target.value }))
                                                 }
@@ -722,7 +662,7 @@ export default function ChartBuilderDialog({
                                                 }
                                             />
                                             {yAxisEnabled && (() => {
-                                                const d = domainOf(unitData(value, metric));
+                                                const d = domainOf(panel.rows);
                                                 return (
                                                     <Box sx={{ display: 'flex', gap: 1 }}>
                                                         <TextField
@@ -752,8 +692,8 @@ export default function ChartBuilderDialog({
                                             })()}
                                             <LegendLabelsEditor
                                                 overrides={facetOverrides[key] ?? {}}
-                                                order={orderedFacetLabels(value, metric)}
-                                                onMove={(index, dir) => moveFacetLabel(value, metric, index, dir)}
+                                                order={order}
+                                                onMove={(index, dir) => moveFacetLabel(key, order, index, dir)}
                                                 onOverride={(label, v) =>
                                                     setFacetOverrides((prev) => ({
                                                         ...prev,
@@ -766,7 +706,7 @@ export default function ChartBuilderDialog({
                                 })
                             )
                         ) : hasSelection ? (
-                            renderVisualization(scopedData, viz, labelOverrides, displayedLabels)
+                            <MeasurementPlotView plot={plot} labelOverrides={labelOverrides} seriesOrder={displayedLabels} />
                         ) : (
                             <Alert severity="info">
                                 Select a plugin with measurements to preview the chart.
@@ -792,7 +732,7 @@ export default function ChartBuilderDialog({
                                 />
 
                                 {yAxisEnabled && (() => {
-                                    const d = domainOf(scopedData);
+                                    const d = domainOf(plot.rows);
                                     return (
                                         <Box sx={{ display: 'flex', gap: 1 }}>
                                             <TextField
@@ -890,3 +830,9 @@ function LegendLabelsEditor({
         </Accordion>
     );
 }
+
+/** Parse an entered axis bound; blank/invalid input means auto-fit. */
+const toBound = (entered: string): number | undefined => {
+    const n = Number(entered);
+    return entered.trim() !== '' && Number.isFinite(n) ? n : undefined;
+};
