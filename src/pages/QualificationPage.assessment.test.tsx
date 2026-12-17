@@ -132,6 +132,8 @@ let calls: { url: string; method: string; body: unknown }[];
 let selection: string | null;
 let qualifications: Record<string, unknown>[];
 let completeResponse: Record<string, unknown> | null;
+let patchResponse: Record<string, unknown> | null;
+let patchErrorStatus: number | null;
 
 function jsonResponse(payload: unknown, status = 200) {
     return {
@@ -156,6 +158,8 @@ beforeEach(() => {
     selection = null;
     qualifications = [];
     completeResponse = null;
+    patchResponse = null;
+    patchErrorStatus = null;
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -167,7 +171,47 @@ beforeEach(() => {
                 return Promise.resolve(jsonResponse(prefillResult));
             }
             if (url.endsWith('/projects/p1/qualification/vocabularies')) {
-                return Promise.resolve(jsonResponse({}));
+                return Promise.resolve(
+                    jsonResponse({
+                        AISystem: ['NarrowAI', 'DecisionSupport'],
+                        AISubject: ['VulnerablePerson'],
+                        AIComponent: ['DecisionTree', 'TrainedModel'],
+                        AIOperator: ['Police'],
+                        Purpose: ['ProducingRecommendation', 'AssessingCreditworthiness'],
+                        RiskSource: ['ErroneousInputData', 'BiasedTrainingData'],
+                        Consequence: ['DegradedAccuracy', 'Bias'],
+                        Impact: ['UnfavourableTreatment', 'DiscriminatoryTreatment'],
+                        AreaOfImpact: ['Safety', 'Right'],
+                    }),
+                );
+            }
+            if (
+                url.includes('/projects/p1/qualification/') &&
+                url.includes('/nodes/') &&
+                method === 'PUT'
+            ) {
+                if (patchErrorStatus !== null) {
+                    return Promise.resolve(
+                        jsonResponse({ detail: 'forbidden' }, patchErrorStatus),
+                    );
+                }
+                const base = (qualifications[0] ?? {}) as Record<string, unknown>;
+                const updated =
+                    patchResponse ??
+                    ({
+                        ...base,
+                        pid: 'd3',
+                        system_version: {
+                            ...((base['system_version'] as Record<string, unknown>) ?? {}),
+                            pid: 'sv2',
+                            number: 2,
+                        },
+                    } as Record<string, unknown>);
+                qualifications = [
+                    ...qualifications.filter((q) => q.pid !== updated.pid),
+                    updated,
+                ];
+                return Promise.resolve(jsonResponse(updated));
             }
             if (url.endsWith('/questionnaires/default')) {
                 return Promise.resolve(
@@ -293,6 +337,36 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     const el = document.getElementById(id);
     if (!el) throw new Error(`element #${id} not found`);
     return el as T;
+}
+
+function fieldInputByLabel(label: string): HTMLInputElement | HTMLTextAreaElement {
+    const labelEl = Array.from(document.querySelectorAll('label')).find((l) =>
+        (l.textContent ?? '').trim().startsWith(label),
+    );
+    const id = labelEl?.getAttribute('for');
+    if (id) {
+        const el = document.getElementById(id);
+        if (el) return el as HTMLInputElement | HTMLTextAreaElement;
+    }
+    const container = labelEl?.closest('.MuiFormControl-root');
+    const el = container?.querySelector('input, textarea');
+    if (!el) throw new Error(`field not found: ${label}`);
+    return el as HTMLInputElement | HTMLTextAreaElement;
+}
+
+async function typeInto(
+    input: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+) {
+    await act(async () => {
+        const proto =
+            input instanceof HTMLTextAreaElement
+                ? HTMLTextAreaElement.prototype
+                : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
 }
 
 async function continueToForm() {
@@ -891,6 +965,29 @@ describe('QualificationPage — assessment main flow', () => {
         );
         expect(modes.map((b) => (b.textContent ?? '').trim())).toEqual(['Graph', 'List']);
         expect(modes[0].getAttribute('aria-pressed')).toBe('true');
+
+        // Clicking a graph node opens the shared node editor dialog.
+        const graphNode = document.querySelector('.graph-node') as HTMLElement;
+        expect(graphNode).toBeTruthy();
+        await act(async () => {
+            graphNode.click();
+        });
+        await act(async () => {});
+        const dialog = document.querySelector('.MuiDialog-root');
+        expect(dialog).toBeTruthy();
+        const dialogText = dialog?.textContent ?? '';
+        expect(dialogText).toContain('Name');
+        expect(dialogText).toContain('Vocabulary term');
+        expect(dialogText).toContain('Why (recorded on the card)');
+        expect(dialogText).toContain('Source text (Full text)');
+        expect(dialogText).toContain('Currently: DecisionSupport');
+        expect(fieldInputByLabel('Name').value).toBe('Noa');
+        expect(button('Save correction').disabled).toBe(true);
+        await act(async () => {
+            button('Cancel').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.MuiDialog-root')).toBeNull();
     });
 
     it('shows the ontology list view with coverage, rows, risk chains and additional docs', async () => {
@@ -1103,6 +1200,282 @@ describe('QualificationPage — assessment main flow', () => {
         await act(async () => {});
         expect(document.querySelector('.assessment-qual-onto-list')).toBeNull();
         expect(document.querySelector('.react-flow')).toBeTruthy();
+    });
+
+    function editableCardView(overrides: Record<string, unknown> = {}) {
+        return {
+            system: {
+                id: 'system',
+                label: 'Noa v0.1.0',
+                cls: 'AISystem',
+                vair: 'NarrowAI',
+                fullText: 'Noa v0.1.0',
+                provenance: 'form',
+            },
+            coverage: { summary: 'Annex IV coverage: 1 of 14 points.' },
+            rows: [
+                {
+                    property: 'hasPurpose',
+                    label: 'Purpose',
+                    citation: 'Art 3(12); Annex IV 1(a)',
+                    nodes: [
+                        {
+                            id: 'purpose',
+                            label: 'Referral to the right service',
+                            cls: 'Purpose',
+                            vair: 'ProducingRecommendation',
+                            fullText: 'Referral to the right service',
+                            provenance: 'form',
+                            termExpected: true,
+                        },
+                    ],
+                },
+            ],
+            chains: [
+                {
+                    risk: {
+                        id: 'risk0',
+                        label: 'Wrong service recommended',
+                        cls: 'Risk',
+                        vair: null,
+                        provenance: 'form',
+                        termExpected: false,
+                    },
+                    source: {
+                        id: 'risk0_source',
+                        label: 'The model misreads the need',
+                        cls: 'RiskSource',
+                        vair: 'ErroneousInputData',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    vulnerability: null,
+                    consequence: {
+                        id: 'risk0_consequence',
+                        label: 'Person does not get help',
+                        cls: 'Consequence',
+                        vair: 'DegradedAccuracy',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    impact: {
+                        id: 'risk0_impact',
+                        label: 'Unfavourable treatment',
+                        cls: 'Impact',
+                        vair: 'UnfavourableTreatment',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    stakeholder: {
+                        id: 'subject_VulnerablePerson',
+                        label: 'Vulnerable person',
+                        cls: 'AISubject',
+                        vair: 'VulnerablePerson',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    areas: [],
+                    citation: 'Art 9(2); Annex IV 5',
+                },
+            ],
+            additionalDocumentation: [],
+            ...overrides,
+        };
+    }
+
+    it('opens the editor from a list node chip and saves a correction that updates graph and list', async () => {
+        const baseView = editableCardView();
+        const baseCard = savedCard({
+            system_card: {
+                format: 'airo-min',
+                provider: 'backend-ontology',
+                nodes: 20,
+                triples: 60,
+                view: baseView,
+                card: { summary: { label: 'Noa v0.1.0' } },
+            },
+            system_card_jsonld: JSON.stringify({ '@graph': [{ '@id': 'system' }] }),
+        });
+        qualifications = [baseCard];
+        const updatedView = editableCardView({
+            rows: [
+                {
+                    property: 'hasPurpose',
+                    label: 'Purpose',
+                    citation: 'Art 3(12); Annex IV 1(a)',
+                    nodes: [
+                        {
+                            id: 'purpose',
+                            label: 'Updated referral purpose',
+                            cls: 'Purpose',
+                            vair: 'AssessingCreditworthiness',
+                            fullText: 'Referral to the right service',
+                            reviewNote: 'Checked by reviewer',
+                            provenance: 'reviewed',
+                            termExpected: true,
+                        },
+                    ],
+                },
+            ],
+        });
+        patchResponse = {
+            ...baseCard,
+            pid: 'd3',
+            system_version: {
+                ...(baseCard.system_version as Record<string, unknown>),
+                pid: 'sv2',
+                number: 2,
+            },
+            system_card: {
+                ...(baseCard.system_card as Record<string, unknown>),
+                view: updatedView,
+                card: { summary: { label: 'Noa v0.1.0' } },
+            },
+        };
+        await renderPage();
+        await goToSection('AI card');
+        const modeButton = (label: string) =>
+            Array.from(
+                document.querySelectorAll<HTMLButtonElement>('.assessment-qual-ai-modes button'),
+            ).find((b) => (b.textContent ?? '').trim() === label)!;
+        await act(async () => {
+            modeButton('List').click();
+        });
+        await act(async () => {});
+        const chip = Array.from(
+            document.querySelectorAll<HTMLButtonElement>('.assessment-qual-node-chip--editable'),
+        ).find((b) => (b.textContent ?? '').includes('Referral to the right service'))!;
+        expect(chip).toBeTruthy();
+        expect(chip.tagName).toBe('BUTTON');
+        expect(chip.textContent).toContain('Edit');
+        await act(async () => {
+            chip.click();
+        });
+        await act(async () => {});
+        const dialog = document.querySelector('.MuiDialog-root');
+        expect(dialog).toBeTruthy();
+        expect(dialog?.textContent).toContain('Name');
+        expect(dialog?.textContent).toContain('Vocabulary term');
+        expect(dialog?.textContent).toContain('Why (recorded on the card)');
+        expect(dialog?.textContent).toContain('Currently: ProducingRecommendation');
+        expect(fieldInputByLabel('Name').value).toBe('Referral to the right service');
+        expect(button('Save correction').disabled).toBe(true);
+
+        // An empty Name cannot be saved.
+        await typeInto(fieldInputByLabel('Name'), '');
+        expect(button('Save correction').disabled).toBe(true);
+        await typeInto(fieldInputByLabel('Name'), 'Updated referral purpose');
+        expect(button('Save correction').disabled).toBe(false);
+        await typeInto(
+            fieldInputByLabel('Why (recorded on the card)'),
+            'Checked by reviewer',
+        );
+        // The vocabulary is loaded for the assessment flow: pick a term of the node's class.
+        const select = document.querySelector(
+            '.MuiDialog-root .MuiSelect-select',
+        ) as HTMLElement | null;
+        expect(select).toBeTruthy();
+        await act(async () => {
+            select!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        });
+        await act(async () => {});
+        const termOptions = Array.from(document.querySelectorAll('[role="option"]'));
+        expect(termOptions.map((o) => (o.textContent ?? '').trim())).toContain(
+            'AssessingCreditworthiness',
+        );
+        await act(async () => {
+            (
+                termOptions.find((o) =>
+                    (o.textContent ?? '').includes('AssessingCreditworthiness'),
+                ) as HTMLElement
+            ).click();
+        });
+        await act(async () => {});
+        await act(async () => {
+            button('Save correction').click();
+        });
+        await act(async () => {});
+        await act(async () => {});
+        const put = calls.find(
+            (c) =>
+                c.method === 'PUT' &&
+                c.url.includes('/projects/p1/qualification/d2/nodes/purpose'),
+        );
+        expect(put).toBeTruthy();
+        expect(put?.body).toEqual({
+            label: 'Updated referral purpose',
+            vair: 'AssessingCreditworthiness',
+            note: 'Checked by reviewer',
+        });
+        expect(document.querySelector('.MuiDialog-root')).toBeNull();
+        const listText = document.querySelector('.assessment-qual-onto-list')?.textContent ?? '';
+        expect(listText).toContain('Updated referral purpose');
+        expect(listText).not.toContain('Referral to the right service');
+        expect(listText).toContain('AssessingCreditworthiness');
+
+        await act(async () => {
+            modeButton('Graph').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.react-flow')).toBeTruthy();
+        expect(
+            Array.from(document.querySelectorAll('.graph-node-label')).some((el) =>
+                (el.textContent ?? '').includes('Updated referral purpose'),
+            ),
+        ).toBe(true);
+    });
+
+    it('keeps the node editor open with an inline error when saving a correction is refused', async () => {
+        const view = editableCardView();
+        qualifications = [
+            savedCard({
+                system_card: {
+                    format: 'airo-min',
+                    provider: 'backend-ontology',
+                    nodes: 20,
+                    triples: 60,
+                    view,
+                    card: { summary: { label: 'Noa v0.1.0' } },
+                },
+                system_card_jsonld: JSON.stringify({ '@graph': [{ '@id': 'system' }] }),
+            }),
+        ];
+        patchErrorStatus = 403;
+        await renderPage();
+        await goToSection('AI card');
+        const modeButton = (label: string) =>
+            Array.from(
+                document.querySelectorAll<HTMLButtonElement>('.assessment-qual-ai-modes button'),
+            ).find((b) => (b.textContent ?? '').trim() === label)!;
+        await act(async () => {
+            modeButton('List').click();
+        });
+        await act(async () => {});
+        const chip = Array.from(
+            document.querySelectorAll<HTMLButtonElement>('.assessment-qual-node-chip--editable'),
+        ).find((b) => (b.textContent ?? '').includes('Referral to the right service'))!;
+        await act(async () => {
+            chip.click();
+        });
+        await act(async () => {});
+        await typeInto(fieldInputByLabel('Name'), 'Refused change');
+        await act(async () => {
+            button('Save correction').click();
+        });
+        await act(async () => {});
+        await act(async () => {});
+        const dialog = document.querySelector('.MuiDialog-root');
+        expect(dialog).toBeTruthy();
+        expect(dialog?.textContent ?? '').toContain('403');
+        // The displayed view is unchanged after the refusal.
+        expect(document.querySelector('.assessment-qual-onto-list')?.textContent).toContain(
+            'Referral to the right service',
+        );
+        await act(async () => {
+            button('Cancel').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.MuiDialog-root')).toBeNull();
     });
 
     it('AI card versions and Questionnaire setup open inline panels; Back returns', async () => {

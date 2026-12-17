@@ -162,44 +162,48 @@ export default function NodeEditorDialog({
                     fullWidth
                     multiline
                     minRows={3}
-                    label="Full text"
+                    label="Source text (Full text)"
                     value={node.fullText}
                     InputProps={{ readOnly: true }}
                 />
             )}
             <TextField
                 fullWidth
-                label="Label"
+                label="Name"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={busy}
                 sx={{ mt: node.fullText ? 1.5 : 0 }}
             />
-            {terms.length > 0 && (
-                <TextField
-                    select
-                    fullWidth
-                    label="VAIR term"
-                    value={term}
-                    onChange={(e) => setTerm(e.target.value)}
-                    disabled={busy}
-                    helperText={node.vair ? `Currently: ${node.vair}` : 'Currently: no term'}
-                    sx={{ mt: 1.5 }}
-                >
-                    <MenuItem value="">Keep as is</MenuItem>
-                    {terms.map((t) => (
-                        <MenuItem key={t} value={t}>
-                            {t}
-                        </MenuItem>
-                    ))}
-                    {node.vair && <MenuItem value="__REMOVE__">Remove type</MenuItem>}
-                </TextField>
-            )}
+            <TextField
+                select
+                fullWidth
+                label="Vocabulary term"
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+                disabled={busy}
+                helperText={
+                    node.vair
+                        ? `Currently: ${node.vair}`
+                        : terms.length > 0
+                          ? 'Currently: no term'
+                          : `Currently: no term · ${node.cls ?? 'node'} defines no vocabulary terms`
+                }
+                sx={{ mt: 1.5 }}
+            >
+                <MenuItem value="">Keep as is</MenuItem>
+                {terms.map((t) => (
+                    <MenuItem key={t} value={t}>
+                        {t}
+                    </MenuItem>
+                ))}
+                {node.vair && <MenuItem value="__REMOVE__">None (remove term)</MenuItem>}
+            </TextField>
             <TextField
                 fullWidth
                 multiline
                 minRows={2}
-                label="Review note (optional)"
+                label="Why (recorded on the card)"
                 helperText={
                     node.reviewNote
                         ? 'The saved note is shown; edit it to save a new one.'

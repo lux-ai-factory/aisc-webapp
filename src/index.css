@@ -2304,3 +2304,39 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
 .assessment-qual-nav-card {
   padding-top: 10px;
 }
+
+/* ---- assessment qualification: editable ontology node chips ---- */
+.assessment-qual-node-chip--editable {
+  position: relative;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.assessment-qual-node-chip--editable:hover,
+.assessment-qual-node-chip--editable:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 4px 14px rgba(12, 18, 60, 0.09);
+  outline: none;
+}
+.assessment-qual-node-chip--editable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.assessment-qual-node-edit {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  color: var(--primary);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assessment-qual-node-chip--editable:hover .assessment-qual-node-edit,
+.assessment-qual-node-chip--editable:focus-visible .assessment-qual-node-edit {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}

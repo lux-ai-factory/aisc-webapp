@@ -53,6 +53,7 @@ import {
     listQualificationVocabularies,
     mergeBlocksIntoAnswers,
     parseQuestionnaireImport,
+    patchQualificationNode,
     patchQualificationNodes,
     prefillQualification,
     qualificationVersionEntries,
@@ -316,15 +317,21 @@ function ontologyCoverageOf(view: Record<string, Json> | null): string {
     return typeof coverage?.['summary'] === 'string' ? coverage['summary'] : '';
 }
 
-function AssessmentOntologyNodeChip({ node }: { node: OntologyNodeView }) {
+function AssessmentOntologyNodeChip({
+    node,
+    onEdit,
+}: {
+    node: OntologyNodeView;
+    onEdit?: (id: string) => void;
+}) {
     const typeable = node.termExpected !== false && !node.termNotApplicable;
     const term = node.vair
         ? node.vair
         : typeable && node.cls
           ? 'no term'
           : node.cls ?? '';
-    return (
-        <span className="assessment-qual-node-chip" title={node.fullText ?? node.label}>
+    const content = (
+        <>
             <span className="assessment-qual-node-label">{node.label}</span>
             <span className="assessment-qual-node-meta">
                 {term && (
@@ -347,11 +354,35 @@ function AssessmentOntologyNodeChip({ node }: { node: OntologyNodeView }) {
                     </span>
                 ))}
             </span>
-        </span>
+        </>
+    );
+    if (!onEdit) {
+        return (
+            <span className="assessment-qual-node-chip" title={node.fullText ?? node.label}>
+                {content}
+            </span>
+        );
+    }
+    return (
+        <button
+            type="button"
+            className="assessment-qual-node-chip assessment-qual-node-chip--editable"
+            title={`Edit ${node.label}${node.fullText ? ` — ${node.fullText}` : ''}`}
+            onClick={() => onEdit(node.id)}
+        >
+            {content}
+            <span className="assessment-qual-node-edit">Edit</span>
+        </button>
     );
 }
 
-function AssessmentOntologyList({ view }: { view: Record<string, Json> | null }) {
+function AssessmentOntologyList({
+    view,
+    onEdit,
+}: {
+    view: Record<string, Json> | null;
+    onEdit?: (id: string) => void;
+}) {
     const coverage = ontologyCoverageOf(view);
     const rows = ontologyRowsOf(view);
     const chains = ontologyChainsOf(view);
@@ -360,7 +391,7 @@ function AssessmentOntologyList({ view }: { view: Record<string, Json> | null })
         node ? (
             <div className="assessment-qual-onto-step" key={label}>
                 <span className="assessment-qual-onto-step-label">{label}</span>
-                <AssessmentOntologyNodeChip node={node} />
+                <AssessmentOntologyNodeChip node={node} onEdit={onEdit} />
             </div>
         ) : null;
     const empty = rows.length === 0 && chains.length === 0 && additionalDocs.length === 0;
@@ -389,6 +420,7 @@ function AssessmentOntologyList({ view }: { view: Record<string, Json> | null })
                                             <AssessmentOntologyNodeChip
                                                 key={node.id}
                                                 node={node}
+                                                onEdit={onEdit}
                                             />
                                         ))}
                                     </td>
@@ -434,6 +466,7 @@ function AssessmentOntologyList({ view }: { view: Record<string, Json> | null })
                                             <AssessmentOntologyNodeChip
                                                 key={area.id}
                                                 node={area}
+                                                onEdit={onEdit}
                                             />
                                         ))}
                                     </div>
@@ -936,6 +969,9 @@ export default function QualificationPage() {
     const [assessmentSaveChoice, setAssessmentSaveChoice] = useState<'' | 'system' | 'correction'>('');
     const [assessmentAiError, setAssessmentAiError] = useState<string | null>(null);
     const [assessmentAiView, setAssessmentAiView] = useState<'graph' | 'list'>('graph');
+    const [assessmentEditingNodeId, setAssessmentEditingNodeId] = useState<string | null>(null);
+    const [assessmentPatchBusy, setAssessmentPatchBusy] = useState(false);
+    const [assessmentPatchError, setAssessmentPatchError] = useState<string | null>(null);
     const [prefillBusy, setPrefillBusy] = useState(false);
     const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
     const [prefillError, setPrefillError] = useState<string | null>(null);
@@ -1054,6 +1090,23 @@ export default function QualificationPage() {
         setQualifications(null);
         void refresh();
     }, [refresh]);
+
+    // The assessment AI card page edits nodes with the same vocabulary list the
+    // standard card editor uses; load it for the assessment flow as well.
+    useEffect(() => {
+        if (!pid || !assessmentShell) return;
+        let active = true;
+        void listQualificationVocabularies(pid)
+            .then((values) => {
+                if (active) setVocab(values);
+            })
+            .catch(() => {
+                if (active) setVocab({});
+            });
+        return () => {
+            active = false;
+        };
+    }, [pid, assessmentShell]);
 
     // A card correction stores a NEW version: show it at once and remember it as
     // the card this questionnaire's graph is looking at.
@@ -1935,6 +1988,9 @@ export default function QualificationPage() {
         setAssessmentSaveChoice('');
         setAssessmentAiError(null);
         setAssessmentAiView('graph');
+        setAssessmentEditingNodeId(null);
+        setAssessmentPatchError(null);
+        setAssessmentPatchBusy(false);
         setPrefillNotice(null);
         setPrefillError(null);
         setSavedDraft(null);
@@ -3258,6 +3314,49 @@ export default function QualificationPage() {
         );
     };
 
+    const openAssessmentNodeEditor = (nodeId: string) => {
+        setAssessmentEditingNodeId(nodeId);
+        setAssessmentPatchError(null);
+    };
+
+    const closeAssessmentNodeEditor = () => {
+        setAssessmentEditingNodeId(null);
+        setAssessmentPatchError(null);
+    };
+
+    const saveAssessmentNodePatch = async (
+        nodeId: string,
+        change: Record<string, Json>,
+    ) => {
+        if (!savedQualification || !pid) return;
+        setAssessmentPatchBusy(true);
+        setAssessmentPatchError(null);
+        try {
+            const updated = await patchQualificationNode(
+                pid,
+                savedQualification.pid,
+                nodeId,
+                change,
+            );
+            setQualifications((prev) => {
+                const list = prev ?? [];
+                return list.some((q) => q.pid === updated.pid)
+                    ? list.map((q) => (q.pid === updated.pid ? updated : q))
+                    : [...list, updated];
+            });
+            setAssessmentEditingNodeId(null);
+        } catch (e) {
+            setAssessmentPatchError(e instanceof Error ? e.message : 'request failed');
+        } finally {
+            setAssessmentPatchBusy(false);
+        }
+    };
+
+    const assessmentEditingNode =
+        assessmentEditingNodeId && savedCardView
+            ? findNodeInView(savedCardView, assessmentEditingNodeId)
+            : null;
+
     const renderAssessmentAiCardPage = () => {
         if (!savedQualification) return null;
         const sv = savedQualification.system_version;
@@ -3377,10 +3476,11 @@ export default function QualificationPage() {
             ],
         ];
         return (
-            <section
-                className="assessment-qual-section-card assessment-qual-ai-card"
-                aria-label="AI card"
-            >
+            <>
+                <section
+                    className="assessment-qual-section-card assessment-qual-ai-card"
+                    aria-label="AI card"
+                >
                 <div className="assessment-qual-ai-head">
                     <div>
                         <span className="assessment-qual-kicker">
@@ -3463,13 +3563,17 @@ export default function QualificationPage() {
                 </div>
                 {savedCardHasGraph ? (
                     assessmentAiView === 'list' ? (
-                        <AssessmentOntologyList view={savedCardView} />
+                        <AssessmentOntologyList
+                            view={savedCardView}
+                            onEdit={openAssessmentNodeEditor}
+                        />
                     ) : (
                         <div className="assessment-qual-card-graph">
                             <CardGraph
                                 view={savedCardView}
                                 jsonld={savedCardJsonld}
                                 height={560}
+                                onNodeClick={openAssessmentNodeEditor}
                             />
                         </div>
                     )
@@ -3483,7 +3587,24 @@ export default function QualificationPage() {
                         </p>
                     </div>
                 )}
-            </section>
+                </section>
+                {assessmentEditingNode && (
+                    <NodeEditorDialog
+                        key={assessmentEditingNode.id}
+                        node={assessmentEditingNode}
+                        vocab={vocab}
+                        busy={assessmentPatchBusy}
+                        error={assessmentPatchError}
+                        onCancel={() => {
+                            if (assessmentPatchBusy) return;
+                            closeAssessmentNodeEditor();
+                        }}
+                        onSave={(change) =>
+                            void saveAssessmentNodePatch(assessmentEditingNode.id, change)
+                        }
+                    />
+                )}
+            </>
         );
     };
 
@@ -3607,6 +3728,7 @@ export default function QualificationPage() {
                                             setAnswerQ(null);
                                             setAssessmentPanel('none');
                                             setAssessmentAiView('graph');
+                                            closeAssessmentNodeEditor();
                                             setAssessmentActiveSection('ai-card');
                                         }}
                                     >
