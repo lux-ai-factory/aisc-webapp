@@ -2295,3 +2295,12 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
   font-size: 13.5px;
   color: var(--text);
 }
+
+/* ---- assessment qualification: sidenav AI card divider ---- */
+.assessment-qual-nav-divider {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.assessment-qual-nav-card {
+  padding-top: 10px;
+}

@@ -325,6 +325,8 @@ describe('QualificationPage — assessment main flow', () => {
             'Risk identification',
         ]);
         expect(document.querySelector('.MuiDialog-root')).toBeNull();
+        // New project flow has no AI card entry, so no nav divider.
+        expect(document.querySelector('.assessment-qual-nav-divider')).toBeNull();
     });
 
     it('Continue shows the inline full-screen form (no dialog) with the Identification panel and exact field types/options', async () => {
@@ -749,6 +751,12 @@ describe('QualificationPage — assessment main flow', () => {
         expect(savedHead).toContain('saved 2026-11-20 09:45 UTC');
         expect(savedHead).toContain('Questionnaire: Annex IV default v1');
         expect(button('Update the answers')).toBeTruthy();
+        const nav = document.querySelector('.assessment-qual-nav');
+        const divider = nav?.querySelector('.assessment-qual-nav-divider');
+        expect(divider).toBeTruthy();
+        expect(divider?.getAttribute('role')).toBe('separator');
+        expect(nav?.lastElementChild?.textContent?.trim()).toBe('AI card');
+        expect(divider?.nextElementSibling?.textContent?.trim()).toBe('AI card');
         // saved identification values are text, not editable inputs
         expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain('Noa');
         expect(document.querySelector('.assessment-qual-saved')?.textContent).toContain(

@@ -3584,27 +3584,36 @@ export default function QualificationPage() {
                             );
                         })}
                         {savedQualification && (
-                            <button
-                                type="button"
-                                className={
-                                    !answerQ && assessmentActiveSection === 'ai-card'
-                                        ? 'is-active'
-                                        : undefined
-                                }
-                                aria-current={
-                                    !answerQ && assessmentActiveSection === 'ai-card'
-                                        ? 'true'
-                                        : undefined
-                                }
-                                onClick={() => {
-                                    setAnswerQ(null);
-                                    setAssessmentPanel('none');
-                                    setAssessmentAiView('graph');
-                                    setAssessmentActiveSection('ai-card');
-                                }}
-                            >
-                                AI card
-                            </button>
+                            <>
+                                <div
+                                    className="assessment-qual-nav-divider"
+                                    role="separator"
+                                    aria-orientation="horizontal"
+                                />
+                                <div className="assessment-qual-nav-card">
+                                    <button
+                                        type="button"
+                                        className={
+                                            !answerQ && assessmentActiveSection === 'ai-card'
+                                                ? 'is-active'
+                                                : undefined
+                                        }
+                                        aria-current={
+                                            !answerQ && assessmentActiveSection === 'ai-card'
+                                                ? 'true'
+                                                : undefined
+                                        }
+                                        onClick={() => {
+                                            setAnswerQ(null);
+                                            setAssessmentPanel('none');
+                                            setAssessmentAiView('graph');
+                                            setAssessmentActiveSection('ai-card');
+                                        }}
+                                    >
+                                        AI card
+                                    </button>
+                                </div>
+                            </>
                         )}
                     </nav>
 
