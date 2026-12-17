@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useProject } from "../context/ProjectContext";
 import { useUiMode } from "../context/UiModeContext";
 import { OverviewData, getOverview, projectCreatedDate, projectSlug } from "../lib/overview";
+import { PUBLIC_CATALOGUE_URL } from "../config";
 import "../styles/common.css";
 
 interface Section {
@@ -121,7 +122,7 @@ const ProjectHome = () => {
                   n: '3',
                   svc: 'Catalogue',
                   title: 'Choose tests and checklists',
-                  body: 'Pick tests and checklists, and install them in one click.',
+                  body: 'Browse tests and checklists and install them in one click.',
                   to: `${base}/plugins`,
               },
               {
@@ -188,17 +189,37 @@ const ProjectHome = () => {
                     <section className="assessment-plan-block">
                         <h2 className="assessment-landing-title">Plan the assessment</h2>
                         <div className="assessment-landing-plan">
-                            {steps.slice(0, 3).map((s, i) => (
-                                <React.Fragment key={s.n}>
-                                    {i > 0 && <div className="assessment-arrow" aria-hidden="true" />}
-                                    <Link className="assessment-step" to={s.to}>
+                            {steps.slice(0, 3).map((s, i) => {
+                                const content = (
+                                    <>
                                         <span className="assessment-step-svc">{s.svc}</span>
                                         <h3>{s.n}. {s.title}</h3>
                                         <p>{s.body}</p>
                                         <span className="assessment-step-open">Open →</span>
-                                    </Link>
-                                </React.Fragment>
-                            ))}
+                                    </>
+                                );
+                                return (
+                                    <React.Fragment key={s.n}>
+                                        {i > 0 && <div className="assessment-arrow" aria-hidden="true" />}
+                                        {s.n === '3' ? (
+                                            <a
+                                                className="assessment-step"
+                                                href={PUBLIC_CATALOGUE_URL}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                aria-label={`${s.n}. ${s.title} (opens the public catalogue in a new tab)`}
+                                                title="Opens the public catalogue in a new tab"
+                                            >
+                                                {content}
+                                            </a>
+                                        ) : (
+                                            <Link className="assessment-step" to={s.to}>
+                                                {content}
+                                            </Link>
+                                        )}
+                                    </React.Fragment>
+                                );
+                            })}
                         </div>
                     </section>
                     <div className="assessment-down" aria-hidden="true" />
