@@ -24,6 +24,7 @@ interface MeasurementsBarChartProps {
      *  This is the "iterate" counterpart of grouping: e.g. group by d2 inside
      *  each value of d1. A chart per facet value. */
     facetByDimension?: string;
+    fallbackSeriesLabel?: string;
     /** Shared chart height for both faceted and non-faceted plots. */
     height?: number;
     /** Compact preview mode: omit the toolbar and shrink the x-axis band. */

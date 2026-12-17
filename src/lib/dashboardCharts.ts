@@ -1,3 +1,5 @@
+import { EVAL_DIM_KEY } from '../components/plots/MeasurementPlot';
+export { EVAL_DIM_KEY, selectMeasurements } from '../components/plots/MeasurementPlot';
 import { API_VERSION_PREFIX } from '../config';
 import type { Measurement, MetricVisualization } from '../models/models';
 
@@ -137,9 +139,6 @@ export function refreshDoneEvaluations(projectUuid: string): Promise<DashboardEv
     return pending;
 }
 
-/** Synthetic dimension tagging which evaluation a measurement came from, so
- *  charts can draw one series per evaluation. */
-export const EVAL_DIM_KEY = '__eval';
 
 export function tagEvaluation(m: Measurement, label: string): Measurement {
     return { ...m, dimensions: { ...m.dimensions, [EVAL_DIM_KEY]: label } };
@@ -154,23 +153,6 @@ export function combineByPlugin(rows: EvalRow[]): Map<string, Measurement[]> {
         map.set(r.pluginName, existing ? [...existing, ...tagged] : tagged);
     }
     return map;
-}
-
-/** Keep measurements matching the chosen metrics and dimension-filter rules. */
-export function selectMeasurements(
-    data: Measurement[],
-    metrics: string[],
-    filters: Record<string, (string | number | boolean)[]>,
-): Measurement[] {
-    let out = data;
-    if (metrics.length > 0) out = out.filter((m) => metrics.includes(m.name));
-    for (const [key, values] of Object.entries(filters)) {
-        if (values.length === 0) continue;
-        out = out.filter(
-            (m) => m.dimensions?.[key] !== undefined && values.map(String).includes(String(m.dimensions[key])),
-        );
-    }
-    return out;
 }
 
 export function availableMetrics(data: Measurement[]): string[] {
