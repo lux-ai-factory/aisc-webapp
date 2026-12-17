@@ -23,13 +23,14 @@ import {
     type EvalPluginResults,
     type EvalRow,
     type GridWidget,
+    chartWidgetToViz,
 } from '../../lib/dashboardCharts';
 import { GridLayout, noCompactor } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import { evalTitle } from '../../lib/sandbox';
 import type { Measurement } from '../../models/models';
 import { exportDashboardWidgets } from '../../lib/reportDashboard';
-import { chartWidgetToViz, renderVisualization } from './dashboardPlot';
+import { MeasurementChart } from '../plots/MeasurementPlotView';
 import './GridDashboard.css';
 import WidgetChartSurface from './WidgetChartSurface';
 
@@ -322,8 +323,9 @@ function widgetTitle(widget: GridWidget): string {
  *  fills it without an empty band at the bottom. Purely decorative: the report
  *  image comes from a fresh full-size render (renderChartImage). */
 function ChartPreview({ widget, data }: { widget: GridWidget; data: Measurement[] }) {
-    return <WidgetChartSurface>{(height) => renderVisualization(
-        data, chartWidgetToViz(widget), widget.labelOverrides, widget.labelOrder, height, true,
+    return <WidgetChartSurface>{(height) => (
+        <MeasurementChart data={data} visualization={chartWidgetToViz(widget)} groupByEvaluation
+            labelOverrides={widget.labelOverrides} seriesOrder={widget.labelOrder} height={height} compact />
     )}</WidgetChartSurface>;
 }
 

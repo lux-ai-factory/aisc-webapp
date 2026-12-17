@@ -1,8 +1,7 @@
 import { settledValues } from './concurrency';
-import { combineByPlugin, getDoneEvaluations, getPluginMeasurements, type GridWidget, type EvalRow, type EvalPluginResults } from './dashboardCharts';
+import { chartWidgetToViz, combineByPlugin, getDoneEvaluations, getPluginMeasurements, type GridWidget, type EvalRow, type EvalPluginResults } from './dashboardCharts';
 import { evalTitle } from './sandbox';
 import { exportChartPanels } from '../components/dashboard/reportChartExport';
-import { chartWidgetToViz } from '../components/dashboard/dashboardPlot';
 import type { Measurement } from '../models/models';
 import type { RenderedDashboardWidget as ReportDashboardWidget } from './reportCharts';
 

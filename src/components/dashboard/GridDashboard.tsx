@@ -58,8 +58,9 @@ import {
     type EvalRow,
     type GridItemLayout,
     type GridWidget,
+    chartWidgetToViz,
 } from '../../lib/dashboardCharts';
-import { chartWidgetToViz, renderVisualization } from './dashboardPlot';
+import { MeasurementChart } from '../plots/MeasurementPlotView';
 import ChartBuilderDialog from './ChartBuilderDialog';
 import WidgetChartSurface from './WidgetChartSurface';
 
@@ -499,7 +500,7 @@ export default function GridDashboard({ projectUUID }: { projectUUID: string }) 
             );
             setEditingKey(null);
         } else {
-            // A faceted bars submission becomes one widget per selected facet value.
+            // A faceted chart submission becomes one widget per selected facet value.
             const split = splitFacetWidgets(fields);
             if (split.length) {
                 split.forEach((w) => addWidget(w, DEFAULT_CHART_SIZE));
@@ -743,11 +744,12 @@ function GridWidgetBody({
                     No measurements yet for this plugin in the selected evaluations.
                 </Alert>
             ) : visualizations.length === 0 ? (
-                renderVisualization(measurements, { chart_type: 'table', metrics: [] })
+                <MeasurementChart data={measurements} visualization={{ chart_type: 'table', metrics: [] }} groupByEvaluation />
             ) : (
                 visualizations.map((viz, i) => (
                     <Box key={i} sx={{ mb: 2 }}>
-                        {renderVisualization(measurements, viz, widget.labelOverrides, widget.labelOrder, chartHeight)}
+                        <MeasurementChart data={measurements} visualization={viz} groupByEvaluation
+                            labelOverrides={widget.labelOverrides} seriesOrder={widget.labelOrder} height={chartHeight} />
                     </Box>
                 ))
             );
@@ -758,7 +760,8 @@ function GridWidgetBody({
                     No measurements for this plugin in the selected evaluations.
                 </Alert>
             ) : (
-                renderVisualization(measurements, viz, widget.labelOverrides, widget.labelOrder, chartHeight)
+                <MeasurementChart data={measurements} visualization={viz} groupByEvaluation
+                    labelOverrides={widget.labelOverrides} seriesOrder={widget.labelOrder} height={chartHeight} />
             );
         }
 

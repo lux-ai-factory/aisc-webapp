@@ -340,7 +340,7 @@ export function widgetConfigFromVisualization(plugin: string, viz: MetricVisuali
     };
 }
 
-/** Expand a faceted bars submission into one widget per selected facet value (and,
+/** Expand a faceted chart submission into one widget per selected facet value (and,
  *  when several metrics are chosen, per metric too): each widget is the same chart
  *  pinned to that facet via a filter and to a single metric, no longer faceted.
  *  Returns [] when there is nothing to split, so callers keep their single-widget path. */
@@ -437,3 +437,17 @@ export const saveSelection = (projectUuid: string, selection: DashboardSelection
 export const uid = (): string =>
     `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+
+/** Map a chart widget's fields back to a metric visualization. */
+export function chartWidgetToViz(widget: GridWidget): MetricVisualization {
+    return {
+        chart_type: widget.chartType ?? 'table',
+        metrics: widget.metrics ?? [],
+        filter_dimensions: widget.filters && Object.keys(widget.filters).length ? widget.filters : undefined,
+        metric_label_dimension: widget.labelDim || undefined,
+        group_by_dimensions: widget.groupBy && widget.groupBy.length ? widget.groupBy : undefined,
+        facet_by_dimension: widget.facetDim ? [widget.facetDim] : undefined,
+        y_min: widget.yMin ?? undefined,
+        y_max: widget.yMax ?? undefined,
+    };
+}
