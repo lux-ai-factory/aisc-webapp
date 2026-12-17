@@ -35,6 +35,7 @@ import {
     Questionnaire,
     QuestionnaireVersion,
     addProjectQuestionnaire,
+    aiCardPdfFileName,
     aiCardPdfUrl,
     answerableQuestions,
     applyPrefill,
@@ -3415,6 +3416,12 @@ export default function QualificationPage() {
             ? `v${number}${revision > 1 ? `-r${revision}` : ''}`
             : 'draft';
         const pdfHref = aiCardPdfUrl(pid, savedQualification.pid);
+        const pdfFileName = aiCardPdfFileName({
+            systemName,
+            systemVersion: savedFieldAnswers['systemVersion'] || sv?.version || '',
+            version: number,
+            revision,
+        });
         const jsonldContent =
             savedQualification.system_card_jsonld ??
             savedCardJsonld ??
@@ -3437,7 +3444,7 @@ export default function QualificationPage() {
                 const res = await fetch(pdfHref);
                 if (!res.ok) throw new Error(`request failed: ${res.status}`);
                 const blob = await res.blob();
-                downloadBlobFile(blob, `ai-card-${fileSuffix}.pdf`);
+                downloadBlobFile(blob, pdfFileName);
             } catch (e) {
                 setAssessmentAiError(
                     e instanceof Error ? e.message : 'could not download the PDF',
@@ -3492,7 +3499,7 @@ export default function QualificationPage() {
                         <a
                             className="assessment-qual-btn"
                             href={pdfHref}
-                            download={`ai-card-${fileSuffix}.pdf`}
+                            download={pdfFileName}
                             onClick={(e) => {
                                 e.preventDefault();
                                 void downloadPdf();

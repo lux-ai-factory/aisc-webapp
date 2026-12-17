@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     addProjectQuestionnaire,
+    aiCardPdfFileName,
     aiCardPdfUrl,
     answerableQuestions,
     completeQualification,
@@ -61,6 +62,33 @@ describe('qualification api', () => {
         expect(aiCardPdfUrl('p1', 'q1')).toContain(
             '/projects/p1/qualification/q1/ai-card.pdf',
         );
+    });
+
+    it('builds the pilot AI card PDF filename', () => {
+        expect(
+            aiCardPdfFileName({
+                systemName: 'Noa',
+                systemVersion: 'v0.1.0',
+                version: 1,
+                revision: 1,
+            }),
+        ).toBe('noa_v0.1.0_v1_ai_card.pdf');
+        expect(
+            aiCardPdfFileName({
+                systemName: 'Noa',
+                systemVersion: '0.1.0',
+                version: 1,
+                revision: 2,
+            }),
+        ).toBe('noa_v0.1.0_v1.2_ai_card.pdf');
+        expect(
+            aiCardPdfFileName({
+                systemName: 'My System!',
+                systemVersion: '2.0',
+                version: 2,
+                revision: 1,
+            }),
+        ).toBe('my_system_v2.0_v2_ai_card.pdf');
     });
 
     it('completes a draft with POST .../complete', async () => {

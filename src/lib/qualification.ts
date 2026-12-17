@@ -199,9 +199,44 @@ export function completeQualification(
 }
 
 /** Reopen a completed qualification as a draft (keeps its card until rebuilt). */
-/** The saved AI card + answers as a PDF (the backend's report renderer). */
+/** The saved AI card + answers as a PDF (the backend's in-process card renderer). */
 export function aiCardPdfUrl(pid: string, qualificationPid: string): string {
     return `${API_URL}/projects/${pid}/qualification/${qualificationPid}/ai-card.pdf`;
+}
+
+/** Filename slug (pilot fileSlug). */
+function cardFileSlug(systemName: string): string {
+    return systemName
+        .replace(/[^a-zA-Z0-9-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .toLowerCase();
+}
+
+/** A release with exactly one leading v (pilot versionLabel). */
+function versionLabelForFile(version: string): string {
+    const v = version.trim();
+    return v.toLowerCase().startsWith('v') ? v : `v${v}`;
+}
+
+/** Short AI card version: v1, or v1.2 for revision 2 (pilot cardVersionShort). */
+function cardVersionShortForFile(version: number, revision = 1): string {
+    return revision > 1 ? `v${version}.${revision}` : `v${version}`;
+}
+
+/** The AI-card PDF filename, matching the backend's cardFileName exactly. */
+export function aiCardPdfFileName(facts: {
+    systemName: string;
+    systemVersion: string;
+    version?: number | null;
+    revision?: number | null;
+}): string {
+    const version = versionLabelForFile(facts.systemVersion ?? '')
+        .replace(/[^a-zA-Z0-9.-]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    const card = facts.version
+        ? `${cardVersionShortForFile(facts.version, facts.revision ?? 1)}_`
+        : '';
+    return `${cardFileSlug(facts.systemName ?? '')}_${version}_${card}ai_card.pdf`;
 }
 
 export function reopenQualification(pid: string, qualificationPid: string): Promise<Qualification> {

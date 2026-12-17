@@ -917,6 +917,7 @@ describe('QualificationPage — assessment main flow', () => {
         expect(pdf?.getAttribute('href')).toContain(
             '/projects/p1/qualification/d2/ai-card.pdf',
         );
+        expect(pdf?.getAttribute('download')).toBe('noa_v0.1.0_v1_ai_card.pdf');
 
         await act(async () => {
             button('Download JSON').click();
