@@ -87,6 +87,19 @@ function toJsonText(value: unknown): string {
     }
 }
 
+/** Newest AI card first: highest number, then highest revision (ADR 0021). */
+function newestQualificationFirst(a: Qualification, b: Qualification): number {
+    const byNumber =
+        (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0);
+    if (byNumber !== 0) return byNumber;
+    return (b.system_version?.revision ?? 1) - (a.system_version?.revision ?? 1);
+}
+
+/** The revision suffix shown with a card version when it is a correction. */
+function revisionSuffix(revision: number | undefined): string {
+    return revision && revision > 1 ? ` · r${revision}` : '';
+}
+
 function definitionSummary(definition: Record<string, Json>): string {
     const blocks = definition['blocks'];
     if (Array.isArray(blocks)) return `${blocks.length} blocks`;
@@ -607,9 +620,7 @@ export default function QualificationPage() {
         const withCard = [...(qualifications ?? [])].filter(
             (q) => q.status === 'completed' && q.system_card,
         );
-        const latest = [...withCard].sort(
-            (a, b) => (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0),
-        )[0] ?? null;
+        const latest = [...withCard].sort(newestQualificationFirst)[0] ?? null;
         if (!latest) return;
         const blob = new Blob([toJsonText(latest.system_card)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -1488,10 +1499,7 @@ export default function QualificationPage() {
     const answersVersionLabel = selCard
         ? [...(qualifications ?? [])]
               .filter((q) => q.questionnaire_id === selCard.id && q.system_version)
-              .sort(
-                  (a, b) =>
-                      (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0),
-              )[0]?.system_version?.number ?? null
+              .sort(newestQualificationFirst)[0]?.system_version?.number ?? null
         : null;
     const latestCompleted =
         [...(qualifications ?? [])]
@@ -1502,10 +1510,7 @@ export default function QualificationPage() {
                     q.status === 'completed' &&
                     q.system_card,
             )
-            .sort(
-                (a, b) =>
-                    (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0),
-            )[0] ?? null;
+            .sort(newestQualificationFirst)[0] ?? null;
     // The AI-card page card mirrors the graph's remembered version once picked,
     // else the latest completed card.
     const pickedCard = selCard
@@ -1634,7 +1639,8 @@ export default function QualificationPage() {
                 result.proposed.length +
                 result.profileFilled.length +
                 result.tagsFilled.length +
-                (result.risks?.length ?? 0);
+                (result.risks?.length ?? 0) +
+                (result.components?.length ?? 0);
             setPrefillNotice(
                 count > 0
                     ? `Filled ${count} part${count === 1 ? '' : 's'} from ${result.filename || file.name}. Review the answers and save.`
@@ -1648,14 +1654,15 @@ export default function QualificationPage() {
     };
 
     const saveAndBuildAssessment = async () => {
-        if (!assessmentSaveChoice) {
+        const choice = assessmentSaveChoice;
+        if (!choice) {
             setAnswerError('choose what this save does: a new version or a correction');
             return;
         }
         const draft = await saveAnswers();
         if (!draft) return;
         await run(`complete-${draft.pid}`, async () => {
-            const completed = await completeQualification(pid, draft.pid);
+            const completed = await completeQualification(pid, draft.pid, choice);
             setSavedDraft(completed);
             setAnswerQ(null);
             setAssessmentPanel('none');
@@ -1671,16 +1678,10 @@ export default function QualificationPage() {
     const assessmentLatestCompleted =
         [...assessmentQualifications]
             .filter((q) => q.status === 'completed' && q.system_card)
-            .sort(
-                (a, b) =>
-                    (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0),
-            )[0] ?? null;
+            .sort(newestQualificationFirst)[0] ?? null;
     const assessmentCardVersions = [...assessmentQualifications]
         .filter((q) => q.status === 'completed' && q.system_version)
-        .sort(
-            (a, b) =>
-                (b.system_version?.number ?? 0) - (a.system_version?.number ?? 0),
-        );
+        .sort(newestQualificationFirst);
     const assessmentStatus = assessmentQualifications.some((q) => q.status === 'completed')
         ? 'completed'
         : assessmentQualifications.some((q) => q.status === 'draft' && hasAnswers(q.answers))
@@ -1707,6 +1708,9 @@ export default function QualificationPage() {
     const assessmentCurrentVersion = assessmentLatestCompleted?.system_version?.number ?? 0;
     const assessmentNextVersion = assessmentCurrentVersion + 1;
     const assessmentCorrectionVersion = assessmentCurrentVersion || 1;
+    const assessmentCurrentRevision =
+        assessmentLatestCompleted?.system_version?.revision ?? 1;
+    const assessmentNextRevision = assessmentCurrentRevision + 1;
     const activeAssessmentSection =
         assessmentSections.find((s) => s.id === assessmentActiveSection) ??
         assessmentSections[0] ??
@@ -2486,7 +2490,7 @@ export default function QualificationPage() {
                         {assessmentTarget?.name ?? 'No questionnaire selected'}
                         {assessmentTargetVersion ? ` · ${assessmentTargetVersion}` : ''}
                         {assessmentLatestCompleted?.system_version
-                            ? ` · latest AI card v${assessmentLatestCompleted.system_version.number}`
+                            ? ` · latest AI card v${assessmentLatestCompleted.system_version.number}${revisionSuffix(assessmentLatestCompleted.system_version.revision)}`
                             : ''}
                     </p>
                 </div>
@@ -2588,6 +2592,9 @@ export default function QualificationPage() {
                                                 <div>
                                                     <span className="assessment-qual-version-num">
                                                         v{q.system_version?.number ?? '?'}
+                                                        {revisionSuffix(
+                                                            q.system_version?.revision,
+                                                        )}
                                                     </span>
                                                     <strong className="assessment-qual-version-name">
                                                         {q.system_version?.name ||
@@ -2795,7 +2802,7 @@ export default function QualificationPage() {
                                     {ANNEX_IV_SAVE_CHOICE.options.map((option) => {
                                         const label =
                                             option.value === 'correction'
-                                                ? `Correcting the description of Version ${assessmentCorrectionVersion} (saved as Version ${assessmentCorrectionVersion}, revision 2)`
+                                                ? `Correcting the description of Version ${assessmentCorrectionVersion} (saved as Version ${assessmentCorrectionVersion}, revision ${assessmentNextRevision})`
                                                 : option.label;
                                         return (
                                             <label key={option.value} className="assessment-qual-radio">
@@ -2836,7 +2843,9 @@ export default function QualificationPage() {
                                         disabled={busy !== null || !assessmentSaveChoice}
                                         onClick={() => void saveAndBuildAssessment()}
                                     >
-                                        Save as v{assessmentNextVersion}
+                                        {assessmentSaveChoice === 'correction'
+                                            ? `Correct Version ${assessmentCorrectionVersion}`
+                                            : `Save as v${assessmentNextVersion}`}
                                     </button>
                                     <button
                                         type="button"
@@ -2879,6 +2888,10 @@ export default function QualificationPage() {
                                             <p className="assessment-qual-notice">
                                                 Latest AI card: v
                                                 {assessmentLatestCompleted.system_version.number}
+                                                {revisionSuffix(
+                                                    assessmentLatestCompleted.system_version
+                                                        .revision,
+                                                )}
                                                 {assessmentLatestCompleted.system_version.name
                                                     ? ` — ${assessmentLatestCompleted.system_version.name}`
                                                     : ''}

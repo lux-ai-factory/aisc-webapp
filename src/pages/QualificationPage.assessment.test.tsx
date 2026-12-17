@@ -98,6 +98,18 @@ const prefillResult = {
     ],
     risksKept: false,
     risksProposed: 1,
+    components: [
+        {
+            key: '',
+            name: 'OpenAI model',
+            role: 'Answers the question',
+            type: 'llm',
+            provider: 'third_party',
+            providerName: 'OpenAI (gpt-4o-mini)',
+        },
+    ],
+    componentsKept: false,
+    componentsProposed: 1,
     picks: { systemType: 'NarrowAI', purpose: 'ProducingRecommendation' },
     picksProposed: 2,
     unmatched: [],
@@ -119,6 +131,7 @@ let root: Root;
 let calls: { url: string; method: string; body: unknown }[];
 let selection: string | null;
 let qualifications: Record<string, unknown>[];
+let completeResponse: Record<string, unknown> | null;
 
 function jsonResponse(payload: unknown, status = 200) {
     return {
@@ -132,6 +145,7 @@ beforeEach(() => {
     calls = [];
     selection = null;
     qualifications = [];
+    completeResponse = null;
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -178,7 +192,7 @@ beforeEach(() => {
             }
             if (url.includes('/projects/p1/qualification/d1/complete')) {
                 const draft = qualifications.find((q) => q.pid === 'd1');
-                const completed = {
+                const completed = completeResponse ?? {
                     ...(draft ?? { pid: 'd1', questionnaire_id: 'annex-iv-default', answers: {} }),
                     pid: 'd2',
                     status: 'completed',
@@ -187,6 +201,7 @@ beforeEach(() => {
                         pid: 'sv1',
                         project_id: 'p1',
                         number: 1,
+                        revision: 1,
                         name: 'Noa',
                         version: '0.1.0',
                         provider: 'LIST',
@@ -195,7 +210,12 @@ beforeEach(() => {
                         created_by: 'alice',
                     },
                 };
-                qualifications = [...qualifications.filter((q) => q.pid !== 'd1'), completed];
+                qualifications = [
+                    ...qualifications.filter(
+                        (q) => q.pid !== 'd1' && q.pid !== completed.pid,
+                    ),
+                    completed,
+                ];
                 return Promise.resolve(jsonResponse(completed));
             }
             if (url.includes('/projects/p1/qualification/d2/versions')) {
@@ -555,24 +575,11 @@ describe('QualificationPage — assessment main flow', () => {
         );
 
         await goToSection('System components');
-        await act(async () => {
-            button('+ Add a component').click();
-        });
-        await act(async () => {});
-        const compName = byId<HTMLInputElement>('component:0:name');
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(
-                HTMLInputElement.prototype,
-                'value',
-            )?.set;
-            setter?.call(compName, 'OpenAI model');
-            compName.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        const compType = byId<HTMLSelectElement>('component:0:type');
-        await act(async () => {
-            compType.value = 'llm';
-            compType.dispatchEvent(new Event('change', { bubbles: true }));
-        });
+        // the uploaded document's Components block filled the repeating group
+        expect(document.body.textContent).toContain('Component 1');
+        expect(byId<HTMLInputElement>('component:0:name').value).toBe('OpenAI model');
+        expect(byId<HTMLSelectElement>('component:0:provider').value).toBe('third_party');
+        expect(inputByLabel('Third party').value).toBe('OpenAI (gpt-4o-mini)');
 
         await act(async () => {
             button('Save draft').click();
@@ -598,6 +605,9 @@ describe('QualificationPage — assessment main flow', () => {
         ]);
         expect((blocks.components as Array<Record<string, unknown>>)[0].name).toBe(
             'OpenAI model',
+        );
+        expect((blocks.components as Array<Record<string, unknown>>)[0].providerName).toBe(
+            'OpenAI (gpt-4o-mini)',
         );
         expect((blocks.risks as Array<Record<string, unknown>>)[0].risk).toContain(
             'A person is referred',
@@ -650,5 +660,79 @@ describe('QualificationPage — assessment main flow', () => {
         });
         await act(async () => {});
         expect(document.body.textContent).toContain('Continue');
+    });
+
+    it('sends the correction choice and shows the revision in versions and subtitle', async () => {
+        const cardV1 = {
+            pid: 'd2',
+            questionnaire_id: 'annex-iv-default',
+            questionnaire_version: 1,
+            answers: { 'q:annex-1:1a': 'original' },
+            system_card: { view: { summary: { label: 'Noa' }, counts: { nodes: 5 } } },
+            system_version: {
+                pid: 'sv1',
+                project_id: 'p1',
+                number: 1,
+                revision: 1,
+                name: 'Noa',
+                version: '0.1.0',
+                provider: 'LIST',
+                description: '',
+                created_at: '2026-11-20T09:45:00Z',
+                created_by: 'alice',
+            },
+            status: 'completed',
+        };
+        qualifications = [cardV1];
+        completeResponse = {
+            ...cardV1,
+            pid: 'd3',
+            system_version: {
+                ...cardV1.system_version,
+                pid: 'sv2',
+                revision: 2,
+                created_at: '2026-11-21T10:00:00Z',
+            },
+            status: 'completed',
+        };
+        await renderPage();
+        expect(document.body.textContent).toContain('latest AI card v1');
+
+        await continueToForm();
+        // current card is v1 r1, so a correction is saved as v1 r2
+        expect(document.body.textContent).toContain(
+            'Correcting the description of Version 1 (saved as Version 1, revision 2)',
+        );
+        const correction = document.querySelector<HTMLInputElement>(
+            'input[type="radio"][name="change"][value="correction"]',
+        )!;
+        await act(async () => {
+            correction.click();
+        });
+        await act(async () => {});
+        const correctButton = button('Correct Version 1');
+        expect(correctButton.disabled).toBe(false);
+        await act(async () => {
+            correctButton.click();
+        });
+        await act(async () => {});
+        await act(async () => {});
+        const completeCall = calls.find((c) =>
+            c.url.includes('/projects/p1/qualification/d1/complete'),
+        );
+        expect(completeCall?.url).toContain('?change=correction');
+        expect(document.querySelector('.assessment-qual-form')).toBeNull();
+        expect(document.body.textContent).toContain('latest AI card v1 · r2');
+        expect(document.body.textContent).toContain('Latest AI card: v1 · r2');
+
+        await act(async () => {
+            button('AI card versions').click();
+        });
+        await act(async () => {});
+        const versionLabels = Array.from(
+            document.querySelectorAll('.assessment-qual-version-num'),
+        ).map((el) => (el.textContent ?? '').trim());
+        // newest revision first; a correction shows its revision
+        expect(versionLabels).toEqual(['v1 · r2', 'v1']);
     });
 });

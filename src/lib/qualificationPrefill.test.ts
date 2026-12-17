@@ -36,6 +36,9 @@ function reading(over: Partial<PrefillResult> = {}): PrefillResult {
         risks: null,
         risksKept: false,
         risksProposed: 0,
+        components: null,
+        componentsKept: false,
+        componentsProposed: 0,
         picks: {},
         picksProposed: 0,
         unmatched: [],
@@ -124,6 +127,41 @@ describe('applying a prefill', () => {
         expect(blocks.risks[0].risk).toBe('a borderline applicant is refused');
         expect(blocks.risks[0].impactAreas).toEqual(['Right']);
         expect(blocks.risks[0].control).toBe('');
+    });
+
+    it('fills the component rows and gives each a stable key', () => {
+        const { blocks } = applyPrefill(
+            {},
+            noBlocks,
+            reading({
+                components: [
+                    {
+                        key: '',
+                        name: 'OpenAI model',
+                        role: 'Answers the question',
+                        type: 'llm',
+                        provider: 'third_party',
+                        providerName: 'OpenAI (gpt-4o-mini)',
+                    },
+                    {
+                        key: '',
+                        name: 'Organisation list',
+                        role: 'The retrieved services',
+                        type: 'other_data',
+                        provider: 'third_party',
+                        providerName: 'Ministry',
+                    },
+                ],
+                componentsProposed: 2,
+            }),
+        );
+        expect(blocks.components).toHaveLength(2);
+        expect(blocks.components[0].name).toBe('OpenAI model');
+        expect(blocks.components[0].type).toBe('llm');
+        expect(blocks.components[0].provider).toBe('third_party');
+        expect(blocks.components[0].providerName).toBe('OpenAI (gpt-4o-mini)');
+        expect(blocks.components[0].key).not.toBe('');
+        expect(blocks.components[1].key).not.toBe(blocks.components[0].key);
     });
 
     it('leaves the blocks alone when the person says so', () => {

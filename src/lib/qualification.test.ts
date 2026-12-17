@@ -60,7 +60,16 @@ describe('qualification api', () => {
         const fetch = mockFetchOnce({ pid: 'd1', status: 'completed' });
         await completeQualification('p1', 'd1');
         expect(fetch).toHaveBeenCalledWith(
-            expect.stringContaining('/projects/p1/qualification/d1/complete'),
+            expect.stringContaining('/projects/p1/qualification/d1/complete?change=system'),
+            expect.objectContaining({ method: 'POST' }),
+        );
+    });
+
+    it('sends the correction save-choice as change=correction', async () => {
+        const fetch = mockFetchOnce({ pid: 'd1', status: 'completed' });
+        await completeQualification('p1', 'd1', 'correction');
+        expect(fetch).toHaveBeenCalledWith(
+            expect.stringContaining('/projects/p1/qualification/d1/complete?change=correction'),
             expect.objectContaining({ method: 'POST' }),
         );
     });

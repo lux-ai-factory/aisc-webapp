@@ -23,6 +23,8 @@ export interface SystemVersion {
     pid: string;
     project_id: string;
     number: number;
+    /** revision of this number; 1 unless it is a correction (ADR 0021) */
+    revision?: number;
     name: string;
     version: string;
     provider: string;
@@ -183,10 +185,17 @@ export function saveDraftQualification(
     });
 }
 
-export function completeQualification(pid: string, qualificationPid: string): Promise<Qualification> {
-    return request<Qualification>(`/projects/${pid}/qualification/${qualificationPid}/complete`, {
-        method: 'POST',
-    });
+export function completeQualification(
+    pid: string,
+    qualificationPid: string,
+    change: 'system' | 'correction' = 'system',
+): Promise<Qualification> {
+    return request<Qualification>(
+        `/projects/${pid}/qualification/${qualificationPid}/complete?change=${change}`,
+        {
+            method: 'POST',
+        },
+    );
 }
 
 /** Reopen a completed qualification as a draft (keeps its card until rebuilt). */
@@ -918,6 +927,10 @@ export interface PrefillResult {
     risks: Json[] | null;
     risksKept: boolean;
     risksProposed: number;
+    /** the component rows to show, or null to leave the form's rows as they are */
+    components: Json[] | null;
+    componentsKept: boolean;
+    componentsProposed: number;
     /** the VAIR picks the document named, by its own names */
     picks: Record<string, Json>;
     picksProposed: number;
@@ -1026,7 +1039,27 @@ export function applyPrefill(
         // the person to finish, and saving still drops what is unusable
         merged.risks = result.risks.map((row) => riskRowFromJson(row));
     }
+    if (result.components !== null && result.components.length > 0) {
+        merged.components = result.components.map((row) => componentRowFromJson(row));
+    }
     return { answers: out, blocks: merged };
+}
+
+/** One component row as the JSON the backend read, onto this form's row shape. */
+function componentRowFromJson(raw: Json): ComponentBlockRow {
+    const row = emptyComponentRow();
+    const record = asRecord(raw);
+    if (!record) return row;
+    const text = (key: string) =>
+        typeof record[key] === 'string' ? (record[key] as string) : '';
+    const key = text('key').trim();
+    if (key) row.key = key;
+    row.name = text('name');
+    row.role = text('role');
+    row.type = text('type');
+    row.provider = text('provider') || 'in_house';
+    row.providerName = text('providerName');
+    return row;
 }
 
 /** One risk row as the JSON the backend read, onto this form's row shape. */
