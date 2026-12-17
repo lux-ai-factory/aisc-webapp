@@ -1726,6 +1726,10 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
   background: var(--panel);
 }
 .assessment-qual-repeat legend {
+  /* A rendered fieldset legend otherwise floats like a full-width row and
+     squeezes the first field beside it; keep it a small inline label. */
+  float: none;
+  width: auto;
   padding: 0 8px;
   font-family: var(--mono);
   font-size: 10.5px;
@@ -1827,6 +1831,9 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
   gap: 8px;
 }
 .assessment-qual-save-choice legend {
+  /* Same rendered-legend guard: stay an inline label, never a full-width row. */
+  float: none;
+  width: auto;
   padding: 0;
   margin-bottom: 4px;
   font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;

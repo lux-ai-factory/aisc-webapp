@@ -40,4 +40,15 @@ describe('assessment-look CSS', () => {
         // landing step heading: 26.4px
         expect(css).toMatch(/\.assessment-step h3 \{[^}]*font-size: 26\.4px;/s);
     });
+
+    it('keeps rendered fieldset legends inline so the first field stays full-width', () => {
+        // A browser-rendered legend floats like a full row; the first field
+        // below it would be squeezed to width 0 at the right edge.
+        expect(css).toMatch(
+            /\.assessment-qual-repeat legend \{[^}]*float: none;[^}]*width: auto;/s,
+        );
+        expect(css).toMatch(
+            /\.assessment-qual-save-choice legend \{[^}]*float: none;[^}]*width: auto;/s,
+        );
+    });
 });
