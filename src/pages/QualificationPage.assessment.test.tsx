@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 //
-// Assessment qualification main flow: default Annex IV questionnaire on a new
-// project → Continue opens the inline full-screen form (no dialog) → Import a
-// file prefills the form → save / build the AI card; consistent action bar and
-// section sidenav.
+// Assessment qualification main flow, aligned to the pilot Annex IV form:
+// landing → Continue inline form → sections/sidenav/top actions → field types
+// and option lists → components/risks repeating groups + conditional Third
+// party → carousels + footer save-choice → prefill / save draft / save as vN.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
 import QualificationPage from './QualificationPage';
+import { ANNEX_IV_QUESTION_FIELDS } from '../data/annexIvForm';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,29 +49,13 @@ const defaultDefinition = {
         'locality',
         'risks',
     ],
-    questions: [
-        {
-            field: 'q:annex-1:1a',
-            text: 'If this version replaces an earlier one, describe what changed.',
-            citation: 'Annex IV(1)(a)',
-            required: true,
-            annexPoint: '1a',
-        },
-        {
-            field: 'q:annex-1:1b',
-            text: 'Does the system work with hardware or software that is not part of it?',
-            citation: 'Annex IV(1)(b)',
-            required: false,
-            annexPoint: '1b',
-        },
-        {
-            field: 'q:annex-2:2a',
-            text: 'How was the system built, step by step?',
-            citation: 'Annex IV(2)(a)',
-            required: true,
-            annexPoint: '2a',
-        },
-    ],
+    questions: ANNEX_IV_QUESTION_FIELDS.map((f) => ({
+        field: f.name,
+        text: f.label,
+        citation: f.citation ?? '',
+        required: f.required,
+        annexPoint: f.annexPoint,
+    })),
 };
 
 const prefillResult = {
@@ -92,8 +77,8 @@ const prefillResult = {
         targetUseCase: 'Referral: understand what a resident needs.',
     },
     profileFilled: ['description', 'targetUseCase'],
-    tags: { targetSystem: ['NarrowAI'] },
-    tagsFilled: ['targetSystem'],
+    tags: { targetSystem: ['NarrowAI'], sector: ['PublicService'] },
+    tagsFilled: ['targetSystem', 'sector'],
     risks: [
         {
             affected: 'VulnerablePerson',
@@ -106,17 +91,27 @@ const prefillResult = {
             followUpControl: '',
             sourceTerm: 'InaccurateRecommendation',
             consequenceTerm: 'Bias',
-            impactTerm: '',
+            impactTerm: 'DiscriminatoryTreatment',
             controlTerm: '',
             followUpControlTerm: '',
         },
     ],
     risksKept: false,
     risksProposed: 1,
-    picks: { systemType: 'NarrowAI' },
-    picksProposed: 1,
+    picks: { systemType: 'NarrowAI', purpose: 'ProducingRecommendation' },
+    picksProposed: 2,
     unmatched: [],
-    unplaced: {},
+    unplaced: {
+        systemName: 'Noa',
+        systemVersion: 'v0.1.0',
+        company: 'LIST',
+        purpose: 'ProducingRecommendation',
+        targetSystemTags: [
+            'NaturalLanguageGeneration',
+            'QuestionAnswering',
+            'InformationRetrieval',
+        ],
+    },
 };
 
 let container: HTMLElement;
@@ -169,7 +164,6 @@ beforeEach(() => {
                 return Promise.resolve(jsonResponse({ questionnaire_id: selection }));
             }
             if (url.endsWith('/projects/p1/qualification') && method === 'POST') {
-                const previous = qualifications.find((q) => q.questionnaire_id === body.questionnaire_id && q.status === 'draft');
                 const draft = {
                     pid: 'd1',
                     questionnaire_id: body.questionnaire_id,
@@ -179,10 +173,7 @@ beforeEach(() => {
                     system_version: null,
                     status: 'draft',
                 };
-                qualifications = [
-                    ...qualifications.filter((q) => q.pid !== previous?.pid),
-                    draft,
-                ];
+                qualifications = [...qualifications.filter((q) => q.pid !== 'd1'), draft];
                 return Promise.resolve(jsonResponse(draft));
             }
             if (url.includes('/projects/p1/qualification/d1/complete')) {
@@ -204,10 +195,7 @@ beforeEach(() => {
                         created_by: 'alice',
                     },
                 };
-                qualifications = [
-                    ...qualifications.filter((q) => q.pid !== 'd1'),
-                    completed,
-                ];
+                qualifications = [...qualifications.filter((q) => q.pid !== 'd1'), completed];
                 return Promise.resolve(jsonResponse(completed));
             }
             if (url.includes('/projects/p1/qualification/d2/versions')) {
@@ -248,12 +236,33 @@ function button(text: string): HTMLButtonElement {
     return found;
 }
 
+function sectionButton(title: string): HTMLButtonElement {
+    const found = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.assessment-qual-nav button'),
+    ).find((b) => (b.textContent ?? '').trim() === title);
+    if (!found) throw new Error(`section button not found: ${title}`);
+    return found;
+}
+
+async function goToSection(title: string) {
+    await act(async () => {
+        sectionButton(title).click();
+    });
+    await act(async () => {});
+}
+
 function inputByLabel(label: string): HTMLInputElement | HTMLTextAreaElement {
     const input = document.body.querySelector(
         `[aria-label="${label}"]`,
     ) as HTMLInputElement | HTMLTextAreaElement | null;
     if (!input) throw new Error(`input not found: ${label}`);
     return input;
+}
+
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`element #${id} not found`);
+    return el as T;
 }
 
 async function continueToForm() {
@@ -271,14 +280,12 @@ describe('QualificationPage — assessment main flow', () => {
         expect(text).toContain('Qualification');
         expect(text).toContain('Annex IV default');
         expect(text).toContain('Continue');
-        // top-right action bar
         expect(button('Latest AI card')).toBeTruthy();
         expect(button('AI card versions')).toBeTruthy();
         expect(button('Questionnaire setup')).toBeTruthy();
         expect(button('Latest AI card').disabled).toBe(true);
-        // section sidenav (default Annex IV sections)
         const navLinks = Array.from(
-            document.querySelectorAll('.assessment-qual-nav a'),
+            document.querySelectorAll('.assessment-qual-nav button'),
         ).map((a) => (a.textContent ?? '').trim());
         expect(navLinks).toEqual([
             'Identification and use',
@@ -287,49 +294,233 @@ describe('QualificationPage — assessment main flow', () => {
             'System components',
             'Risk identification',
         ]);
-        // no modal/dialog on the landing
         expect(document.querySelector('.MuiDialog-root')).toBeNull();
     });
 
-    it('Continue shows the inline full-screen questionnaire form (no dialog)', async () => {
+    it('Continue shows the inline full-screen form (no dialog) with the Identification panel and exact field types/options', async () => {
         await renderPage();
         await continueToForm();
 
         expect(document.querySelector('.assessment-qual-form')).toBeTruthy();
         expect(document.querySelector('.MuiDialog-root')).toBeNull();
         expect(document.querySelector('.side-drawer-paper')).toBeNull();
-        // sections render inline, with the default questions
-        const sectionTitles = Array.from(
-            document.querySelectorAll('.assessment-qual-section-title'),
-        ).map((el) => (el.textContent ?? '').trim());
-        expect(sectionTitles).toEqual([
-            'Identification and use',
-            'General description',
-            'Development and design',
-            'System components',
-            'Risk identification',
-        ]);
-        expect(document.body.textContent).toContain(
-            'If this version replaces an earlier one, describe what changed.',
+        expect(document.querySelectorAll('.assessment-qual-nav button').length).toBe(5);
+
+        // Start from a document
+        expect(document.body.textContent).toContain('Start from a document');
+        const documentInput = byId<HTMLInputElement>('document');
+        expect(documentInput.type).toBe('file');
+        expect(documentInput.accept).toBe('.pdf,.docx,.txt,.md,.markdown');
+        expect(document.body.textContent).toContain('Identification');
+
+        // Identification fields: required text inputs + placeholders/citations
+        const systemName = byId<HTMLInputElement>('systemName');
+        expect(systemName.required).toBe(true);
+        expect(systemName.placeholder).toBe('e.g. ShelfScan Vision');
+        expect(byId<HTMLInputElement>('systemVersion').required).toBe(true);
+        expect(byId<HTMLInputElement>('company').required).toBe(true);
+        expect(document.body.textContent).toContain('Annex IV 1(a)');
+
+        // Selects and their full option lists
+        const provider = byId<HTMLSelectElement>('providerTerm');
+        expect(provider.options.length).toBe(18);
+        expect(provider.options[0].textContent).toBe('Not chosen');
+        expect(byId<HTMLSelectElement>('systemType').options.length).toBe(14);
+        expect(byId<HTMLSelectElement>('purpose').options.length).toBe(123);
+        expect(byId<HTMLSelectElement>('deployerTerm').options.length).toBe(18);
+
+        // Textareas: rows / maxlength / counter
+        const description = byId<HTMLTextAreaElement>('description');
+        expect(description.rows).toBe(3);
+        expect(description.maxLength).toBe(2000);
+        expect(document.body.textContent).toContain('0 / 2000');
+        expect(byId<HTMLTextAreaElement>('targetUseCase').rows).toBe(3);
+        expect(byId<HTMLTextAreaElement>('targetUsers').rows).toBe(2);
+        expect(byId<HTMLTextAreaElement>('intendedDeployers').rows).toBe(2);
+        expect(document.body.textContent).toContain('Target users and people affected');
+
+        // Multiselects: capabilities picker (32 options) + 11/4/3 toggle chips
+        const capabilityPicker = byId<HTMLSelectElement>('targetSystemPick');
+        expect(capabilityPicker.options.length).toBe(32 + 1); // placeholder + 32 options
+        expect(capabilityPicker.options[0].textContent).toBe('Add a capability…');
+        expect(document.querySelectorAll('.assessment-qual-chip-toggle').length).toBe(11 + 4 + 3);
+        expect(document.body.textContent).toContain('Application domains');
+        expect(document.body.textContent).toContain('How the system reaches the market');
+        expect(document.body.textContent).toContain('Where the system is used');
+
+        const put = calls.find(
+            (c) => c.method === 'PUT' && c.url.endsWith('/projects/p1/questionnaire'),
         );
-        expect(document.body.textContent).toContain('How was the system built, step by step?');
-        expect(inputByLabel('q:annex-1:1a')).toBeTruthy();
-        // selection was persisted through the existing API on Continue
-        const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/projects/p1/questionnaire'));
         expect(put?.body).toEqual({ questionnaire_id: 'annex-iv-default' });
-        // top-right action bar stays consistent on the form screen
-        expect(button('AI card versions')).toBeTruthy();
-        expect(button('Questionnaire setup')).toBeTruthy();
+    });
+
+    it('renders General description / Development and design questions with carousel paging', async () => {
+        await renderPage();
+        await continueToForm();
+
+        await goToSection('General description');
+        expect(document.querySelectorAll('[id^="q:annex-1:"]').length).toBe(5);
+        expect(byId<HTMLTextAreaElement>('q:annex-1:1a').required).toBe(true);
+        expect(byId<HTMLTextAreaElement>('q:annex-1:1b').required).toBe(false);
+        expect(document.body.textContent).toContain('Annex IV(1)(a)');
+        expect(document.body.textContent).toContain('where applicable');
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Page 1 of 2',
+        );
+        expect(
+            document.querySelector<HTMLButtonElement>('.assessment-qual-carousel-prev')?.disabled,
+        ).toBe(true);
+        expect(document.querySelectorAll('.assessment-qual-carousel-dot').length).toBe(2);
+
+        await act(async () => {
+            document.querySelector<HTMLButtonElement>('.assessment-qual-carousel-next')!.click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Page 2 of 2',
+        );
+        expect(document.querySelectorAll('[id^="q:annex-1:"]').length).toBe(1);
+        expect(byId<HTMLTextAreaElement>('q:annex-1:1gh')).toBeTruthy();
+
+        await goToSection('Development and design');
+        expect(document.querySelectorAll('[id^="q:annex-2:"]').length).toBe(5);
+        expect(byId<HTMLTextAreaElement>('q:annex-2:2b').rows).toBe(5);
+        expect(byId<HTMLTextAreaElement>('q:annex-2:2d').required).toBe(false);
+        await act(async () => {
+            document.querySelector<HTMLButtonElement>('.assessment-qual-carousel-dot:last-child')!.click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Page 2 of 2',
+        );
+        expect(document.querySelectorAll('[id^="q:annex-2:"]').length).toBe(3);
+        expect(byId<HTMLTextAreaElement>('q:annex-2:2g').rows).toBe(5);
+    });
+
+    it('renders System components repeating group with conditional Third party', async () => {
+        await renderPage();
+        await continueToForm();
+        await goToSection('System components');
+
+        expect(document.body.textContent).toContain('+ Add a component');
+        await act(async () => {
+            button('+ Add a component').click();
+        });
+        await act(async () => {});
+        const name = byId<HTMLInputElement>('component:0:name');
+        expect(name.required).toBe(true);
+        expect(name.maxLength).toBe(120);
+        const type = byId<HTMLSelectElement>('component:0:type');
+        expect(type.options.length).toBe(31);
+        expect(Array.from(type.querySelectorAll('optgroup')).map((g) => g.label)).toEqual([
+            'Standard types',
+            'Other types',
+        ]);
+        const provider = byId<HTMLSelectElement>('component:0:provider');
+        expect(Array.from(provider.options).map((o) => o.value)).toEqual([
+            'in_house',
+            'third_party',
+        ]);
+        // In-house by default → no Third party input.
+        expect(document.getElementById('component:0:providerName')).toBeNull();
+
+        await act(async () => {
+            provider.value = 'third_party';
+            provider.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await act(async () => {});
+        const thirdParty = inputByLabel('Third party') as HTMLInputElement;
+        expect(thirdParty.required).toBe(true);
+        expect(thirdParty.placeholder).toBe('the third party, e.g. OpenAI');
+
+        // Add a second component → carousel Component 1 of 2.
+        await act(async () => {
+            button('+ Add a component').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Component 2 of 2',
+        );
+        expect(document.querySelectorAll('.assessment-qual-carousel-dot').length).toBe(2);
+        await act(async () => {
+            document.querySelector<HTMLButtonElement>('.assessment-qual-carousel-prev')!.click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Component 1 of 2',
+        );
+    });
+
+    it('renders Risk identification repeating group with terms, groups and area chips', async () => {
+        await renderPage();
+        await continueToForm();
+        await goToSection('Risk identification');
+
+        await act(async () => {
+            button('+ Add another risk').click();
+        });
+        await act(async () => {});
+        const risk = byId<HTMLTextAreaElement>('risk:0:risk');
+        expect(risk.required).toBe(true);
+        expect(risk.rows).toBe(2);
+        const sourceTerm = byId<HTMLSelectElement>('risk:0:sourceTerm');
+        expect(sourceTerm.getAttribute('aria-label')).toBe('What causes it: term');
+        expect(sourceTerm.options.length).toBe(45);
+        expect(sourceTerm.required).toBe(true);
+        const consequenceTerm = byId<HTMLSelectElement>('risk:0:consequenceTerm');
+        expect(consequenceTerm.options.length).toBe(8);
+        const impactTerm = byId<HTMLSelectElement>('risk:0:impactTerm');
+        expect(impactTerm.options.length).toBe(10);
+        expect(impactTerm.getAttribute('aria-label')).toBe('Kind of harm: term');
+        const affected = byId<HTMLSelectElement>('risk:0:affected');
+        expect(affected.options.length).toBe(22);
+        expect(Array.from(affected.querySelectorAll('optgroup')).map((g) => g.label)).toEqual([
+            'Standard groups',
+            'Other groups',
+        ]);
+        // 7 What is affected chips
+        expect(document.querySelectorAll('.assessment-qual-chips .assessment-qual-chip-toggle').length).toBe(7);
+        expect(document.body.textContent).toContain('Which weakness in the system makes it possible');
+        expect(document.body.textContent).toContain('What is affected');
+
+        await act(async () => {
+            button('+ Add another risk').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Risk 2 of 2',
+        );
+        expect(document.querySelectorAll('.assessment-qual-carousel-dot').length).toBe(2);
+    });
+
+    it('shows the footer save-choice radios and save actions', async () => {
+        await renderPage();
+        await continueToForm();
+        expect(document.body.textContent).toContain('What does this save do?');
+        const radios = Array.from(
+            document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="change"]'),
+        );
+        expect(radios.map((r) => r.value)).toEqual(['system', 'correction']);
+        expect(radios.some((r) => r.checked)).toBe(false);
+        expect(document.body.textContent).toContain('The system changed (new version)');
+        expect(document.body.textContent).toContain(
+            'Correcting the description of Version 1 (saved as Version 1, revision 2)',
+        );
+        expect(button('Save as v1').disabled).toBe(true);
+        await act(async () => {
+            radios[0].click();
+        });
+        await act(async () => {});
+        expect(button('Save as v1').disabled).toBe(false);
+        expect(button('Save draft')).toBeTruthy();
+        expect(button('Cancel')).toBeTruthy();
     });
 
     it('imports a file to prefill the form, then saves and builds the AI card', async () => {
         await renderPage();
         await continueToForm();
 
-        const fileInput = document.body.querySelector(
-            'input[type="file"][accept*=".md"]',
-        ) as HTMLInputElement;
-        expect(fileInput).toBeTruthy();
+        const fileInput = byId<HTMLInputElement>('document');
         const file = new File(['# Noa'], 'noa-technical-documentation.md', {
             type: 'text/markdown',
         });
@@ -342,15 +533,46 @@ describe('QualificationPage — assessment main flow', () => {
 
         const prefillCall = calls.find((c) => c.url.includes('/qualification/prefill'));
         expect(prefillCall).toBeTruthy();
-        expect(inputByLabel('q:annex-1:1a').value).toBe(
-            'Version 0.1.0 is the first release.',
-        );
-        expect(inputByLabel('Description').value).toBe(
+        expect(document.body.textContent).toContain('noa-technical-documentation.md');
+        // Identification metadata + description + tags filled on the active section
+        expect(byId<HTMLInputElement>('systemName').value).toBe('Noa');
+        expect(byId<HTMLInputElement>('systemVersion').value).toBe('v0.1.0');
+        expect(byId<HTMLInputElement>('company').value).toBe('LIST');
+        expect(byId<HTMLSelectElement>('systemType').value).toBe('NarrowAI');
+        expect(byId<HTMLTextAreaElement>('description').value).toBe(
             'A conversational assistant on a web page.',
         );
-        expect(document.body.textContent).toContain('noa-technical-documentation.md');
-        // the prefilled risk chain is part of the form
-        expect(document.body.textContent).toContain('Risk 1');
+        expect(document.body.textContent).toContain('1 selected.');
+
+        await goToSection('General description');
+        expect(byId<HTMLTextAreaElement>('q:annex-1:1a').value).toBe(
+            'Version 0.1.0 is the first release.',
+        );
+        await goToSection('Risk identification');
+        expect(byId<HTMLTextAreaElement>('risk:0:risk').value).toContain('A person is referred');
+        expect(byId<HTMLSelectElement>('risk:0:sourceTerm').value).toBe(
+            'InaccurateRecommendation',
+        );
+
+        await goToSection('System components');
+        await act(async () => {
+            button('+ Add a component').click();
+        });
+        await act(async () => {});
+        const compName = byId<HTMLInputElement>('component:0:name');
+        await act(async () => {
+            const setter = Object.getOwnPropertyDescriptor(
+                HTMLInputElement.prototype,
+                'value',
+            )?.set;
+            setter?.call(compName, 'OpenAI model');
+            compName.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        const compType = byId<HTMLSelectElement>('component:0:type');
+        await act(async () => {
+            compType.value = 'llm';
+            compType.dispatchEvent(new Event('change', { bubbles: true }));
+        });
 
         await act(async () => {
             button('Save draft').click();
@@ -363,16 +585,39 @@ describe('QualificationPage — assessment main flow', () => {
         const savedBody = save?.body as { questionnaire_id: string; answers: Record<string, unknown> };
         expect(savedBody.questionnaire_id).toBe('annex-iv-default');
         expect(savedBody.answers['q:annex-1:1a']).toBe('Version 0.1.0 is the first release.');
-        expect((savedBody.answers['__blocks'] as Record<string, unknown>)).toBeTruthy();
+        expect(savedBody.answers['systemName']).toBe('Noa');
+        expect(savedBody.answers['company']).toBe('LIST');
+        const blocks = savedBody.answers['__blocks'] as Record<string, unknown>;
+        expect((blocks.profile as Record<string, unknown>).description).toBe(
+            'A conversational assistant on a web page.',
+        );
+        expect((blocks.tags as Record<string, unknown>).targetSystem).toEqual([
+            'NaturalLanguageGeneration',
+            'QuestionAnswering',
+            'InformationRetrieval',
+        ]);
+        expect((blocks.components as Array<Record<string, unknown>>)[0].name).toBe(
+            'OpenAI model',
+        );
+        expect((blocks.risks as Array<Record<string, unknown>>)[0].risk).toContain(
+            'A person is referred',
+        );
         expect(document.body.textContent).toContain('answers · draft');
 
+        // Choose the save-choice, then save as v1 (new project has no card yet).
         await act(async () => {
-            button('Save & build AI card').click();
+            const radio = document.querySelector<HTMLInputElement>(
+                'input[type="radio"][name="change"][value="system"]',
+            )!;
+            radio.click();
+        });
+        await act(async () => {});
+        await act(async () => {
+            button('Save as v1').click();
         });
         await act(async () => {});
         await act(async () => {});
         expect(calls.some((c) => c.url.includes('/projects/p1/qualification/d1/complete'))).toBe(true);
-        // back on the landing with the completed AI card version recorded
         expect(document.querySelector('.assessment-qual-form')).toBeNull();
         expect(document.body.textContent).toContain('Latest AI card: v1');
         expect(button('Latest AI card').disabled).toBe(false);

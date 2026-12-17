@@ -531,6 +531,18 @@ export interface RiskBlockRow {
     followUpControlTerm: string;
 }
 
+/** One row of the questionnaire's System components block. Its shape is the
+ *  card's component contract (`card_components`): stable `key`, `name`,
+ *  `type`, `role`; provider/providerName carry the pilot form's provenance. */
+export interface ComponentBlockRow {
+    key: string;
+    name: string;
+    role: string;
+    type: string;
+    provider: string;
+    providerName: string;
+}
+
 /** The structured blocks collected alongside prose answers. Stored inside the
  *  answers payload under `__blocks` so old cards (no blocks) keep working and
  *  the headless service can map them onto the ontology contract. */
@@ -547,6 +559,7 @@ export interface QualificationBlocks {
         marketForm: string[];
         locality: string[];
     };
+    components: ComponentBlockRow[];
     risks: RiskBlockRow[];
 }
 
@@ -556,7 +569,24 @@ export function emptyBlocks(): QualificationBlocks {
     return {
         profile: { description: '', targetUseCase: '', targetUsers: '', intendedDeployers: '' },
         tags: { targetSystem: [], sector: [], marketForm: [], locality: [] },
+        components: [],
         risks: [],
+    };
+}
+
+/** A fresh component row; the key is its stable identity across card versions. */
+export function emptyComponentRow(): ComponentBlockRow {
+    const random =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `component-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return {
+        key: random,
+        name: '',
+        role: '',
+        type: '',
+        provider: 'in_house',
+        providerName: '',
     };
 }
 
@@ -613,15 +643,32 @@ export function completeRiskRows(rows: RiskBlockRow[]): RiskBlockRow[] {
                 r.affected !== '' &&
                 r.risk !== '' &&
                 r.source !== '' &&
-                r.consequence !== '' &&
-                r.control !== '',
+                r.consequence !== '',
         );
+}
+
+function completeComponentRows(rows: ComponentBlockRow[]): ComponentBlockRow[] {
+    return rows
+        .map((r) => ({
+            key: r.key.trim(),
+            name: r.name.trim(),
+            role: r.role.trim(),
+            type: r.type.trim(),
+            provider: r.provider.trim(),
+            providerName: r.providerName.trim(),
+        }))
+        .filter((r) => r.name !== '' || r.role !== '' || r.providerName !== '');
 }
 
 export function blocksNonEmpty(blocks: QualificationBlocks): boolean {
     const profileSet = Object.values(blocks.profile).some((v) => v.trim() !== '');
     const tagsSet = Object.values(blocks.tags).some((list) => list.length > 0);
-    return profileSet || tagsSet || completeRiskRows(blocks.risks).length > 0;
+    return (
+        profileSet ||
+        tagsSet ||
+        completeComponentRows(blocks.components).length > 0 ||
+        completeRiskRows(blocks.risks).length > 0
+    );
 }
 
 /** Merge blocks into an answers payload for saving. Drops empty blocks and
@@ -652,10 +699,14 @@ export function mergeBlocksIntoAnswers(
         const terms = list.map((t) => t.trim()).filter((t) => t.length > 0);
         if (terms.length > 0) tags[k] = terms;
     }
+    const components = completeComponentRows(blocks.components ?? []);
     const out: Record<string, Json> = { ...answers };
     out[BLOCKS_KEY] = {
         ...(Object.keys(profile).length > 0 ? { profile } : {}),
         ...(Object.keys(tags).length > 0 ? { tags } : {}),
+        ...(components.length > 0
+            ? { components: components.map((r) => ({ ...r })) }
+            : {}),
         risks: completeRiskRows(blocks.risks).map((r) => ({
             affected: r.affected,
             risk: r.risk,
@@ -694,6 +745,21 @@ export function splitBlocksFromAnswers(answers: Record<string, Json>): {
         if (tags) {
             for (const k of ['targetSystem', 'sector', 'marketForm', 'locality'] as const) {
                 blocks.tags[k] = nonEmptyStrings(tags[k]);
+            }
+        }
+        if (Array.isArray(record['components'])) {
+            for (const item of record['components']) {
+                const row = asRecord(item);
+                if (!row) continue;
+                const text = (k: string) => (typeof row[k] === 'string' ? (row[k] as string) : '');
+                blocks.components.push({
+                    key: text('key') || text('component_key') || text('name'),
+                    name: text('name'),
+                    role: text('role'),
+                    type: text('type') || text('component_type'),
+                    provider: text('provider') || 'in_house',
+                    providerName: text('providerName'),
+                });
             }
         }
         if (Array.isArray(record['risks'])) {
@@ -944,6 +1010,7 @@ export function applyPrefill(
             marketForm: [...blocks.tags.marketForm],
             locality: [...blocks.tags.locality],
         },
+        components: (blocks.components ?? []).map((row) => ({ ...row })),
         risks: blocks.risks.map((row) => ({ ...row, impactAreas: [...row.impactAreas] })),
     };
     for (const key of PREFILL_PROFILE_KEYS) {

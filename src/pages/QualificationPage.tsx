@@ -41,6 +41,7 @@ import {
     reopenQualification,
     DefaultQuestionnaire,
     emptyBlocks,
+    emptyComponentRow,
     emptyRiskRow,
     getDefaultQuestionnaire,
     getSelection,
@@ -60,10 +61,23 @@ import {
     splitBlocksFromAnswers,
     updateProjectQuestionnaire,
     type AnswerableQuestion,
+    type ComponentBlockRow,
     type QualificationBlocks,
     type RiskBlockRow,
     hasAnswers,
 } from '../lib/qualification';
+import {
+    ANNEX_IV_COMPONENT_FIELDS,
+    ANNEX_IV_FILE_FIELD,
+    ANNEX_IV_IDENTIFICATION_FIELDS,
+    ANNEX_IV_PANELS,
+    ANNEX_IV_QUESTION_FIELDS,
+    ANNEX_IV_RISK_FIELDS,
+    ANNEX_IV_SAVE_CHOICE,
+    ANNEX_IV_SECTION_META,
+    type FormFieldSpec,
+    type SelectOption,
+} from '../data/annexIvForm';
 
 function toJsonText(value: unknown): string {
     try {
@@ -139,7 +153,7 @@ function assessmentQuestionSections(definition: Record<string, Json>): Assessmen
 
     const sections: AssessmentSection[] = [
         {
-            id: 'qual-section-identification',
+            id: 'identification-and-use',
             title: 'Identification and use',
             questions: [],
             showProfile,
@@ -148,27 +162,27 @@ function assessmentQuestionSections(definition: Record<string, Json>): Assessmen
     ];
     if (general.length > 0) {
         sections.push({
-            id: 'qual-section-general',
+            id: 'general-description',
             title: 'General description',
             questions: general,
         });
     }
     if (development.length > 0) {
         sections.push({
-            id: 'qual-section-development',
+            id: 'development-and-design',
             title: 'Development and design',
             questions: development,
         });
     }
     sections.push({
-        id: 'qual-section-components',
+        id: 'system-components',
         title: 'System components',
         questions: [],
         showComponents: true,
     });
     if (showRisks) {
         sections.push({
-            id: 'qual-section-risks',
+            id: 'risk-identification',
             title: 'Risk identification',
             questions: [],
             showRisks: true,
@@ -328,6 +342,178 @@ function QuestionnaireDetail({
     );
 }
 
+function AssessmentFieldTags({
+    citation,
+    optional,
+}: {
+    citation?: string | null;
+    optional?: string | null;
+}) {
+    if (!citation && !optional) return null;
+    return (
+        <span className="assessment-qual-tags">
+            {citation && (
+                <span className="assessment-qual-field-chip assessment-qual-field-chip--cite">
+                    {citation}
+                </span>
+            )}
+            {optional && (
+                <span className="assessment-qual-field-chip assessment-qual-field-chip--optional">
+                    {optional}
+                </span>
+            )}
+        </span>
+    );
+}
+
+function AssessmentSelect({
+    id,
+    name,
+    value,
+    onChange,
+    options,
+    ariaLabel,
+    required,
+}: {
+    id?: string;
+    name?: string;
+    value: string;
+    onChange: (value: string) => void;
+    options: SelectOption[] | undefined;
+    ariaLabel?: string;
+    required?: boolean;
+}) {
+    const groups: Array<{ name: string | null; items: SelectOption[] }> = [];
+    for (const opt of options ?? []) {
+        const group = opt.group ?? null;
+        const last = groups[groups.length - 1];
+        if (last && last.name === group) last.items.push(opt);
+        else groups.push({ name: group, items: [opt] });
+    }
+    const option = (o: SelectOption) => (
+        <option key={o.value} value={o.value} disabled={o.disabled} title={o.title}>
+            {o.label ?? o.value}
+        </option>
+    );
+    return (
+        <select
+            id={id}
+            name={name}
+            className="assessment-qual-input assessment-qual-select"
+            value={value}
+            aria-label={ariaLabel}
+            required={required}
+            onChange={(e) => onChange(e.target.value)}
+        >
+            {groups.map((g, i) =>
+                g.name ? (
+                    <optgroup key={`${g.name}-${i}`} label={g.name}>
+                        {g.items.map(option)}
+                    </optgroup>
+                ) : (
+                    g.items.map(option)
+                ),
+            )}
+        </select>
+    );
+}
+
+function AssessmentCarouselNav({
+    index,
+    total,
+    onChange,
+    countText,
+    itemLabel,
+}: {
+    index: number;
+    total: number;
+    onChange: (index: number) => void;
+    countText: string;
+    itemLabel: (index: number) => string;
+}) {
+    if (total <= 1) return null;
+    return (
+        <div className="assessment-qual-carousel-nav">
+            <button
+                type="button"
+                className="assessment-qual-carousel-btn assessment-qual-carousel-prev"
+                disabled={index === 0}
+                onClick={() => onChange(index - 1)}
+            >
+                ‹ Previous
+            </button>
+            <div className="assessment-qual-carousel-dots">
+                {Array.from({ length: total }, (_, i) => (
+                    <button
+                        key={i}
+                        type="button"
+                        aria-label={itemLabel(i)}
+                        aria-current={i === index ? 'step' : undefined}
+                        className={`assessment-qual-carousel-dot${i === index ? ' is-active' : ''}`}
+                        onClick={() => onChange(i)}
+                    >
+                        {i + 1}
+                    </button>
+                ))}
+            </div>
+            <span className="assessment-qual-carousel-count">{countText}</span>
+            <button
+                type="button"
+                className="assessment-qual-carousel-btn assessment-qual-carousel-next"
+                disabled={index === total - 1}
+                onClick={() => onChange(index + 1)}
+            >
+                Next ›
+            </button>
+        </div>
+    );
+}
+
+function AssessmentToggleChips({
+    options,
+    selected,
+    onToggle,
+}: {
+    options: SelectOption[];
+    selected: string[];
+    onToggle: (value: string) => void;
+}) {
+    return (
+        <div className="assessment-qual-chips">
+            {options.map((o) => {
+                const active = selected.includes(o.value);
+                return (
+                    <button
+                        key={o.value}
+                        type="button"
+                        title={o.title}
+                        aria-pressed={active}
+                        className={`assessment-qual-chip-toggle${active ? ' is-selected' : ''}`}
+                        onClick={() => onToggle(o.value)}
+                    >
+                        {o.label ?? o.value}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+function questionMetaFor(field: string, fallback: AnswerableQuestion) {
+    const meta = ANNEX_IV_QUESTION_FIELDS.find((f) => f.name === field || f.key === field);
+    return {
+        label: meta?.label ?? fallback.text,
+        citation: meta?.citation ?? fallback.citation,
+        optional: meta?.optional ?? null,
+        required: meta ? meta.required : fallback.required,
+        rows: meta?.rows ?? 3,
+    };
+}
+
+function specByKey(list: FormFieldSpec[], key: string): FormFieldSpec | undefined {
+    return list.find((f) => f.key === key);
+}
+
 export default function QualificationPage() {
     const { projectUUID: pid } = useProject();
     const { assessmentShell } = useUiMode();
@@ -354,10 +540,12 @@ export default function QualificationPage() {
     const [prefillOpen, setPrefillOpen] = useState(false);
     const [vocab, setVocab] = useState<Record<string, string[]>>({});
     const [assessmentPanel, setAssessmentPanel] = useState<'none' | 'versions' | 'setup'>('none');
+    const [assessmentActiveSection, setAssessmentActiveSection] = useState('identification-and-use');
+    const [assessmentPages, setAssessmentPages] = useState<Record<string, number>>({});
+    const [assessmentSaveChoice, setAssessmentSaveChoice] = useState<'' | 'system' | 'correction'>('');
     const [prefillBusy, setPrefillBusy] = useState(false);
     const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
     const [prefillError, setPrefillError] = useState<string | null>(null);
-    const assessmentFileRef = useRef<HTMLInputElement>(null);
 
     const [editQ, setEditQ] = useState<Questionnaire | null>(null);
     const [editMode, setEditMode] = useState<'builder' | 'json'>('builder');
@@ -577,6 +765,14 @@ export default function QualificationPage() {
                 const value = (fieldAnswers[q.field] ?? '').trim();
                 if (value) answers[q.field] = value;
             }
+            // Metadata fields from the assessment Annex IV form (system name,
+            // release, provider, system type, intended purpose, deployer type)
+            // travel as ordinary answers beside the question fields.
+            for (const [key, raw] of Object.entries(fieldAnswers)) {
+                if (key in answers || key.startsWith('__')) continue;
+                const value = String(raw ?? '').trim();
+                if (value) answers[key] = value;
+            }
         } else {
             try {
                 answers = JSON.parse(answersText) as Record<string, Json>;
@@ -644,6 +840,26 @@ export default function QualificationPage() {
 
     const removeRiskRow = (index: number) =>
         setBlockState((prev) => ({ ...prev, risks: prev.risks.filter((_, i) => i !== index) }));
+
+    const setComponentRow = (index: number, patch: Partial<ComponentBlockRow>) =>
+        setBlockState((prev) => ({
+            ...prev,
+            components: (prev.components ?? []).map((r, i) =>
+                i === index ? { ...r, ...patch } : r,
+            ),
+        }));
+
+    const addComponentRow = () =>
+        setBlockState((prev) => ({
+            ...prev,
+            components: [...(prev.components ?? []), emptyComponentRow()],
+        }));
+
+    const removeComponentRow = (index: number) =>
+        setBlockState((prev) => ({
+            ...prev,
+            components: (prev.components ?? []).filter((_, i) => i !== index),
+        }));
 
     const withPatch = (answers: Record<string, Json>): Record<string, Json> =>
         Object.keys(patchState).length > 0 ? { ...answers, __patch: patchState } : answers;
@@ -725,6 +941,13 @@ export default function QualificationPage() {
                     next[q.field] = String(value);
                 } else if (value !== undefined && value !== null) {
                     next[q.field] = JSON.stringify(value);
+                }
+            }
+            for (const [key, value] of Object.entries(prose)) {
+                if (key.startsWith('__') || key in next) continue;
+                if (typeof value === 'string') next[key] = value;
+                else if (typeof value === 'number' || typeof value === 'boolean') {
+                    next[key] = String(value);
                 }
             }
             setFieldAnswers(next);
@@ -847,6 +1070,15 @@ export default function QualificationPage() {
                     next[f.field] = String(value);
                 } else if (value !== undefined && value !== null) {
                     next[f.field] = JSON.stringify(value);
+                }
+            }
+            // Keep the pilot form's identification metadata fields (flat scalar
+            // answers beside the questions) when reopening saved answers.
+            for (const [key, value] of Object.entries(set.answers ?? {})) {
+                if (key.startsWith('__') || key in next) continue;
+                if (typeof value === 'string') next[key] = value;
+                else if (typeof value === 'number' || typeof value === 'boolean') {
+                    next[key] = String(value);
                 }
             }
             setFieldAnswers(next);
@@ -1309,6 +1541,9 @@ export default function QualificationPage() {
         versionPid: string | null;
     }) => {
         setAssessmentPanel('none');
+        setAssessmentActiveSection('identification-and-use');
+        setAssessmentPages({});
+        setAssessmentSaveChoice('');
         setPrefillNotice(null);
         setPrefillError(null);
         setSavedDraft(null);
@@ -1335,8 +1570,66 @@ export default function QualificationPage() {
                 current: fieldAnswers,
             });
             const applied = applyPrefill(fieldAnswers, blockState, result, {});
-            setFieldAnswers(applied.answers);
-            setBlockState(applied.blocks);
+            const nextAnswers: Record<string, string> = { ...applied.answers };
+            const nextBlocks: QualificationBlocks = {
+                ...applied.blocks,
+                profile: { ...applied.blocks.profile },
+                tags: {
+                    targetSystem: [...applied.blocks.tags.targetSystem],
+                    sector: [...applied.blocks.tags.sector],
+                    marketForm: [...applied.blocks.tags.marketForm],
+                    locality: [...applied.blocks.tags.locality],
+                },
+                components: (applied.blocks.components ?? []).map((row) => ({ ...row })),
+                risks: applied.blocks.risks.map((row) => ({
+                    ...row,
+                    impactAreas: [...row.impactAreas],
+                })),
+            };
+            // The prefill contract maps the document's `System type` pick onto
+            // the `targetSystem` tag set (an older shape), while this form has a
+            // separate Type of AI system select and stores Capabilities in
+            // `tags.targetSystem`. Move a system-type id to the select, and take
+            // the document's capability list from `unplaced.targetSystemTags`.
+            const systemTypeValues = new Set(
+                (ANNEX_IV_IDENTIFICATION_FIELDS.find((f) => f.key === 'systemType')?.options ??
+                    []).map((o) => o.value),
+            );
+            const capabilityValues = new Set(
+                (ANNEX_IV_IDENTIFICATION_FIELDS.find((f) => f.key === 'targetSystemTags')
+                    ?.options ?? []).map((o) => o.value),
+            );
+            const fromTags = nextBlocks.tags.targetSystem;
+            const movedSystemType = fromTags.find(
+                (v) => systemTypeValues.has(v) && !capabilityValues.has(v),
+            );
+            if (movedSystemType && !(nextAnswers.systemType ?? '').trim()) {
+                nextAnswers.systemType = movedSystemType;
+                nextBlocks.tags.targetSystem = fromTags.filter((v) => v !== movedSystemType);
+            }
+            const unplacedTags = result.unplaced?.['targetSystemTags'];
+            if (Array.isArray(unplacedTags)) {
+                const capabilities = unplacedTags.filter(
+                    (v): v is string => typeof v === 'string' && v.trim() !== '',
+                );
+                if (capabilities.length > 0) nextBlocks.tags.targetSystem = capabilities;
+            }
+            // The reader reports the identification metadata it found but the
+            // profile/tag blocks do not hold (system name/release/company, the
+            // VAIR single picks) in `unplaced`; land those on the matching
+            // identification fields when the field is still blank.
+            for (const [key, raw] of Object.entries(result.unplaced ?? {})) {
+                if (key === 'targetSystemTags' || key.startsWith('q:')) continue;
+                const value =
+                    typeof raw === 'string'
+                        ? raw
+                        : Array.isArray(raw) && raw.length === 1 && typeof raw[0] === 'string'
+                          ? raw[0]
+                          : '';
+                if (value && !(nextAnswers[key] ?? '').trim()) nextAnswers[key] = value;
+            }
+            setFieldAnswers(nextAnswers);
+            setBlockState(nextBlocks);
             const count =
                 result.proposed.length +
                 result.profileFilled.length +
@@ -1355,6 +1648,10 @@ export default function QualificationPage() {
     };
 
     const saveAndBuildAssessment = async () => {
+        if (!assessmentSaveChoice) {
+            setAnswerError('choose what this save does: a new version or a correction');
+            return;
+        }
         const draft = await saveAnswers();
         if (!draft) return;
         await run(`complete-${draft.pid}`, async () => {
@@ -1396,18 +1693,6 @@ export default function QualificationPage() {
             ? `built-in v${assessmentTarget.qversion ?? 1}`
             : `config v${cardQVersion[assessmentTarget.id] ?? assessmentTarget.qversion ?? 1}`
         : null;
-    const declaredAssessmentBlocks = Array.isArray(assessmentDefinition['blocks'])
-        ? (assessmentDefinition['blocks'] as Json[]).filter(
-              (b): b is string => typeof b === 'string',
-          )
-        : [];
-    const assessmentHasDeclaredBlocks = declaredAssessmentBlocks.length > 0;
-    const assessmentAffectedOptions = [
-        'operator',
-        'user',
-        ...(vocab['AISubject'] ?? []),
-    ].filter((v, i, all) => all.indexOf(v) === i);
-    const assessmentAreaTerms = vocab['AreaOfImpact'] ?? [];
     const assessmentAnswerVN = ((): number | null => {
         if (!answerQ) return null;
         const picked = cardQVersion[answerQ.qid];
@@ -1419,13 +1704,784 @@ export default function QualificationPage() {
     })();
     const assessmentAnswerVersionLabel =
         assessmentAnswerVN === null ? 'current' : `v${assessmentAnswerVN}`;
+    const assessmentCurrentVersion = assessmentLatestCompleted?.system_version?.number ?? 0;
+    const assessmentNextVersion = assessmentCurrentVersion + 1;
+    const assessmentCorrectionVersion = assessmentCurrentVersion || 1;
+    const activeAssessmentSection =
+        assessmentSections.find((s) => s.id === assessmentActiveSection) ??
+        assessmentSections[0] ??
+        null;
+    const assessmentPageOf = (sectionId: string, total: number) =>
+        Math.min(assessmentPages[sectionId] ?? 0, Math.max(total - 1, 0));
+    const setAssessmentPageOf = (sectionId: string, page: number) =>
+        setAssessmentPages((prev) => ({ ...prev, [sectionId]: page }));
+
+    const toggleAssessmentTag = (
+        key: keyof QualificationBlocks['tags'],
+        value: string,
+    ) =>
+        setBlockState((prev) => {
+            const current = prev.tags[key];
+            const next = current.includes(value)
+                ? current.filter((v) => v !== value)
+                : [...current, value];
+            return { ...prev, tags: { ...prev.tags, [key]: next } };
+        });
+
+    const tagKeyOf = (spec: FormFieldSpec): keyof QualificationBlocks['tags'] => {
+        switch (spec.name ?? spec.key) {
+            case 'targetSystemTags':
+                return 'targetSystem';
+            case 'sectorTags':
+                return 'sector';
+            case 'marketFormTags':
+                return 'marketForm';
+            case 'localityTags':
+                return 'locality';
+            default:
+                return 'targetSystem';
+        }
+    };
+
+    const renderIdentificationField = (spec: FormFieldSpec) => {
+        const fieldId = spec.id || spec.key;
+        const controlLabel = (
+            <label className="assessment-qual-label" htmlFor={fieldId}>
+                {spec.label ?? spec.key}
+                <AssessmentFieldTags citation={spec.citation} optional={spec.optional} />
+            </label>
+        );
+        if (spec.fieldType === 'text input') {
+            return (
+                <div className="assessment-qual-field" key={spec.key}>
+                    {controlLabel}
+                    <input
+                        id={fieldId}
+                        name={spec.name ?? spec.key}
+                        type={spec.inputType ?? 'text'}
+                        className="assessment-qual-input"
+                        required={spec.required}
+                        placeholder={spec.placeholder ?? undefined}
+                        value={fieldAnswers[spec.key] ?? ''}
+                        onChange={(e) =>
+                            setFieldAnswers((prev) => ({ ...prev, [spec.key]: e.target.value }))
+                        }
+                    />
+                    {spec.help && !/^\d+\s*\/\s*\d+$/.test(spec.help) && (
+                        <span className="assessment-qual-help">{spec.help}</span>
+                    )}
+                </div>
+            );
+        }
+        if (spec.fieldType === 'select dropdown') {
+            return (
+                <div className="assessment-qual-field" key={spec.key}>
+                    {controlLabel}
+                    {spec.help && (
+                        <span className="assessment-qual-help">{spec.help}</span>
+                    )}
+                    <AssessmentSelect
+                        id={fieldId}
+                        name={spec.name ?? spec.key}
+                        value={fieldAnswers[spec.key] ?? ''}
+                        onChange={(value) =>
+                            setFieldAnswers((prev) => ({ ...prev, [spec.key]: value }))
+                        }
+                        options={spec.options}
+                        required={spec.required}
+                    />
+                </div>
+            );
+        }
+        if (spec.fieldType === 'textarea') {
+            const profileKey = spec.key as keyof QualificationBlocks['profile'];
+            const value = blockState.profile[profileKey] ?? '';
+            return (
+                <div className="assessment-qual-field" key={spec.key}>
+                    {controlLabel}
+                    <textarea
+                        id={fieldId}
+                        name={spec.name ?? spec.key}
+                        className="assessment-qual-input assessment-qual-textarea"
+                        rows={spec.rows ?? 2}
+                        required={spec.required}
+                        placeholder={spec.placeholder ?? undefined}
+                        maxLength={spec.maxLength ?? undefined}
+                        value={value}
+                        onChange={(e) => setProfileField(profileKey, e.target.value)}
+                    />
+                    {spec.maxLength && (
+                        <span className="assessment-qual-counter">
+                            {value.length} / {spec.maxLength}
+                        </span>
+                    )}
+                </div>
+            );
+        }
+        if (spec.fieldType === 'multiselect') {
+            const key = tagKeyOf(spec);
+            const selected = blockState.tags[key];
+            const options = spec.options ?? [];
+            const helpBase = spec.help ?? '';
+            const labelFor = (value: string) =>
+                options.find((o) => o.value === value)?.label ?? value;
+            const picker = Boolean(spec.widget?.includes('select picker'));
+            return (
+                <div className="assessment-qual-field" key={spec.key}>
+                    {controlLabel}
+                    <span className="assessment-qual-help">
+                        {helpBase}
+                        {helpBase ? ' ' : ''}
+                        {selected.length} selected.
+                    </span>
+                    {picker ? (
+                        <div className="assessment-qual-picker-multi">
+                            <select
+                                id={fieldId}
+                                name={spec.selectId ?? spec.name ?? spec.key}
+                                className="assessment-qual-input assessment-qual-select assessment-qual-picker-select"
+                                value=""
+                                aria-label={spec.placeholder ?? 'Add a capability'}
+                                onChange={(e) => {
+                                    const value = e.target.value;
+                                    if (value) toggleAssessmentTag(key, value);
+                                }}
+                            >
+                                <option value="">{spec.placeholder ?? 'Add…'}</option>
+                                {options
+                                    .filter((o) => !selected.includes(o.value))
+                                    .map((o) => (
+                                        <option key={o.value} value={o.value} title={o.title}>
+                                            {o.label ?? o.value}
+                                        </option>
+                                    ))}
+                            </select>
+                            <div className="assessment-qual-chips">
+                                {selected.map((value) => (
+                                    <span
+                                        key={value}
+                                        className="assessment-qual-chip-toggle is-selected"
+                                    >
+                                        {labelFor(value)}
+                                        <button
+                                            type="button"
+                                            aria-label={`Remove ${labelFor(value)}`}
+                                            onClick={() => toggleAssessmentTag(key, value)}
+                                        >
+                                            ×
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        <AssessmentToggleChips
+                            options={options}
+                            selected={selected}
+                            onToggle={(value) => toggleAssessmentTag(key, value)}
+                        />
+                    )}
+                </div>
+            );
+        }
+        return null;
+    };
+
+    const identSpecs = ANNEX_IV_IDENTIFICATION_FIELDS;
+    const specOfIdent = (key: string) => identSpecs.find((f) => f.key === key);
+    const companySpec = specOfIdent('company');
+    const purposeSpec = specOfIdent('purpose');
+    const componentFields = ANNEX_IV_COMPONENT_FIELDS;
+    const componentNameSpec = specByKey(componentFields, 'name');
+    const componentTypeSpec = specByKey(componentFields, 'type');
+    const componentRoleSpec = specByKey(componentFields, 'role');
+    const componentProviderSpec = specByKey(componentFields, 'provider');
+    const componentProviderNameSpec = specByKey(componentFields, 'providerName');
+    const riskFields = ANNEX_IV_RISK_FIELDS;
+    const riskSpec = (key: string) => specByKey(riskFields, key);
+    const riskRiskSpec = riskSpec('risk');
+    const riskSourceSpec = riskSpec('source');
+    const riskSourceTermSpec = riskSpec('sourceTerm');
+    const riskVulnerabilitySpec = riskSpec('vulnerability');
+    const riskConsequenceSpec = riskSpec('consequence');
+    const riskConsequenceTermSpec = riskSpec('consequenceTerm');
+    const riskImpactTermSpec = riskSpec('impactTerm');
+    const riskAffectedSpec = riskSpec('affected');
+    const riskAreaSpec = riskSpec('area');
+
+    const assessmentSectionsMeta = (sectionId: string) => {
+        const meta = ANNEX_IV_SECTION_META[sectionId];
+        return {
+            label: meta?.label ?? '',
+            help: meta?.help ?? ANNEX_IV_PANELS[sectionId]?.help ?? null,
+            citation:
+                ANNEX_IV_PANELS[sectionId]?.citation ??
+                (sectionId === 'system-components'
+                    ? ANNEX_IV_PANELS['system-components']?.citation
+                    : null),
+        };
+    };
+
+    const renderAssessmentQuestionSection = (section: AssessmentSection) => {
+        const meta = assessmentSectionsMeta(section.id);
+        const pages: AnswerableQuestion[][] = [];
+        for (let i = 0; i < section.questions.length; i += 5) {
+            pages.push(section.questions.slice(i, i + 5));
+        }
+        const pageIndex = assessmentPageOf(section.id, Math.max(pages.length, 1));
+        const pageQuestions = pages[pageIndex] ?? [];
+        return (
+            <section className="assessment-qual-section-card" id={section.id} key={section.id}>
+                <h2 className="assessment-qual-section-heading">
+                    {section.title}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                {pageQuestions.map((q) => {
+                    const qMeta = questionMetaFor(q.field, q);
+                    return (
+                        <div className="assessment-qual-field" key={q.field}>
+                            <label className="assessment-qual-label" htmlFor={q.field}>
+                                {qMeta.label}
+                                <AssessmentFieldTags
+                                    citation={qMeta.citation}
+                                    optional={qMeta.optional}
+                                />
+                            </label>
+                            <textarea
+                                id={q.field}
+                                name={q.field}
+                                aria-label={q.field}
+                                className="assessment-qual-input assessment-qual-textarea"
+                                rows={qMeta.rows}
+                                required={qMeta.required}
+                                value={fieldAnswers[q.field] ?? ''}
+                                onChange={(e) =>
+                                    setFieldAnswers((prev) => ({
+                                        ...prev,
+                                        [q.field]: e.target.value,
+                                    }))
+                                }
+                            />
+                        </div>
+                    );
+                })}
+                <AssessmentCarouselNav
+                    index={pageIndex}
+                    total={pages.length}
+                    onChange={(i) => setAssessmentPageOf(section.id, i)}
+                    countText={`Page ${pageIndex + 1} of ${pages.length}`}
+                    itemLabel={(i) => `Page ${i + 1}`}
+                />
+            </section>
+        );
+    };
+
+    const renderIdentificationSection = () => {
+        const meta = assessmentSectionsMeta('identification-and-use');
+        const startPanel = ANNEX_IV_PANELS['start-from-a-document'];
+        const identPanel = ANNEX_IV_PANELS['identification'];
+        return (
+            <div className="assessment-qual-section-panels" id="identification-and-use">
+                <section className="assessment-qual-section-card assessment-qual-prefill-panel">
+                    <h2 className="assessment-qual-section-heading">
+                        {startPanel?.heading ?? 'Start from a document'}
+                    </h2>
+                    {startPanel?.hint && (
+                        <p className="assessment-qual-section-help">{startPanel.hint}</p>
+                    )}
+                    <div className="assessment-qual-field">
+                        <label className="assessment-qual-label" htmlFor="document">
+                            {ANNEX_IV_FILE_FIELD.label ?? 'Document'}
+                        </label>
+                        <input
+                            id="document"
+                            name="document"
+                            type="file"
+                            className="assessment-qual-file"
+                            accept={ANNEX_IV_FILE_FIELD.accept ?? '.pdf,.docx,.txt,.md,.markdown'}
+                            onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (file) void prefillAssessment(file);
+                            }}
+                        />
+                    </div>
+                    {prefillBusy && (
+                        <p className="assessment-qual-hint">Reading the document…</p>
+                    )}
+                    {prefillNotice && (
+                        <p className="assessment-qual-notice" role="status">
+                            {prefillNotice}
+                        </p>
+                    )}
+                    {prefillError && (
+                        <p className="assessment-qual-error" role="alert">
+                            {prefillError}
+                        </p>
+                    )}
+                </section>
+                <section className="assessment-qual-section-card">
+                    <h2 className="assessment-qual-section-heading">
+                        {identPanel?.heading ?? meta.label ?? 'Identification'}
+                    </h2>
+                    {identPanel?.help && (
+                        <p className="assessment-qual-section-help">{identPanel.help}</p>
+                    )}
+                    {identSpecs.map((spec) => {
+                        if (spec.key === 'company') return null;
+                        if (spec.key === 'systemVersion' && companySpec) {
+                            return (
+                                <div className="assessment-qual-row" key="systemVersion-company">
+                                    {renderIdentificationField(spec)}
+                                    {renderIdentificationField(companySpec)}
+                                </div>
+                            );
+                        }
+                        if (spec.key === 'purpose') return null;
+                        if (spec.key === 'systemType' && purposeSpec) {
+                            return (
+                                <div className="assessment-qual-row" key="systemType-purpose">
+                                    {renderIdentificationField(spec)}
+                                    {renderIdentificationField(purposeSpec)}
+                                </div>
+                            );
+                        }
+                        return renderIdentificationField(spec);
+                    })}
+                    {identSpecs.length === 0 && (
+                        <p className="assessment-qual-hint">No identification fields configured.</p>
+                    )}
+                </section>
+            </div>
+        );
+    };
+
+    const renderComponentsSection = () => {
+        const meta = assessmentSectionsMeta('system-components');
+        const components = blockState.components ?? [];
+        const pageIndex = assessmentPageOf('system-components', Math.max(components.length, 1));
+        const row = components[pageIndex];
+        return (
+            <section className="assessment-qual-section-card" id="system-components">
+                <h2 className="assessment-qual-section-heading">
+                    {meta.label || 'System components'}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                {components.length === 0 ? (
+                    <p className="assessment-qual-hint">
+                        No components yet. Add the first part of the system.
+                    </p>
+                ) : (
+                    <>
+                        <fieldset className="assessment-qual-repeat" key={row.key || pageIndex}>
+                            <legend>Component {pageIndex + 1}</legend>
+                            <button
+                                type="button"
+                                className="assessment-qual-remove-btn"
+                                onClick={() => {
+                                    removeComponentRow(pageIndex);
+                                    setAssessmentPageOf(
+                                        'system-components',
+                                        Math.max(0, Math.min(pageIndex, components.length - 2)),
+                                    );
+                                }}
+                            >
+                                Remove
+                            </button>
+                            <div className="assessment-qual-field">
+                                <label
+                                    className="assessment-qual-label"
+                                    htmlFor={`component:${pageIndex}:name`}
+                                >
+                                    {componentNameSpec?.label ?? 'Name'}
+                                </label>
+                                <input
+                                    id={`component:${pageIndex}:name`}
+                                    name={`component:${pageIndex}:name`}
+                                    type="text"
+                                    className="assessment-qual-input"
+                                    required
+                                    maxLength={componentNameSpec?.maxLength ?? 120}
+                                    placeholder={componentNameSpec?.placeholder ?? undefined}
+                                    value={row.name}
+                                    onChange={(e) =>
+                                        setComponentRow(pageIndex, { name: e.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="assessment-qual-row">
+                                <div className="assessment-qual-field">
+                                    <label
+                                        className="assessment-qual-label"
+                                        htmlFor={`component:${pageIndex}:type`}
+                                    >
+                                        {componentTypeSpec?.label ?? 'Type'}
+                                    </label>
+                                    <AssessmentSelect
+                                        id={`component:${pageIndex}:type`}
+                                        name={`component:${pageIndex}:type`}
+                                        value={row.type}
+                                        required
+                                        options={componentTypeSpec?.options}
+                                        onChange={(value) =>
+                                            setComponentRow(pageIndex, { type: value })
+                                        }
+                                    />
+                                </div>
+                                <div className="assessment-qual-field">
+                                    <label
+                                        className="assessment-qual-label"
+                                        htmlFor={`component:${pageIndex}:provider`}
+                                    >
+                                        {componentProviderSpec?.label ?? 'Who provides it'}
+                                    </label>
+                                    <AssessmentSelect
+                                        id={`component:${pageIndex}:provider`}
+                                        name={`component:${pageIndex}:provider`}
+                                        value={row.provider || 'in_house'}
+                                        options={componentProviderSpec?.options}
+                                        onChange={(value) =>
+                                            setComponentRow(pageIndex, { provider: value })
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div className="assessment-qual-field">
+                                <label
+                                    className="assessment-qual-label"
+                                    htmlFor={`component:${pageIndex}:role`}
+                                >
+                                    {componentRoleSpec?.label ?? 'What it does in the system'}
+                                    <AssessmentFieldTags optional={componentRoleSpec?.optional} />
+                                </label>
+                                <textarea
+                                    id={`component:${pageIndex}:role`}
+                                    name={`component:${pageIndex}:role`}
+                                    className="assessment-qual-input assessment-qual-textarea"
+                                    rows={componentRoleSpec?.rows ?? 2}
+                                    value={row.role}
+                                    onChange={(e) =>
+                                        setComponentRow(pageIndex, { role: e.target.value })
+                                    }
+                                />
+                            </div>
+                            {row.provider === 'third_party' && (
+                                <div className="assessment-qual-field">
+                                    <label
+                                        className="assessment-qual-label"
+                                        htmlFor={`component:${pageIndex}:providerName`}
+                                    >
+                                        {componentProviderNameSpec?.label ?? 'Third party'}
+                                    </label>
+                                    <input
+                                        id={`component:${pageIndex}:providerName`}
+                                        name={`component:${pageIndex}:providerName`}
+                                        type="text"
+                                        aria-label={
+                                            componentProviderNameSpec?.ariaLabel ?? 'Third party'
+                                        }
+                                        className="assessment-qual-input"
+                                        required
+                                        placeholder={
+                                            componentProviderNameSpec?.placeholder ?? undefined
+                                        }
+                                        value={row.providerName}
+                                        onChange={(e) =>
+                                            setComponentRow(pageIndex, {
+                                                providerName: e.target.value,
+                                            })
+                                        }
+                                    />
+                                </div>
+                            )}
+                        </fieldset>
+                        <AssessmentCarouselNav
+                            index={pageIndex}
+                            total={components.length}
+                            onChange={(i) => setAssessmentPageOf('system-components', i)}
+                            countText={`Component ${pageIndex + 1} of ${components.length}`}
+                            itemLabel={(i) => `Component ${i + 1}`}
+                        />
+                    </>
+                )}
+                <button
+                    type="button"
+                    className="assessment-qual-add-btn"
+                    onClick={() => {
+                        const nextIndex = components.length;
+                        addComponentRow();
+                        setAssessmentPageOf('system-components', nextIndex);
+                    }}
+                >
+                    + Add a component
+                </button>
+            </section>
+        );
+    };
+
+    const renderRisksSection = () => {
+        const meta = assessmentSectionsMeta('risk-identification');
+        const risks = blockState.risks;
+        const pageIndex = assessmentPageOf('risk-identification', Math.max(risks.length, 1));
+        const row = risks[pageIndex];
+        const riskFieldId = (name: string) => `risk:${pageIndex}:${name}`;
+        return (
+            <section className="assessment-qual-section-card" id="risk-identification">
+                <h2 className="assessment-qual-section-heading">
+                    {meta.label || 'Risk identification'}
+                    <AssessmentFieldTags citation={meta.citation} />
+                </h2>
+                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+                {risks.length === 0 ? (
+                    <p className="assessment-qual-hint">
+                        No risks yet. Add the first risk: what could go wrong, why, what follows,
+                        and who and what it affects.
+                    </p>
+                ) : (
+                    <>
+                        <fieldset className="assessment-qual-repeat" key={pageIndex}>
+                            <legend>Risk {pageIndex + 1}</legend>
+                            <button
+                                type="button"
+                                className="assessment-qual-remove-btn"
+                                onClick={() => {
+                                    removeRiskRow(pageIndex);
+                                    setAssessmentPageOf(
+                                        'risk-identification',
+                                        Math.max(0, Math.min(pageIndex, risks.length - 2)),
+                                    );
+                                }}
+                            >
+                                Remove
+                            </button>
+                            <div className="assessment-qual-field">
+                                <label className="assessment-qual-label" htmlFor={riskFieldId('risk')}>
+                                    {riskRiskSpec?.label ?? 'What could go wrong'}
+                                    <AssessmentFieldTags citation={riskRiskSpec?.citation} />
+                                </label>
+                                <textarea
+                                    id={riskFieldId('risk')}
+                                    name={riskFieldId('risk')}
+                                    className="assessment-qual-input assessment-qual-textarea"
+                                    rows={riskRiskSpec?.rows ?? 2}
+                                    required={riskRiskSpec?.required ?? true}
+                                    placeholder={riskRiskSpec?.placeholder ?? undefined}
+                                    value={row.risk}
+                                    onChange={(e) =>
+                                        setRiskRow(pageIndex, { risk: e.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="assessment-qual-field">
+                                <label
+                                    className="assessment-qual-label"
+                                    htmlFor={riskFieldId('source')}
+                                >
+                                    {riskSourceSpec?.label ?? 'What causes it'}
+                                    <AssessmentFieldTags citation={riskSourceSpec?.citation} />
+                                </label>
+                                <div className="assessment-qual-row assessment-qual-risk-term-row">
+                                    <textarea
+                                        id={riskFieldId('source')}
+                                        name={riskFieldId('source')}
+                                        className="assessment-qual-input assessment-qual-textarea"
+                                        rows={riskSourceSpec?.rows ?? 2}
+                                        required={riskSourceSpec?.required ?? true}
+                                        placeholder={riskSourceSpec?.placeholder ?? undefined}
+                                        value={row.source}
+                                        onChange={(e) =>
+                                            setRiskRow(pageIndex, { source: e.target.value })
+                                        }
+                                    />
+                                    <AssessmentSelect
+                                        id={riskFieldId('sourceTerm')}
+                                        name={riskFieldId('sourceTerm')}
+                                        value={row.sourceTerm}
+                                        required={riskSourceTermSpec?.required ?? true}
+                                        ariaLabel={
+                                            riskSourceTermSpec?.ariaLabel ??
+                                            'What causes it: term'
+                                        }
+                                        options={riskSourceTermSpec?.options}
+                                        onChange={(value) =>
+                                            setRiskRow(pageIndex, { sourceTerm: value })
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div className="assessment-qual-field">
+                                <label
+                                    className="assessment-qual-label"
+                                    htmlFor={riskFieldId('vulnerability')}
+                                >
+                                    {riskVulnerabilitySpec?.label ??
+                                        'Which weakness in the system makes it possible'}
+                                    <AssessmentFieldTags
+                                        citation={riskVulnerabilitySpec?.citation}
+                                        optional={riskVulnerabilitySpec?.optional}
+                                    />
+                                </label>
+                                <textarea
+                                    id={riskFieldId('vulnerability')}
+                                    name={riskFieldId('vulnerability')}
+                                    className="assessment-qual-input assessment-qual-textarea"
+                                    rows={riskVulnerabilitySpec?.rows ?? 2}
+                                    placeholder={riskVulnerabilitySpec?.placeholder ?? undefined}
+                                    value={row.vulnerability}
+                                    onChange={(e) =>
+                                        setRiskRow(pageIndex, { vulnerability: e.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="assessment-qual-field">
+                                <label
+                                    className="assessment-qual-label"
+                                    htmlFor={riskFieldId('consequence')}
+                                >
+                                    {riskConsequenceSpec?.label ?? 'What happens as a result'}
+                                    <AssessmentFieldTags
+                                        citation={riskConsequenceSpec?.citation}
+                                    />
+                                </label>
+                                <div className="assessment-qual-row assessment-qual-risk-term-row">
+                                    <textarea
+                                        id={riskFieldId('consequence')}
+                                        name={riskFieldId('consequence')}
+                                        className="assessment-qual-input assessment-qual-textarea"
+                                        rows={riskConsequenceSpec?.rows ?? 2}
+                                        required={riskConsequenceSpec?.required ?? true}
+                                        placeholder={riskConsequenceSpec?.placeholder ?? undefined}
+                                        value={row.consequence}
+                                        onChange={(e) =>
+                                            setRiskRow(pageIndex, { consequence: e.target.value })
+                                        }
+                                    />
+                                    <AssessmentSelect
+                                        id={riskFieldId('consequenceTerm')}
+                                        name={riskFieldId('consequenceTerm')}
+                                        value={row.consequenceTerm}
+                                        ariaLabel={
+                                            riskConsequenceTermSpec?.ariaLabel ??
+                                            'What happens as a result: term'
+                                        }
+                                        options={riskConsequenceTermSpec?.options}
+                                        onChange={(value) =>
+                                            setRiskRow(pageIndex, { consequenceTerm: value })
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div className="assessment-qual-row">
+                                <div className="assessment-qual-field">
+                                    <label
+                                        className="assessment-qual-label"
+                                        htmlFor={riskFieldId('impactTerm')}
+                                    >
+                                        {riskImpactTermSpec?.label ?? 'Kind of harm'}
+                                        <AssessmentFieldTags
+                                            citation={riskImpactTermSpec?.citation}
+                                        />
+                                    </label>
+                                    <AssessmentSelect
+                                        id={riskFieldId('impactTerm')}
+                                        name={riskFieldId('impactTerm')}
+                                        value={row.impactTerm}
+                                        required={riskImpactTermSpec?.required ?? true}
+                                        ariaLabel={
+                                            riskImpactTermSpec?.ariaLabel ?? 'Kind of harm: term'
+                                        }
+                                        options={riskImpactTermSpec?.options}
+                                        onChange={(value) =>
+                                            setRiskRow(pageIndex, { impactTerm: value })
+                                        }
+                                    />
+                                </div>
+                                <div className="assessment-qual-field">
+                                    <label
+                                        className="assessment-qual-label"
+                                        htmlFor={riskFieldId('affected')}
+                                    >
+                                        {riskAffectedSpec?.label ?? 'Who is affected'}
+                                        <AssessmentFieldTags citation={riskAffectedSpec?.citation} />
+                                    </label>
+                                    <AssessmentSelect
+                                        id={riskFieldId('affected')}
+                                        name={riskFieldId('affected')}
+                                        value={row.affected}
+                                        required={riskAffectedSpec?.required ?? true}
+                                        options={riskAffectedSpec?.options}
+                                        onChange={(value) =>
+                                            setRiskRow(pageIndex, { affected: value })
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div className="assessment-qual-field">
+                                <label className="assessment-qual-label">
+                                    {riskAreaSpec?.label ?? 'What is affected'}
+                                    <AssessmentFieldTags citation={riskAreaSpec?.citation} />
+                                </label>
+                                <AssessmentToggleChips
+                                    options={riskAreaSpec?.options ?? []}
+                                    selected={row.impactAreas}
+                                    onToggle={(value) =>
+                                        setRiskRow(pageIndex, {
+                                            impactAreas: row.impactAreas.includes(value)
+                                                ? row.impactAreas.filter((a) => a !== value)
+                                                : [...row.impactAreas, value],
+                                        })
+                                    }
+                                />
+                            </div>
+                        </fieldset>
+                        <AssessmentCarouselNav
+                            index={pageIndex}
+                            total={risks.length}
+                            onChange={(i) => setAssessmentPageOf('risk-identification', i)}
+                            countText={`Risk ${pageIndex + 1} of ${risks.length}`}
+                            itemLabel={(i) => `Risk ${i + 1}`}
+                        />
+                    </>
+                )}
+                <button
+                    type="button"
+                    className="assessment-qual-add-btn"
+                    onClick={() => {
+                        const nextIndex = risks.length;
+                        addRiskRow();
+                        setAssessmentPageOf('risk-identification', nextIndex);
+                    }}
+                >
+                    + Add another risk
+                </button>
+            </section>
+        );
+    };
+
+    const renderActiveAssessmentSection = () => {
+        if (!activeAssessmentSection) return null;
+        if (activeAssessmentSection.id === 'identification-and-use') {
+            return renderIdentificationSection();
+        }
+        if (activeAssessmentSection.id === 'system-components') {
+            return renderComponentsSection();
+        }
+        if (activeAssessmentSection.id === 'risk-identification') {
+            return renderRisksSection();
+        }
+        return renderAssessmentQuestionSection(activeAssessmentSection);
+    };
 
     const assessmentView = (
         <div className="assessment-qual-page">
             <div className="assessment-qual-top">
                 <div>
                     <span className="assessment-qual-kicker">Step 1 · Qualify the AI system</span>
-                    <h2 className="assessment-qual-title">Qualification</h2>
+                    <h2 className="assessment-qual-title">
+                        {answerQ ? 'Update the answers' : 'Qualification'}
+                    </h2>
                     <p className="assessment-qual-sub">
                         {assessmentTarget?.name ?? 'No questionnaire selected'}
                         {assessmentTargetVersion ? ` · ${assessmentTargetVersion}` : ''}
@@ -1482,30 +2538,29 @@ export default function QualificationPage() {
                         aria-label="Questionnaire sections"
                     >
                         <span className="assessment-qual-nav-title">Sections</span>
-                        {assessmentSections.map((section) => (
-                            <a
-                                key={section.id}
-                                href={`#${section.id}`}
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    if (!answerQ && assessmentTarget) {
-                                        void startAssessmentAnswer(assessmentTarget).then(() => {
-                                            window.setTimeout(() => {
-                                                document
-                                                    .getElementById(section.id)
-                                                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                            }, 0);
-                                        });
-                                    } else {
-                                        document
-                                            .getElementById(section.id)
-                                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                    }
-                                }}
-                            >
-                                {section.title}
-                            </a>
-                        ))}
+                        {assessmentSections.map((section) => {
+                            const active = answerQ
+                                ? activeAssessmentSection?.id === section.id
+                                : false;
+                            return (
+                                <button
+                                    key={section.id}
+                                    type="button"
+                                    className={active ? 'is-active' : undefined}
+                                    aria-current={active ? 'true' : undefined}
+                                    onClick={() => {
+                                        if (!answerQ && assessmentTarget) {
+                                            setAssessmentActiveSection(section.id);
+                                            void startAssessmentAnswer(assessmentTarget);
+                                        } else {
+                                            setAssessmentActiveSection(section.id);
+                                        }
+                                    }}
+                                >
+                                    {section.title}
+                                </button>
+                            );
+                        })}
                     </nav>
 
                     <div className="assessment-qual-main">
@@ -1651,10 +2706,33 @@ export default function QualificationPage() {
                                         <h3 className="assessment-qual-panel-title">
                                             {answerQ.name}
                                         </h3>
-                                        <p className="assessment-qual-meta">
-                                            {assessmentQuestionCount} questions · saving stores a
-                                            draft; building the AI card versions the answers.
+                                        <p className="assessment-qual-lead">
+                                            Save as v{assessmentNextVersion} of the AI card when
+                                            the system changed, or correct the description of
+                                            Version {assessmentCorrectionVersion}: choose below.
+                                            Earlier versions stay as they were.
                                         </p>
+                                        <p className="assessment-qual-questionnaire-bar">
+                                            Questionnaire: {answerQ.name}{' '}
+                                            v{assessmentAnswerVN ?? 1}
+                                            <button
+                                                type="button"
+                                                className="assessment-qual-export"
+                                                onClick={() => exportAnswers()}
+                                            >
+                                                JSON
+                                            </button>
+                                        </p>
+                                        {savedDraft &&
+                                            hasAnswers(savedDraft.answers) && (
+                                                <p className="assessment-qual-filled-notice">
+                                                    Filled in from v
+                                                    {savedDraft.system_version?.number ??
+                                                        savedDraft.questionnaire_version ??
+                                                        1}
+                                                    . Change what is no longer true, then save.
+                                                </p>
+                                            )}
                                     </div>
                                     <div className="assessment-qual-form-tools">
                                         {answerVersions.length > 0 && (
@@ -1670,38 +2748,22 @@ export default function QualificationPage() {
                                                 onSelect={(id) => navigateAnswerVersion({ id })}
                                             />
                                         )}
-                                        <input
-                                            ref={assessmentFileRef}
-                                            type="file"
-                                            accept=".pdf,.docx,.txt,.md,.markdown"
-                                            hidden
-                                            onChange={(e) => {
-                                                const file = e.target.files?.[0];
-                                                e.target.value = '';
-                                                if (file) void prefillAssessment(file);
+                                        <button
+                                            type="button"
+                                            className="assessment-qual-action"
+                                            onClick={() => {
+                                                setAnswerQ(null);
+                                                setPrefillNotice(null);
+                                                setPrefillError(null);
                                             }}
-                                        />
-                                        <Button
-                                            variant="outlined"
-                                            size="small"
-                                            startIcon={<Icon>file_upload</Icon>}
-                                            disabled={prefillBusy || busy !== null}
-                                            onClick={() => assessmentFileRef.current?.click()}
-                                        >
-                                            {prefillBusy ? 'Reading…' : 'Import a file'}
-                                        </Button>
-                                        <Button
-                                            variant="outlined"
-                                            size="small"
-                                            onClick={() => setAnswerQ(null)}
                                         >
                                             Back
-                                        </Button>
+                                        </button>
                                     </div>
                                 </div>
 
                                 {savedDraft && (
-                                    <p className="assessment-qual-status" role="status">
+                                    <div className="assessment-qual-status" role="status">
                                         <Chip
                                             label={`answers · ${savedDraft.status}`}
                                             size="small"
@@ -1713,19 +2775,12 @@ export default function QualificationPage() {
                                             variant="outlined"
                                         />
                                         {savedDraft.status === 'draft'
-                                            ? 'Saved. You can keep editing or build the AI card.'
+                                            ? 'Saved. You can keep editing or save a new version.'
                                             : 'Saved and built the AI card.'}
-                                    </p>
+                                    </div>
                                 )}
-                                {prefillNotice && (
-                                    <p className="assessment-qual-notice" role="status">
-                                        {prefillNotice}
-                                    </p>
-                                )}
-                                {prefillError && (
-                                    <p className="assessment-qual-error" role="alert">
-                                        {prefillError}
-                                    </p>
+                                {prefillBusy && (
+                                    <p className="assessment-qual-hint">Reading the document…</p>
                                 )}
                                 {answerError && (
                                     <p className="assessment-qual-error" role="alert">
@@ -1733,474 +2788,68 @@ export default function QualificationPage() {
                                     </p>
                                 )}
 
-                                <div className="assessment-qual-sections">
-                                    {assessmentSections.map((section) => {
-                                        const rawFields = answerableQuestions(
-                                            answerQ.definition,
-                                        );
-                                        if (!rawFields) {
-                                            return (
-                                                <section
-                                                    key={section.id}
-                                                    id={section.id}
-                                                    className="assessment-qual-section"
-                                                >
-                                                    <h4 className="assessment-qual-section-title">
-                                                        {section.title}
-                                                    </h4>
-                                                    <TextField
-                                                        multiline
-                                                        minRows={10}
-                                                        fullWidth
-                                                        value={answersText}
-                                                        onChange={(e) =>
-                                                            setAnswersText(e.target.value)
-                                                        }
-                                                        aria-label="Answers JSON"
-                                                        sx={{ fontFamily: 'monospace' }}
-                                                    />
-                                                </section>
-                                            );
-                                        }
+                                {renderActiveAssessmentSection()}
+
+                                <fieldset className="assessment-qual-save-choice">
+                                    <legend>{ANNEX_IV_SAVE_CHOICE.legend}</legend>
+                                    {ANNEX_IV_SAVE_CHOICE.options.map((option) => {
+                                        const label =
+                                            option.value === 'correction'
+                                                ? `Correcting the description of Version ${assessmentCorrectionVersion} (saved as Version ${assessmentCorrectionVersion}, revision 2)`
+                                                : option.label;
                                         return (
-                                            <section
-                                                key={section.id}
-                                                id={section.id}
-                                                className="assessment-qual-section"
-                                            >
-                                                <h4 className="assessment-qual-section-title">
-                                                    {section.title}
-                                                </h4>
-
-                                                {section.showProfile && (
-                                                    <div className="assessment-qual-field-grid">
-                                                        {PROFILE_FIELDS.filter(
-                                                            (f) =>
-                                                                !assessmentHasDeclaredBlocks ||
-                                                                declaredAssessmentBlocks.includes(
-                                                                    f.key,
-                                                                ),
-                                                        ).map((f) => (
-                                                            <div
-                                                                key={f.key}
-                                                                className="assessment-qual-field"
-                                                            >
-                                                                <label
-                                                                    htmlFor={`qual-profile-${f.key}`}
-                                                                    className="assessment-qual-label"
-                                                                >
-                                                                    {f.label}
-                                                                </label>
-                                                                <span className="assessment-qual-caption">
-                                                                    {f.hint}
-                                                                </span>
-                                                                <TextField
-                                                                    id={`qual-profile-${f.key}`}
-                                                                    multiline
-                                                                    minRows={2}
-                                                                    fullWidth
-                                                                    value={
-                                                                        blockState.profile[f.key]
-                                                                    }
-                                                                    onChange={(e) =>
-                                                                        setProfileField(
-                                                                            f.key,
-                                                                            e.target.value,
-                                                                        )
-                                                                    }
-                                                                    inputProps={{
-                                                                        'aria-label': f.label,
-                                                                    }}
-                                                                />
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-
-                                                {section.showTags && (
-                                                    <div className="assessment-qual-field-grid">
-                                                        {TAG_FIELDS.filter(
-                                                            (f) =>
-                                                                !assessmentHasDeclaredBlocks ||
-                                                                declaredAssessmentBlocks.includes(
-                                                                    f.key,
-                                                                ),
-                                                        ).map((f) => {
-                                                            const terms =
-                                                                vocab[f.vocabClass] ?? [];
-                                                            const listId = `qual-vocab-${f.key}`;
-                                                            return (
-                                                                <div
-                                                                    key={f.key}
-                                                                    className="assessment-qual-field"
-                                                                >
-                                                                    <label
-                                                                        htmlFor={`qual-tag-${f.key}`}
-                                                                        className="assessment-qual-label"
-                                                                    >
-                                                                        {f.label}
-                                                                    </label>
-                                                                    <span className="assessment-qual-caption">
-                                                                        {f.hint}
-                                                                    </span>
-                                                                    <TextField
-                                                                        id={`qual-tag-${f.key}`}
-                                                                        fullWidth
-                                                                        value={blockState.tags[
-                                                                            f.key
-                                                                        ].join(', ')}
-                                                                        onChange={(e) =>
-                                                                            setTagField(
-                                                                                f.key,
-                                                                                e.target.value,
-                                                                            )
-                                                                        }
-                                                                        inputProps={{
-                                                                            'aria-label': f.label,
-                                                                            list:
-                                                                                terms.length > 0
-                                                                                    ? listId
-                                                                                    : undefined,
-                                                                        }}
-                                                                    />
-                                                                    {terms.length > 0 && (
-                                                                        <datalist id={listId}>
-                                                                            {terms.map((t) => (
-                                                                                <option
-                                                                                    key={t}
-                                                                                    value={t}
-                                                                                />
-                                                                            ))}
-                                                                        </datalist>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-
-                                                {section.questions.length > 0 && (
-                                                    <div className="assessment-qual-question-list">
-                                                        {section.questions.map((q) => (
-                                                            <div
-                                                                key={q.field}
-                                                                className="assessment-qual-field assessment-qual-question"
-                                                            >
-                                                                <label
-                                                                    htmlFor={`qual-q-${q.field}`}
-                                                                    className="assessment-qual-label"
-                                                                >
-                                                                    {q.text}
-                                                                    {!q.required && (
-                                                                        <span className="assessment-qual-caption">
-                                                                            {' '}
-                                                                            (optional)
-                                                                        </span>
-                                                                    )}
-                                                                </label>
-                                                                {q.citation && (
-                                                                    <span className="assessment-qual-citation">
-                                                                        {q.citation}
-                                                                    </span>
-                                                                )}
-                                                                <TextField
-                                                                    id={`qual-q-${q.field}`}
-                                                                    multiline
-                                                                    minRows={3}
-                                                                    fullWidth
-                                                                    value={
-                                                                        fieldAnswers[q.field] ?? ''
-                                                                    }
-                                                                    onChange={(e) =>
-                                                                        setFieldAnswers((prev) => ({
-                                                                            ...prev,
-                                                                            [q.field]:
-                                                                                e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    inputProps={{
-                                                                        'aria-label': q.field,
-                                                                    }}
-                                                                />
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-
-                                                {section.showComponents && (
-                                                    <p className="assessment-qual-hint">
-                                                        System components are captured in the AI
-                                                        card. Save the questionnaire, then refine
-                                                        them from the AI card.
-                                                    </p>
-                                                )}
-
-                                                {section.showRisks && (
-                                                    <div className="assessment-qual-risks">
-                                                        <div className="assessment-qual-risks-head">
-                                                            <span className="assessment-qual-label">
-                                                                Risk chains
-                                                            </span>
-                                                            <Button
-                                                                variant="outlined"
-                                                                size="small"
-                                                                startIcon={<Icon>add</Icon>}
-                                                                onClick={addRiskRow}
-                                                            >
-                                                                Add risk
-                                                            </Button>
-                                                        </div>
-                                                        {blockState.risks.length === 0 && (
-                                                            <p className="assessment-qual-hint">
-                                                                No risks yet. Add the first chain:
-                                                                what causes it, what happens, how it
-                                                                is controlled.
-                                                            </p>
-                                                        )}
-                                                        {blockState.risks.map((row, i) => (
-                                                            <div
-                                                                key={i}
-                                                                className="assessment-qual-risk-card"
-                                                            >
-                                                                <div className="assessment-qual-risks-head">
-                                                                    <strong>Risk {i + 1}</strong>
-                                                                    <Button
-                                                                        size="small"
-                                                                        onClick={() =>
-                                                                            removeRiskRow(i)
-                                                                        }
-                                                                    >
-                                                                        Remove
-                                                                    </Button>
-                                                                </div>
-                                                                <div className="assessment-qual-field-grid">
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Affects
-                                                                        </label>
-                                                                        <TextField
-                                                                            select
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={
-                                                                                row.affected
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    affected:
-                                                                                        e.target
-                                                                                            .value,
-                                                                                })
-                                                                            }
-                                                                        >
-                                                                            {assessmentAffectedOptions.map(
-                                                                                (o) => (
-                                                                                    <MenuItem
-                                                                                        key={o}
-                                                                                        value={o}
-                                                                                    >
-                                                                                        {o}
-                                                                                    </MenuItem>
-                                                                                ),
-                                                                            )}
-                                                                        </TextField>
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            The risk
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={row.risk}
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    risk: e.target
-                                                                                        .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Caused by
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={row.source}
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    source: e.target
-                                                                                        .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Exploited weakness
-                                                                            (optional)
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={
-                                                                                row.vulnerability
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    vulnerability:
-                                                                                        e.target
-                                                                                            .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Leading to
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={
-                                                                                row.consequence
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    consequence:
-                                                                                        e.target
-                                                                                            .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Areas of impact
-                                                                            (comma-separated,
-                                                                            optional)
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={row.impactAreas.join(
-                                                                                ', ',
-                                                                            )}
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    impactAreas:
-                                                                                        e.target.value
-                                                                                            .split(
-                                                                                                ',',
-                                                                                            )
-                                                                                            .map(
-                                                                                                (
-                                                                                                    a,
-                                                                                                ) =>
-                                                                                                    a.trim(),
-                                                                                            )
-                                                                                            .filter(
-                                                                                                (
-                                                                                                    a,
-                                                                                                ) =>
-                                                                                                    a.length >
-                                                                                                    0,
-                                                                                            ),
-                                                                                })
-                                                                            }
-                                                                            inputProps={{
-                                                                                list:
-                                                                                    assessmentAreaTerms.length >
-                                                                                    0
-                                                                                        ? `qual-risk-areas-${i}`
-                                                                                        : undefined,
-                                                                            }}
-                                                                        />
-                                                                        {assessmentAreaTerms.length >
-                                                                            0 && (
-                                                                            <datalist
-                                                                                id={`qual-risk-areas-${i}`}
-                                                                            >
-                                                                                {assessmentAreaTerms.map(
-                                                                                    (t) => (
-                                                                                        <option
-                                                                                            key={
-                                                                                                t
-                                                                                            }
-                                                                                            value={
-                                                                                                t
-                                                                                            }
-                                                                                        />
-                                                                                    ),
-                                                                                )}
-                                                                            </datalist>
-                                                                        )}
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Control
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={row.control}
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    control:
-                                                                                        e.target
-                                                                                            .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    <div className="assessment-qual-field">
-                                                                        <label className="assessment-qual-label">
-                                                                            Follow-up controls
-                                                                            (optional)
-                                                                        </label>
-                                                                        <TextField
-                                                                            fullWidth
-                                                                            size="small"
-                                                                            value={
-                                                                                row.followUpControl
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                setRiskRow(i, {
-                                                                                    followUpControl:
-                                                                                        e.target
-                                                                                            .value,
-                                                                                })
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </section>
+                                            <label key={option.value} className="assessment-qual-radio">
+                                                <input
+                                                    type="radio"
+                                                    name="change"
+                                                    value={option.value}
+                                                    checked={
+                                                        assessmentSaveChoice === option.value
+                                                    }
+                                                    onChange={() =>
+                                                        setAssessmentSaveChoice(
+                                                            option.value as
+                                                                | 'system'
+                                                                | 'correction',
+                                                        )
+                                                    }
+                                                    required
+                                                />
+                                                <span>{label}</span>
+                                            </label>
                                         );
                                     })}
-                                </div>
+                                </fieldset>
 
                                 <div className="assessment-qual-form-actions">
-                                    <Button
-                                        variant="outlined"
+                                    <button
+                                        type="button"
+                                        className="assessment-qual-btn"
                                         disabled={busy !== null}
                                         onClick={() => void saveAnswers()}
                                     >
                                         Save draft
-                                    </Button>
-                                    <Button
-                                        variant="contained"
-                                        className="gradient-btn"
-                                        disabled={busy !== null}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="assessment-qual-btn primary"
+                                        disabled={busy !== null || !assessmentSaveChoice}
                                         onClick={() => void saveAndBuildAssessment()}
                                     >
-                                        Save &amp; build AI card
-                                    </Button>
+                                        Save as v{assessmentNextVersion}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="assessment-qual-btn ghost"
+                                        disabled={busy !== null}
+                                        onClick={() => {
+                                            setAnswerQ(null);
+                                            setPrefillNotice(null);
+                                            setPrefillError(null);
+                                        }}
+                                    >
+                                        Cancel
+                                    </button>
                                 </div>
                             </section>
                         ) : (
