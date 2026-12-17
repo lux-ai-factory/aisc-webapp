@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import type {} from '@mui/x-charts/themeAugmentation';
 import type { Measurement, MetricVisualization } from '../../models/models';
-import { selectMeasurements } from '../../lib/dashboardCharts';
-import { renderVisualization } from './dashboardPlot';
+import { MeasurementPlot } from '../plots/MeasurementPlot';
+import { isGraphicalChart, MeasurementPlotPanel } from '../plots/MeasurementPlotView';
 import { chartImage, readLegendItems, serializeChartSurfaceSvg } from './dashboardExport';
 
 const exportTheme = createTheme({
@@ -38,17 +38,9 @@ export async function exportChartPanels(
     options: { title?: string; labelOverrides?: Record<string, string>; seriesOrder?: string[];
         groupByEvaluation?: boolean } = {},
 ): Promise<Array<{ image: string; svg: string; label?: string }>> {
-    if (!['line', 'scatter', 'kde', 'bars', 'radar', 'pie'].includes(viz.chart_type)) return [];
-    const filtered = selectMeasurements(data, viz.metrics ?? [], viz.filter_dimensions ?? {});
-    if (!filtered.length) return [];
-    const facet = viz.facet_by_dimension?.[0];
-    const values = facet ? [...new Set(filtered.map((row) => row.dimensions?.[facet])
-        .filter((value) => value != null).map(String))].sort() : [];
-    const panels = values.length ? values.map((value) => ({
-        label: `${facet}: ${value}`,
-        data: filtered.filter((row) => String(row.dimensions?.[facet!]) === value),
-    })) : [{ label: undefined, data: filtered }];
-    return settledValues(panels.map((panel) => scheduleChart(async () => {
+    if (!isGraphicalChart(viz.chart_type)) return [];
+    const plot = new MeasurementPlot(data, viz, options);
+    return settledValues(plot.panels.map((panel) => scheduleChart(async () => {
         const host = document.createElement('div');
         host.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;background:white;';
         document.body.appendChild(host);
@@ -58,10 +50,8 @@ export async function exportChartPanels(
                 document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000)),
             ]);
             root.render(<ThemeProvider theme={exportTheme}>
-                {renderVisualization(panel.data, { ...viz, title: undefined,
-                    description: undefined, facet_by_dimension: undefined },
-                options.labelOverrides, options.seriesOrder, ['line', 'bars'].includes(viz.chart_type) ? 430 : 400, false,
-                options.groupByEvaluation ?? false)}
+                <MeasurementPlotPanel plot={plot} panel={panel} labelOverrides={options.labelOverrides}
+                    seriesOrder={options.seriesOrder} height={['line', 'bars'].includes(viz.chart_type) ? 430 : 400} />
             </ThemeProvider>);
             const svg = await waitForSurface(host);
             const image = await chartImage(svg, options.title ?? '', readLegendItems(host));

@@ -2,11 +2,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Measurement } from '../../models/models';
 import { exportChartPanels } from './reportChartExport';
-import { renderVisualization } from './dashboardPlot';
+import { MeasurementPlotPanel } from '../plots/MeasurementPlotView';
 import { chartImage, serializeChartSurfaceSvg } from './dashboardExport';
 
-vi.mock('./dashboardPlot', () => ({
-    renderVisualization: vi.fn(() => <svg className="MuiChartsSurface-root"><rect height="20" /></svg>),
+vi.mock('../plots/MeasurementPlotView', () => ({
+    isGraphicalChart: () => true,
+    MeasurementPlotPanel: vi.fn(() => <svg className="MuiChartsSurface-root"><rect height="20" /></svg>),
 }));
 vi.mock('./dashboardExport', () => ({
     serializeChartSurfaceSvg: vi.fn(() => '<svg viewBox="0 0 900 430"><rect height="20" /></svg>'),
@@ -37,8 +38,8 @@ it.each(['bars', 'line', 'scatter', 'kde', 'pie', 'radar'])('exports every %s fa
     const pending = exportChartPanels(data, { chart_type, metrics: ['accuracy'], facet_by_dimension: ['language'] });
     await vi.runAllTimersAsync();
     expect((await pending).map((panel) => panel.label)).toEqual(['language: en', 'language: fr']);
-    const calls = vi.mocked(renderVisualization).mock.calls;
-    expect(calls[calls.length - 1][4]).toBe(['line', 'bars'].includes(chart_type) ? 430 : 400);
+    const calls = vi.mocked(MeasurementPlotPanel).mock.calls;
+    expect(calls[calls.length - 1][0].height).toBe(['line', 'bars'].includes(chart_type) ? 430 : 400);
     expect(document.body.children).toHaveLength(0);
 });
 
