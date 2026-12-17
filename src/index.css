@@ -2071,3 +2071,227 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
 .assessment-qual-card-graph {
   margin-top: 4px;
 }
+
+/* ---- assessment qualification: AI card ontology list view ---- */
+.assessment-qual-ai-onto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0 10px;
+}
+.assessment-qual-ai-onto-head .assessment-qual-ai-subhead {
+  margin: 0;
+}
+.assessment-qual-ai-modes {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+}
+.assessment-qual-ai-modes button {
+  padding: 5px 12px;
+  border: 0;
+  border-right: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.assessment-qual-ai-modes button:last-child {
+  border-right: 0;
+}
+.assessment-qual-ai-modes button:hover {
+  color: var(--primary);
+}
+.assessment-qual-ai-modes button.is-active {
+  background: var(--primary);
+  color: #fff;
+}
+.assessment-qual-onto-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.assessment-qual-onto-coverage {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  background: var(--info-soft);
+  color: var(--text);
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 13.5px;
+}
+.assessment-qual-onto-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assessment-qual-onto-group {
+  margin: 0;
+  font-family: "MuseoModerno", ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--heading);
+}
+.assessment-qual-onto-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.assessment-qual-onto-table th,
+.assessment-qual-onto-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+}
+.assessment-qual-onto-table tr:last-child th,
+.assessment-qual-onto-table tr:last-child td {
+  border-bottom: 0;
+}
+.assessment-qual-onto-table th {
+  width: 30%;
+  border-right: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-qual-onto-row-label {
+  display: block;
+}
+.assessment-qual-onto-citation {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--border-strong);
+  background: #f5f6ff;
+  color: var(--primary);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assessment-qual-onto-table td {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.assessment-qual-node-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--text);
+}
+.assessment-qual-node-label {
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.assessment-qual-node-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.assessment-qual-node-term {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  background: #f5f6ff;
+  color: var(--primary);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assessment-qual-node-term--class {
+  border-style: dashed;
+  color: var(--faint);
+  background: transparent;
+}
+.assessment-qual-node-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assessment-qual-onto-chain {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--border-strong);
+  background: var(--panel);
+}
+.assessment-qual-onto-chain-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-qual-onto-chain-head .assessment-qual-onto-citation {
+  margin-top: 0;
+}
+.assessment-qual-onto-flow {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.assessment-qual-onto-flow--secondary {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+.assessment-qual-onto-step {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 150px;
+}
+.assessment-qual-onto-step-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.assessment-qual-onto-docs .assessment-qual-read-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 13.5px;
+  color: var(--text);
+}

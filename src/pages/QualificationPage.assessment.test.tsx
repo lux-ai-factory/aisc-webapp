@@ -826,6 +826,7 @@ describe('QualificationPage — assessment main flow', () => {
         expect(text).toContain('summary fallback');
         expect(text).toContain('ontology service is not configured');
         expect(document.querySelector('.react-flow')).toBeNull();
+        expect(document.querySelector('.assessment-qual-ai-modes')).toBeNull();
 
         const pdf = Array.from(document.querySelectorAll('a')).find((a) =>
             (a.textContent ?? '').includes('Download PDF'),
@@ -876,6 +877,223 @@ describe('QualificationPage — assessment main flow', () => {
         await goToSection('AI card');
         expect(document.querySelector('.assessment-qual-card-graph')).toBeTruthy();
         expect(document.querySelector('.assessment-qual-ai-empty')).toBeNull();
+        expect(document.querySelector('.react-flow')).toBeTruthy();
+        const modes = Array.from(
+            document.querySelectorAll<HTMLButtonElement>('.assessment-qual-ai-modes button'),
+        );
+        expect(modes.map((b) => (b.textContent ?? '').trim())).toEqual(['Graph', 'List']);
+        expect(modes[0].getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('shows the ontology list view with coverage, rows, risk chains and additional docs', async () => {
+        const view = {
+            system: {
+                id: 'system',
+                label: 'Noa v0.1.0',
+                cls: 'AISystem',
+                vair: 'NarrowAI',
+                fullText: null,
+                provenance: 'form',
+            },
+            coverage: { summary: 'Annex IV coverage: 14 of 14 points.' },
+            rows: [
+                {
+                    property: 'hasPurpose',
+                    label: 'Purpose',
+                    citation: 'Art 3(12); Annex IV 1(a)',
+                    nodes: [
+                        {
+                            id: 'purpose',
+                            label: 'Referral to the right service',
+                            cls: 'Purpose',
+                            vair: 'ProducingRecommendation',
+                            fullText: 'Referral to the right service',
+                            provenance: 'form',
+                            termExpected: true,
+                        },
+                    ],
+                },
+                {
+                    property: 'hasComponent',
+                    label: 'Components',
+                    citation: 'Annex IV 2(c)',
+                    nodes: [
+                        {
+                            id: 'component-c1',
+                            label: 'Guardrail prompt',
+                            cls: 'AIComponent',
+                            vair: null,
+                            provenance: 'form',
+                            termNotApplicable: true,
+                        },
+                    ],
+                },
+            ],
+            chains: [
+                {
+                    risk: {
+                        id: 'risk0',
+                        label: 'Wrong service recommended',
+                        cls: 'Risk',
+                        vair: null,
+                        provenance: 'form',
+                        termExpected: false,
+                    },
+                    source: {
+                        id: 'risk0_source',
+                        label: 'The model misreads the need',
+                        cls: 'RiskSource',
+                        vair: 'ErroneousInputData',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    vulnerability: {
+                        id: 'risk0_vulnerability',
+                        label: 'No check on the need',
+                        cls: 'Vulnerability',
+                        vair: null,
+                        provenance: 'form',
+                        termExpected: false,
+                    },
+                    consequence: {
+                        id: 'risk0_consequence',
+                        label: 'Person does not get help',
+                        cls: 'Consequence',
+                        vair: 'DegradedAccuracy',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    impact: {
+                        id: 'risk0_impact',
+                        label: 'Unfavourable treatment',
+                        cls: 'Impact',
+                        vair: 'UnfavourableTreatment',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    stakeholder: {
+                        id: 'subject_VulnerablePerson',
+                        label: 'Vulnerable person',
+                        cls: 'AISubject',
+                        vair: 'VulnerablePerson',
+                        provenance: 'form',
+                        termExpected: true,
+                    },
+                    areas: [
+                        {
+                            id: 'area_Safety',
+                            label: 'Safety',
+                            cls: 'AreaOfImpact',
+                            vair: 'Safety',
+                            provenance: 'form',
+                            termExpected: true,
+                        },
+                    ],
+                    citation: 'Art 9(2); Annex IV 5',
+                },
+                {
+                    risk: {
+                        id: 'risk1',
+                        label: 'Personal data exposed',
+                        cls: 'Risk',
+                        vair: null,
+                        provenance: 'form',
+                        termExpected: false,
+                    },
+                    source: null,
+                    vulnerability: null,
+                    consequence: null,
+                    impact: null,
+                    stakeholder: null,
+                    areas: [],
+                    citation: 'Art 9(2); Annex IV 5',
+                },
+            ],
+            additionalDocumentation: [
+                {
+                    form: 'Acme AI policy',
+                    entries: [
+                        {
+                            key: 's-acme:q2',
+                            question: 'Who signs off releases?',
+                            citation: 'Acme AI policy §2',
+                            answer: 'The board signs off each release.',
+                        },
+                    ],
+                },
+            ],
+        };
+        qualifications = [
+            savedCard({
+                system_card: {
+                    format: 'airo-min',
+                    provider: 'backend-ontology',
+                    nodes: 20,
+                    triples: 60,
+                    view,
+                    card: { summary: { label: 'Noa v0.1.0' } },
+                },
+                system_card_jsonld: JSON.stringify({ '@graph': [{ '@id': 'system' }] }),
+            }),
+        ];
+        await renderPage();
+        await goToSection('AI card');
+        expect(document.querySelector('.react-flow')).toBeTruthy();
+        const modeButton = (label: string) =>
+            Array.from(
+                document.querySelectorAll<HTMLButtonElement>('.assessment-qual-ai-modes button'),
+            ).find((b) => (b.textContent ?? '').trim() === label)!;
+        await act(async () => {
+            modeButton('List').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-onto-list')).toBeTruthy();
+        expect(document.querySelector('.react-flow')).toBeNull();
+        expect(modeButton('List').getAttribute('aria-pressed')).toBe('true');
+        const listText = document.querySelector('.assessment-qual-onto-list')?.textContent ?? '';
+        expect(listText).toContain('Annex IV coverage: 14 of 14 points.');
+        expect(listText).toContain('Identification and use');
+        expect(listText).toContain('Purpose');
+        expect(listText).toContain('Art 3(12); Annex IV 1(a)');
+        expect(listText).toContain('Referral to the right service');
+        expect(listText).toContain('ProducingRecommendation');
+        expect(listText).toContain('Guardrail prompt');
+        expect(listText).toContain('AIComponent');
+        expect(listText).toContain('Risk identification');
+        expect(listText).toContain('Risk 1 of 2');
+        expect(listText).toContain('Risk 2 of 2');
+        expect(listText).toContain('Art 9(2); Annex IV 5');
+        for (const step of [
+            'caused by',
+            'exploiting',
+            'the risk',
+            'leading to',
+            'impact',
+            'affecting',
+            'areas',
+        ]) {
+            expect(listText).toContain(step);
+        }
+        expect(listText).toContain('Wrong service recommended');
+        expect(listText).toContain('The model misreads the need');
+        expect(listText).toContain('ErroneousInputData');
+        expect(listText).toContain('No check on the need');
+        expect(listText).toContain('DegradedAccuracy');
+        expect(listText).toContain('UnfavourableTreatment');
+        expect(listText).toContain('VulnerablePerson');
+        expect(listText).toContain('Safety');
+        expect(listText).toContain('Additional documentation: Acme AI policy');
+        expect(listText).toContain('Who signs off releases?');
+        expect(listText).toContain('Acme AI policy §2');
+        expect(listText).toContain('The board signs off each release.');
+        expect(document.querySelectorAll('.assessment-qual-onto-table tr').length).toBe(2);
+        expect(document.querySelectorAll('.assessment-qual-onto-chain').length).toBe(2);
+
+        await act(async () => {
+            modeButton('Graph').click();
+        });
+        await act(async () => {});
+        expect(document.querySelector('.assessment-qual-onto-list')).toBeNull();
         expect(document.querySelector('.react-flow')).toBeTruthy();
     });
 

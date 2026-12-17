@@ -162,6 +162,322 @@ function aiCardHasGraph(qualification: Qualification | null): boolean {
     return false;
 }
 
+// --- The ontology view as a read-only list (the pilot's vertical card) ------
+
+type OntologyNodeView = {
+    id: string;
+    label: string;
+    cls?: string | null;
+    vair?: string | null;
+    fullText?: string | null;
+    provenance?: string;
+    termExpected?: boolean;
+    termNotApplicable?: boolean;
+    flags?: string[];
+};
+
+type OntologyRowView = {
+    property: string;
+    label: string;
+    citation: string;
+    nodes: OntologyNodeView[];
+};
+
+type OntologyChainView = {
+    risk: OntologyNodeView | null;
+    source: OntologyNodeView | null;
+    vulnerability: OntologyNodeView | null;
+    consequence: OntologyNodeView | null;
+    impact: OntologyNodeView | null;
+    stakeholder: OntologyNodeView | null;
+    areas: OntologyNodeView[];
+    citation: string;
+};
+
+type OntologyAdditionalSection = {
+    form: string;
+    entries: Array<{ key: string; question: string; citation: string; answer: string }>;
+};
+
+function asViewRecord(value: unknown): Record<string, Json> | null {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, Json>)
+        : null;
+}
+
+function ontologyNodeOf(raw: unknown): OntologyNodeView | null {
+    const record = asViewRecord(raw);
+    if (!record || typeof record['id'] !== 'string' || typeof record['label'] !== 'string') {
+        return null;
+    }
+    return {
+        id: record['id'],
+        label: record['label'],
+        cls: typeof record['cls'] === 'string' ? record['cls'] : null,
+        vair: typeof record['vair'] === 'string' ? record['vair'] : null,
+        fullText: typeof record['fullText'] === 'string' ? record['fullText'] : null,
+        provenance: typeof record['provenance'] === 'string' ? record['provenance'] : undefined,
+        termExpected:
+            typeof record['termExpected'] === 'boolean'
+                ? record['termExpected']
+                : undefined,
+        termNotApplicable:
+            typeof record['termNotApplicable'] === 'boolean'
+                ? record['termNotApplicable']
+                : undefined,
+        flags: Array.isArray(record['flags'])
+            ? record['flags'].filter((f): f is string => typeof f === 'string')
+            : undefined,
+    };
+}
+
+function ontologyNodeListOf(raw: unknown): OntologyNodeView[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .map((item) => ontologyNodeOf(item))
+        .filter((node): node is OntologyNodeView => node !== null);
+}
+
+function ontologyRowsOf(view: Record<string, Json> | null): OntologyRowView[] {
+    const rawRows = view?.['rows'];
+    if (!Array.isArray(rawRows)) return [];
+    const out: OntologyRowView[] = [];
+    for (const raw of rawRows) {
+        const record = asViewRecord(raw);
+        if (!record || typeof record['property'] !== 'string') continue;
+        const nodes = ontologyNodeListOf(record['nodes']);
+        if (nodes.length === 0) continue;
+        out.push({
+            property: record['property'],
+            label:
+                typeof record['label'] === 'string' ? record['label'] : record['property'],
+            citation: typeof record['citation'] === 'string' ? record['citation'] : '',
+            nodes,
+        });
+    }
+    return out;
+}
+
+function ontologyChainOf(raw: unknown): OntologyChainView | null {
+    const record = asViewRecord(raw);
+    if (!record) return null;
+    const risk = ontologyNodeOf(record['risk']);
+    if (!risk) return null;
+    return {
+        risk,
+        source: ontologyNodeOf(record['source']),
+        vulnerability: ontologyNodeOf(record['vulnerability']),
+        consequence: ontologyNodeOf(record['consequence']),
+        impact: ontologyNodeOf(record['impact']),
+        stakeholder: ontologyNodeOf(record['stakeholder']),
+        areas: ontologyNodeListOf(record['areas']),
+        citation: typeof record['citation'] === 'string' ? record['citation'] : '',
+    };
+}
+
+function ontologyChainsOf(view: Record<string, Json> | null): OntologyChainView[] {
+    const rawChains = view?.['chains'];
+    if (!Array.isArray(rawChains)) return [];
+    return rawChains
+        .map((raw) => ontologyChainOf(raw))
+        .filter((chain): chain is OntologyChainView => chain !== null);
+}
+
+function ontologyAdditionalDocsOf(view: Record<string, Json> | null): OntologyAdditionalSection[] {
+    const rawSections = view?.['additionalDocumentation'];
+    if (!Array.isArray(rawSections)) return [];
+    const out: OntologyAdditionalSection[] = [];
+    for (const rawSection of rawSections) {
+        const section = asViewRecord(rawSection);
+        if (!section || typeof section['form'] !== 'string') continue;
+        const rawEntries = section['entries'];
+        if (!Array.isArray(rawEntries)) continue;
+        const entries = rawEntries
+            .map((rawEntry) => {
+                const entry = asViewRecord(rawEntry);
+                if (!entry) return null;
+                return {
+                    key: typeof entry['key'] === 'string' ? entry['key'] : '',
+                    question: typeof entry['question'] === 'string' ? entry['question'] : '',
+                    citation: typeof entry['citation'] === 'string' ? entry['citation'] : '',
+                    answer: typeof entry['answer'] === 'string' ? entry['answer'] : '',
+                };
+            })
+            .filter(
+                (entry): entry is OntologyAdditionalSection['entries'][number] => entry !== null,
+            );
+        if (entries.length > 0) out.push({ form: section['form'], entries });
+    }
+    return out;
+}
+
+function ontologyCoverageOf(view: Record<string, Json> | null): string {
+    const coverage = asViewRecord(view?.['coverage']);
+    return typeof coverage?.['summary'] === 'string' ? coverage['summary'] : '';
+}
+
+function AssessmentOntologyNodeChip({ node }: { node: OntologyNodeView }) {
+    const typeable = node.termExpected !== false && !node.termNotApplicable;
+    const term = node.vair
+        ? node.vair
+        : typeable && node.cls
+          ? 'no term'
+          : node.cls ?? '';
+    return (
+        <span className="assessment-qual-node-chip" title={node.fullText ?? node.label}>
+            <span className="assessment-qual-node-label">{node.label}</span>
+            <span className="assessment-qual-node-meta">
+                {term && (
+                    <span
+                        className={
+                            node.vair
+                                ? 'assessment-qual-node-term'
+                                : 'assessment-qual-node-term assessment-qual-node-term--class'
+                        }
+                    >
+                        {term}
+                    </span>
+                )}
+                {node.provenance === 'reviewed' && (
+                    <span className="assessment-qual-node-badge">reviewed</span>
+                )}
+                {(node.flags ?? []).map((flag) => (
+                    <span className="assessment-qual-node-badge" key={flag}>
+                        {flag === 'inconsistent' ? 'check' : flag}
+                    </span>
+                ))}
+            </span>
+        </span>
+    );
+}
+
+function AssessmentOntologyList({ view }: { view: Record<string, Json> | null }) {
+    const coverage = ontologyCoverageOf(view);
+    const rows = ontologyRowsOf(view);
+    const chains = ontologyChainsOf(view);
+    const additionalDocs = ontologyAdditionalDocsOf(view);
+    const step = (label: string, node: OntologyNodeView | null) =>
+        node ? (
+            <div className="assessment-qual-onto-step" key={label}>
+                <span className="assessment-qual-onto-step-label">{label}</span>
+                <AssessmentOntologyNodeChip node={node} />
+            </div>
+        ) : null;
+    const empty = rows.length === 0 && chains.length === 0 && additionalDocs.length === 0;
+    return (
+        <div className="assessment-qual-onto-list">
+            {coverage && <p className="assessment-qual-onto-coverage">{coverage}</p>}
+            {rows.length > 0 && (
+                <section className="assessment-qual-onto-section">
+                    <h4 className="assessment-qual-onto-group">Identification and use</h4>
+                    <table className="assessment-qual-onto-table">
+                        <tbody>
+                            {rows.map((row) => (
+                                <tr key={row.property}>
+                                    <th scope="row">
+                                        <span className="assessment-qual-onto-row-label">
+                                            {row.label}
+                                        </span>
+                                        {row.citation && (
+                                            <span className="assessment-qual-onto-citation">
+                                                {row.citation}
+                                            </span>
+                                        )}
+                                    </th>
+                                    <td>
+                                        {row.nodes.map((node) => (
+                                            <AssessmentOntologyNodeChip
+                                                key={node.id}
+                                                node={node}
+                                            />
+                                        ))}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </section>
+            )}
+            {chains.length > 0 && (
+                <section className="assessment-qual-onto-section">
+                    <h4 className="assessment-qual-onto-group">Risk identification</h4>
+                    {chains.map((chain, index) => (
+                        <div
+                            className="assessment-qual-onto-chain"
+                            key={chain.risk?.id ?? `chain-${index}`}
+                        >
+                            <div className="assessment-qual-onto-chain-head">
+                                <span>
+                                    Risk {index + 1} of {chains.length}
+                                </span>
+                                {chain.citation && (
+                                    <span className="assessment-qual-onto-citation">
+                                        {chain.citation}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="assessment-qual-onto-flow">
+                                {step('caused by', chain.source)}
+                                {step('exploiting', chain.vulnerability)}
+                                {step('the risk', chain.risk)}
+                                {step('leading to', chain.consequence)}
+                                {step('impact', chain.impact)}
+                            </div>
+                            <div className="assessment-qual-onto-flow assessment-qual-onto-flow--secondary">
+                                {step('affecting', chain.stakeholder)}
+                                {chain.areas.length > 0 && (
+                                    <div className="assessment-qual-onto-step">
+                                        <span className="assessment-qual-onto-step-label">
+                                            areas
+                                        </span>
+                                        {chain.areas.map((area) => (
+                                            <AssessmentOntologyNodeChip
+                                                key={area.id}
+                                                node={area}
+                                            />
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                </section>
+            )}
+            {additionalDocs.map((section) => (
+                <section
+                    className="assessment-qual-onto-section assessment-qual-onto-docs"
+                    key={section.form}
+                >
+                    <h4 className="assessment-qual-onto-group">
+                        Additional documentation: {section.form}
+                    </h4>
+                    <div className="assessment-qual-read-list">
+                        {section.entries.map((entry) => (
+                            <div className="assessment-qual-read-field" key={entry.key}>
+                                <div className="assessment-qual-read-label">
+                                    {entry.question}
+                                    {entry.citation && (
+                                        <span className="assessment-qual-onto-citation">
+                                            {entry.citation}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="assessment-qual-read-value">{entry.answer}</div>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            ))}
+            {empty && (
+                <div className="assessment-qual-ai-empty" role="note">
+                    <strong>No ontology list content on this AI card.</strong>
+                    <p>The card has a graph but no property rows, risk chains or extra answers.</p>
+                </div>
+            )}
+        </div>
+    );
+}
+
 function definitionSummary(definition: Record<string, Json>): string {
     const blocks = definition['blocks'];
     if (Array.isArray(blocks)) return `${blocks.length} blocks`;
@@ -619,6 +935,7 @@ export default function QualificationPage() {
     const [assessmentPages, setAssessmentPages] = useState<Record<string, number>>({});
     const [assessmentSaveChoice, setAssessmentSaveChoice] = useState<'' | 'system' | 'correction'>('');
     const [assessmentAiError, setAssessmentAiError] = useState<string | null>(null);
+    const [assessmentAiView, setAssessmentAiView] = useState<'graph' | 'list'>('graph');
     const [prefillBusy, setPrefillBusy] = useState(false);
     const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
     const [prefillError, setPrefillError] = useState<string | null>(null);
@@ -1617,6 +1934,7 @@ export default function QualificationPage() {
         setAssessmentPages({});
         setAssessmentSaveChoice('');
         setAssessmentAiError(null);
+        setAssessmentAiView('graph');
         setPrefillNotice(null);
         setPrefillError(null);
         setSavedDraft(null);
@@ -3112,15 +3430,49 @@ export default function QualificationPage() {
                         </div>
                     ))}
                 </div>
-                <h3 className="assessment-qual-ai-subhead">Ontology diagram</h3>
+                <div className="assessment-qual-ai-onto-head">
+                    <h3 className="assessment-qual-ai-subhead">
+                        {savedCardHasGraph && assessmentAiView === 'list'
+                            ? 'Ontology list'
+                            : 'Ontology diagram'}
+                    </h3>
+                    {savedCardHasGraph && (
+                        <div
+                            className="assessment-qual-ai-modes"
+                            role="group"
+                            aria-label="Card view"
+                        >
+                            <button
+                                type="button"
+                                className={assessmentAiView === 'graph' ? 'is-active' : undefined}
+                                aria-pressed={assessmentAiView === 'graph'}
+                                onClick={() => setAssessmentAiView('graph')}
+                            >
+                                Graph
+                            </button>
+                            <button
+                                type="button"
+                                className={assessmentAiView === 'list' ? 'is-active' : undefined}
+                                aria-pressed={assessmentAiView === 'list'}
+                                onClick={() => setAssessmentAiView('list')}
+                            >
+                                List
+                            </button>
+                        </div>
+                    )}
+                </div>
                 {savedCardHasGraph ? (
-                    <div className="assessment-qual-card-graph">
-                        <CardGraph
-                            view={savedCardView}
-                            jsonld={savedCardJsonld}
-                            height={560}
-                        />
-                    </div>
+                    assessmentAiView === 'list' ? (
+                        <AssessmentOntologyList view={savedCardView} />
+                    ) : (
+                        <div className="assessment-qual-card-graph">
+                            <CardGraph
+                                view={savedCardView}
+                                jsonld={savedCardJsonld}
+                                height={560}
+                            />
+                        </div>
+                    )
                 ) : (
                     <div className="assessment-qual-ai-empty" role="note">
                         <strong>No ontology graph on this AI card.</strong>
@@ -3247,6 +3599,7 @@ export default function QualificationPage() {
                                 onClick={() => {
                                     setAnswerQ(null);
                                     setAssessmentPanel('none');
+                                    setAssessmentAiView('graph');
                                     setAssessmentActiveSection('ai-card');
                                 }}
                             >
