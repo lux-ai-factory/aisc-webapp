@@ -1,4 +1,4 @@
-.start-eval-grid .start-eval-card:hover {
+.start-eval-grid > :hover > .start-eval-card {
     opacity: 1;
     filter: saturate(1.18);
     transform: translateY(-3px) scale(1.01);
