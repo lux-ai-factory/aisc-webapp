@@ -449,6 +449,7 @@ export function deleteRiskMapping(pid: string, mappingPid: string): Promise<void
 export interface ObjectiveProfile {
     pid?: string | null;
     name?: string;
+    profile_key?: string;
     objectives?: string[];
     key_objectives?: string[];
     catalogue_digest?: string | null;
@@ -468,6 +469,8 @@ export interface ObjectiveCatalogueItem {
     sub_requirement_label: string;
     text: string;
     assessment_mode: string;
+    standards_grounding?: string;
+    grounding_tier_flag?: string;
     custom?: boolean;
 }
 
@@ -1382,15 +1385,41 @@ export function publishObjectiveSet(pid: string, setPid: string): Promise<Object
 }
 
 /** Copy a published version into the project's own objectives and select it. */
-export function applyObjectiveSet(
+export async function applyObjectiveSet(
     pid: string,
     setPid: string,
     number?: number,
-): Promise<{ created: string[]; updated: string[]; selected: string[]; number: number }> {
-    return request(`/projects/${pid}/objective-sets/${setPid}/apply`, {
+): Promise<{
+    created: string[];
+    updated: string[];
+    selected: string[];
+    number: number;
+    version: number;
+    objectives: string[];
+}> {
+    const raw = await request<{
+        version?: number;
+        objectives?: string[];
+        created?: string[];
+        updated?: string[];
+        selected?: string[];
+        number?: number;
+    }>(`/projects/${pid}/objective-sets/${setPid}/apply`, {
         method: 'POST',
         body: JSON.stringify({ number: number ?? null }),
     });
+    // The backend names the copied ids `objectives` and the version `version`;
+    // older callers/mocks read `selected` / `number`.
+    const objectives = raw.objectives ?? raw.selected ?? [];
+    const version = raw.version ?? raw.number ?? 0;
+    return {
+        created: raw.created ?? [],
+        updated: raw.updated ?? [],
+        selected: objectives,
+        number: version,
+        version,
+        objectives,
+    };
 }
 
 export function deleteObjectiveSet(pid: string, setPid: string): Promise<void> {

@@ -23,7 +23,12 @@ import PluginInstallDialog from "./components/PluginInstallDialog.tsx";
 import ProtocolRegisterPrompt from "./components/ProtocolRegisterPrompt.tsx";
 import CeleryTasks from "./pages/CeleryTasks.tsx";
 import QualificationPage from "./pages/QualificationPage.tsx";
-import ControlObjectivesPage from "./pages/ControlObjectivesPage.tsx";
+import {
+    AssessmentControlObjectivesAssessments,
+    AssessmentObjectiveCataloguePage,
+    AssessmentObjectiveProfilesPage,
+    AssessmentObjectiveSetsPage,
+} from "./pages/AssessmentControlObjectives.tsx";
 import ChecklistsPage from "./pages/ChecklistsPage.tsx";
 import SandboxPage from "./pages/SandboxPage.tsx";
 import DashboardPage from "./pages/DashboardPage.tsx";
@@ -118,7 +123,10 @@ export default function PermanentDrawerLeft() {
         { id: 10, name: 'Plugin Evaluations Tasks', path: '/projects/:project_name/plugins/evaluations/tasks', element: <ProjectContextWrapper><PluginEvaluationsTasks /></ProjectContextWrapper> },
         ...(showMonitoring ? [{ id: 12, name: 'Tasks', path: '/projects/:project_name/tasks', element: <ProjectContextWrapper><CeleryTasks /></ProjectContextWrapper> }] : []),
         { id: 20, name: 'Qualification', path: '/projects/:project_name/qualification', element: <ProjectContextWrapper><AssessmentPage><QualificationPage /></AssessmentPage></ProjectContextWrapper> },
-        { id: 26, name: 'Control objectives', path: '/projects/:project_name/control-objectives', element: <ProjectContextWrapper><AssessmentPage><ControlObjectivesPage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 26, name: 'Control objectives', path: '/projects/:project_name/control-objectives', element: <ProjectContextWrapper><AssessmentPage><AssessmentControlObjectivesAssessments /></AssessmentPage></ProjectContextWrapper> },
+        { id: 30, name: 'Objective catalogue', path: '/projects/:project_name/control-objectives/catalogue', element: <ProjectContextWrapper><AssessmentPage><AssessmentObjectiveCataloguePage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 31, name: 'Custom objective sets', path: '/projects/:project_name/control-objectives/sets', element: <ProjectContextWrapper><AssessmentPage><AssessmentObjectiveSetsPage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 33, name: 'Objective profiles', path: '/projects/:project_name/control-objectives/profiles', element: <ProjectContextWrapper><AssessmentPage><AssessmentObjectiveProfilesPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 28, name: 'Risk register', path: '/projects/:project_name/risks', element: <ProjectContextWrapper><AssessmentPage><RiskRegister /></AssessmentPage></ProjectContextWrapper> },
         { id: 21, name: 'Checklists', path: '/projects/:project_name/checklists', element: <ProjectContextWrapper><AssessmentPage><ChecklistsPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 22, name: 'Sandbox', path: '/projects/:project_name/sandbox', element: <ProjectContextWrapper><SandboxPage /></ProjectContextWrapper> },
