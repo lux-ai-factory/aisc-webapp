@@ -4,9 +4,9 @@
  *
  * The assessment-flow routes render directly in the assessment shell (no embedded nav): the landing
  * and the Manage pages, plus the assessment front-steps (Qualification, Control objectives, Risk
- * register, Catalogue, Plugins, Checklists) and the Evidence map. Everything else — step 4 / the runner
- * routes (sandbox, evidence, evaluations/start-evaluation, dashboard, tasks, report, ...) — is
- * embedded.
+ * register, Catalogue, Plugins, Checklists), the Step 4 AI Assessment Sandbox hub (evidence) and
+ * the Evidence map. Everything else — the classic runner routes (sandbox,
+ * evaluations/start-evaluation, dashboard, tasks, report, ...) — is embedded.
  *
  * The route table itself is unchanged (I4): this is a presentation switch only.
  */
@@ -23,6 +23,7 @@ const ASSESSMENT_OWNED = [
     /^\/projects\/[^/]+\/catalogue\/?$/,
     /^\/projects\/[^/]+\/plugins\/?$/,
     /^\/projects\/[^/]+\/checklists\/?$/,
+    /^\/projects\/[^/]+\/evidence\/?$/,
     /^\/projects\/[^/]+\/evidence-map\/?$/,
 ];
 

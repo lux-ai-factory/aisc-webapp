@@ -89,6 +89,7 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
             'catalogue',
             'plugins',
             'checklists',
+            'evidence',
             'evidence-map',
         ]) {
             await render(`/projects/demo/${route}`);
@@ -101,7 +102,6 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
     it('keeps the runner/step-4 routes embedded (uni left nav + content)', async () => {
         for (const route of [
             'sandbox',
-            'evidence',
             'plugins/evaluation',
             'plugins/evaluations',
             'dashboard',

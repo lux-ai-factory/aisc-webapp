@@ -2918,3 +2918,67 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
     margin-left: 0;
   }
 }
+
+/* ============================================================================
+ * Assessment evidence hub — Step 4 AI Assessment Sandbox (four boxes).
+ * ==========================================================================*/
+.assessment-evidence-map-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.assessment-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+.assessment-evidence-box {
+  min-height: 220px;
+  padding: 22px 24px 20px;
+}
+.assessment-evidence-box h3 {
+  margin: 14px 0 8px;
+  font-size: 22px;
+}
+.assessment-evidence-box p {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.assessment-evidence-history {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.assessment-evidence-history-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.assessment-evidence-history-link {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+.assessment-evidence-history-link:hover {
+  border-color: var(--primary);
+}
+@media (max-width: 1200px) {
+  .assessment-evidence-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 820px) {
+  .assessment-evidence-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -118,7 +118,7 @@ describe('ProjectHome — assessment landing', () => {
         expect(document.querySelector('.page-header-title')).toBeNull();
     });
 
-    it('links step 3 directly to the public catalogue and keeps steps 1/2/4 unchanged', async () => {
+    it('links step 3 directly to the public catalogue and step 4 to the evidence hub', async () => {
         await render();
         const steps = Array.from(document.querySelectorAll('.assessment-step'));
         const hrefs = steps.map((a) => a.getAttribute('href'));
@@ -126,14 +126,16 @@ describe('ProjectHome — assessment landing', () => {
         expect(hrefs).toContain('/projects/demo/control-objectives');
         expect(hrefs).not.toContain('/projects/demo/plugins');
         expect(hrefs).toContain(PUBLIC_CATALOGUE_URL);
-        expect(hrefs).toContain('/projects/demo/sandbox');
+        expect(hrefs).toContain('/projects/demo/evidence');
+        expect(hrefs).not.toContain('/projects/demo/sandbox');
 
         const step1 = steps.find((a) => (a.textContent ?? '').includes('1. Qualify the AI system'));
         expect(step1?.getAttribute('href')).toBe('/projects/demo/qualification');
         const step2 = steps.find((a) => (a.textContent ?? '').includes('2. Set control objectives'));
         expect(step2?.getAttribute('href')).toBe('/projects/demo/control-objectives');
         const step4 = document.querySelector('.assessment-step--sandbox');
-        expect(step4?.getAttribute('href')).toBe('/projects/demo/sandbox');
+        expect(step4?.getAttribute('href')).toBe('/projects/demo/evidence');
+        expect(step4?.textContent).toContain('4. AI Assessment Sandbox');
 
         const step3 = steps.find((a) =>
             (a.textContent ?? '').includes('3. Choose tests and checklists'),

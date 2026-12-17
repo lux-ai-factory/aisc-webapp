@@ -5,6 +5,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import EvidenceHub from './EvidenceHub';
+import { UiModeProvider } from '../context/UiModeContext';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -66,6 +67,7 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+    window.localStorage.clear();
     installFetch();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -90,6 +92,25 @@ async function renderPage() {
         );
     });
     await act(async () => {});
+}
+
+async function renderAssessmentPage() {
+    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
+    await act(async () => {
+        root.render(
+            <MemoryRouter initialEntries={['/projects/demo/evidence']}>
+                <UiModeProvider>
+                    <Routes>
+                        <Route path="/projects/:project_name/evidence" element={<EvidenceHub />} />
+                    </Routes>
+                </UiModeProvider>
+            </MemoryRouter>,
+        );
+    });
+    await act(async () => {});
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 }
 
 const text = () => document.body.textContent ?? '';
@@ -119,5 +140,49 @@ describe('EvidenceHub report history', () => {
     it('shows the latest card version in the header', async () => {
         await renderPage();
         expect(text()).toContain('AI card v3');
+    });
+});
+
+
+describe('EvidenceHub — assessment AI Assessment Sandbox hub', () => {
+    it('renders the four sandbox boxes with their destinations and context', async () => {
+        await renderAssessmentPage();
+        expect(document.querySelector('.assessment-evidence-page')).toBeTruthy();
+        expect(text()).toContain('Step 4 · AI Assessment Sandbox');
+        expect(document.querySelector('.assessment-qual-title')?.textContent).toBe(
+            'AI Assessment Sandbox',
+        );
+        expect(document.querySelector('[data-testid="card-version"]')?.textContent).toBe(
+            'AI card v3',
+        );
+        expect(
+            document.querySelector('[data-testid="evidence-map-link"]')?.getAttribute('href'),
+        ).toBe('/projects/demo/evidence-map');
+
+        const boxes = Array.from(document.querySelectorAll('.assessment-evidence-box'));
+        expect(boxes.length).toBe(4);
+        expect(boxes.map((b) => b.querySelector('h3')?.textContent)).toEqual([
+            'Answer checklists',
+            'Run tests',
+            'Results',
+            'Report',
+        ]);
+        expect(boxes.map((b) => b.getAttribute('href'))).toEqual([
+            '/projects/demo/checklists',
+            '/projects/demo/sandbox',
+            '/projects/demo/dashboard',
+            '/projects/demo/report',
+        ]);
+        const boxText = boxes.map((b) => b.textContent ?? '');
+        expect(boxText[0]).toContain('Answer checklists');
+        expect(boxText[0]).toContain('public catalogue');
+        expect(boxText[1]).toContain('classic assessment workspace');
+        expect(boxText[2]).toContain('Superset');
+        expect(boxText[3]).toContain('reporting setup');
+        // Assessment look, not the app profile hub.
+        expect(document.querySelector('.brand-steps')).toBeNull();
+        expect(document.querySelector('.page-header-title')).toBeNull();
+        expect(document.querySelector('[data-testid="report-history"]')).not.toBeNull();
+        expect(text()).toContain('PDF · 2026-10-02');
     });
 });

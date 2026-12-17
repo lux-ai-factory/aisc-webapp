@@ -223,7 +223,7 @@ const ProjectHome = () => {
                         </div>
                     </section>
                     <div className="assessment-down" aria-hidden="true" />
-                    <Link className="assessment-step assessment-step--sandbox" to={`${base}/sandbox`}>
+                    <Link className="assessment-step assessment-step--sandbox" to={`${base}/evidence`}>
                         <span className="assessment-step-svc">Evidence</span>
                         <h3>4. AI Assessment Sandbox</h3>
                         <p>Answer the checklists, run the tests, see the results and compose the report, in one place.</p>

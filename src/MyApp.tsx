@@ -133,7 +133,7 @@ export default function PermanentDrawerLeft() {
         { id: 23, name: 'Dashboard', path: '/projects/:project_name/dashboard', element: <ProjectContextWrapper><DashboardPage /></ProjectContextWrapper> },
         { id: 24, name: 'Report', path: '/projects/:project_name/report', element: <ProjectContextWrapper><ReportPage /></ProjectContextWrapper> },
         { id: 25, name: 'Logs', path: '/projects/:project_name/logs', element: <ProjectContextWrapper><AssessmentPage><LogsPage /></AssessmentPage></ProjectContextWrapper> },
-        { id: 27, name: 'Collect evidence', path: '/projects/:project_name/evidence', element: <ProjectContextWrapper><EvidenceHub /></ProjectContextWrapper> },
+        { id: 27, name: 'Collect evidence', path: '/projects/:project_name/evidence', element: <ProjectContextWrapper><AssessmentPage><EvidenceHub /></AssessmentPage></ProjectContextWrapper> },
         { id: 29, name: 'Evidence map', path: '/projects/:project_name/evidence-map', element: <ProjectContextWrapper><AssessmentPage><EvidenceMapPage /></AssessmentPage></ProjectContextWrapper> },
     ];
 
