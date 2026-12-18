@@ -1,23 +1,30 @@
 /**
- * View / Interface — the in-app control for the single Classic / Guided mode.
+ * View / Interface — lists every registered interface (auto-discovered from
+ * `src/interfaces/<id>/`) as a radio group. Selecting one switches live
+ * (shell, pages and look) and persists the per-user choice client-side.
  *
- * Classic is the standard webapp look and runner workflow (classic shell/LeftBar and
- * classic pages); Guided is the assessment/pilot look and compliance workflow (guided
- * landing and pages). It is a per-user client-side preference: toggling re-renders the
- * shell/flow live, with no page reload and no route change.
+ * New interfaces are added as folders under `src/interfaces/` — see
+ * `apps/webapp/AGENTS.md`; there is no no-code creation UI.
  */
-import { Box, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import {
+    Box,
+    Chip,
+    FormControlLabel,
+    Radio,
+    RadioGroup,
+    Stack,
+    Typography,
+} from '@mui/material';
 import PaletteIcon from '@mui/icons-material/Palette';
-import { useUiMode } from '../context/UiModeContext';
-import type { UiMode } from '../lib/presentation';
+import { useInterface } from '../core/interfaces/InterfaceContext';
 
 export default function ViewInterfaceSection() {
-    const { mode, setMode } = useUiMode();
-
-    // ToggleButtonGroup passes `null` when the active button is clicked again; ignore that.
-    const onMode = (_: unknown, next: UiMode | null) => {
-        if (next) setMode(next);
-    };
+    const {
+        interface: activeInterface,
+        interfaces,
+        defaultInterface,
+        setInterface,
+    } = useInterface();
 
     return (
         <Box id="view-interface" sx={{ mt: 4 }}>
@@ -30,8 +37,10 @@ export default function ViewInterfaceSection() {
                 </Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Classic is the standard webapp and its flow; Guided is the assessment landing and
-                flow. Switching applies immediately and is your own preference.
+                Choose the interface for this browser. Switching applies immediately and is
+                your own preference. New interfaces are added as folders under{' '}
+                <code>src/interfaces/</code> and documented in{' '}
+                <code>apps/webapp/AGENTS.md</code>.
             </Typography>
 
             <Box>
@@ -40,19 +49,65 @@ export default function ViewInterfaceSection() {
                     variant="caption"
                     className="brand-mono"
                     color="text.secondary"
+                    sx={{ mb: 0.5 }}
                 >
-                    Mode
+                    Interface
                 </Typography>
-                <ToggleButtonGroup
-                    exclusive
-                    size="small"
-                    value={mode}
-                    onChange={onMode}
-                    aria-label="Interface mode"
+                <RadioGroup
+                    aria-label="Interface"
+                    value={activeInterface.id}
+                    onChange={(_, value) => setInterface(value)}
                 >
-                    <ToggleButton value="classic">Classic</ToggleButton>
-                    <ToggleButton value="guided">Guided</ToggleButton>
-                </ToggleButtonGroup>
+                    {interfaces.map((descriptor) => (
+                        <Box
+                            key={descriptor.id}
+                            sx={{
+                                border: '1px solid',
+                                borderColor:
+                                    descriptor.id === activeInterface.id
+                                        ? 'primary.main'
+                                        : 'divider',
+                                bgcolor: 'background.paper',
+                                px: 1.5,
+                                py: 1,
+                                mb: 1,
+                            }}
+                        >
+                            <FormControlLabel
+                                value={descriptor.id}
+                                control={<Radio size="small" />}
+                                sx={{ m: 0, alignItems: 'flex-start', width: '100%' }}
+                                label={
+                                    <Box>
+                                        <Stack direction="row" spacing={1} alignItems="center">
+                                            <Typography component="span" sx={{ fontWeight: 600 }}>
+                                                {descriptor.name}
+                                            </Typography>
+                                            {descriptor.id === defaultInterface.id && (
+                                                <Chip
+                                                    label="Default"
+                                                    size="small"
+                                                    variant="outlined"
+                                                    data-testid={`interface-default-${descriptor.id}`}
+                                                />
+                                            )}
+                                        </Stack>
+                                        {descriptor.description && (
+                                            <Typography
+                                                component="span"
+                                                variant="body2"
+                                                color="text.secondary"
+                                                sx={{ display: 'block', mt: 0.25 }}
+                                            >
+                                                {descriptor.description}
+                                            </Typography>
+                                        )}
+                                    </Box>
+                                }
+                            />
+                        </Box>
+                    ))}
+                </RadioGroup>
             </Box>
         </Box>
     );

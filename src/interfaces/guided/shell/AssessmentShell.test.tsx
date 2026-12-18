@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vite
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { InterfaceProvider } from '../../../core/interfaces/InterfaceContext';
+import { UI_INTERFACE_KEY } from '../../../core/interfaces/selection';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,7 +14,7 @@ const h = vi.hoisted(() => ({
     project: { projectName: 'demo' as string | null },
 }));
 
-vi.mock('../context/AuthContext', () => ({
+vi.mock('../../../context/AuthContext', () => ({
     useAuth: () => ({
         authenticated: h.auth.authenticated,
         username: h.auth.username,
@@ -22,7 +24,7 @@ vi.mock('../context/AuthContext', () => ({
     }),
 }));
 
-vi.mock('../context/ProjectContext', () => ({
+vi.mock('../../../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: 'p1',
         projectName: h.project.projectName,
@@ -50,8 +52,12 @@ let hasRendered = false;
 beforeEach(() => {
     h.auth = { authenticated: true, username: 'alice', roles: ['admin'] };
     h.project = { projectName: 'demo' };
+    vi.stubEnv('VITE_SHOW_CELERY_TASKS', 'true');
+    vi.stubEnv('VITE_AUTH_ENABLED', 'true');
     vi.stubEnv('VITE_KEYCLOAK_URL', 'http://localhost:8081');
     vi.stubEnv('VITE_KEYCLOAK_REALM', 'aisc');
+    window.localStorage.clear();
+    window.localStorage.setItem(UI_INTERFACE_KEY, 'guided');
     hasRendered = false;
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -70,9 +76,11 @@ async function render(path = '/projects/demo/overview') {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={[path]}>
-                <AssessmentShell>
-                    <div data-testid="page">page-content</div>
-                </AssessmentShell>
+                <InterfaceProvider>
+                    <AssessmentShell>
+                        <div data-testid="page">page-content</div>
+                    </AssessmentShell>
+                </InterfaceProvider>
             </MemoryRouter>,
         );
     });

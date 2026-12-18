@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 const SRC = join(__dirname, '..');
 /** where the catalogue is opened today; a new site must be a deliberate change */
 const OPENING_PAGES = [
+    'interfaces/guided/pages/AssessmentChecklists.tsx',
     'pages/CataloguePage.tsx',
     'pages/ChecklistsPage.tsx',
     'pages/Plugins.tsx',
@@ -58,7 +59,7 @@ describe('the catalogue surface', () => {
         const routes = files.filter((f) =>
             /path:\s*['"`]\/projects\/:project_name\/catalogue['"`]/.test(f.body),
         );
-        expect(paths(routes)).toEqual(['MyApp.tsx']);
+        expect(paths(routes)).toEqual(['core/routes/defs.ts']);
     });
 
     it('implements the exploration UI in exactly one component', () => {

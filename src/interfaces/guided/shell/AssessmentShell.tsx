@@ -1,8 +1,8 @@
 /**
  * AssessmentShell — the assessment launcher chrome: a branded sticky topbar with a role-aware Manage menu.
  *
- * Rendered when `uiProfile === 'assessment'`. Provides the chrome only; the route table lives in `MyApp`
- * and is passed as `children`, so the same routes render under whichever shell is selected. There is
+ * Owned by the guided interface. Provides the chrome only; the one shared route tree is passed as
+ * `children`, so the same routes render under whichever shell is selected. There is
  * no permanent left sidebar — the project landing is the primary navigation, and the Manage menu
  * reaches the project's management pages.
  *
@@ -12,15 +12,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import { useAuth } from '../context/AuthContext';
-import { useProject } from '../context/ProjectContext';
-import LeftBar from './LeftBar';
-import { isEmbeddedArea } from '../lib/embeddedArea';
-import { keycloakAccountUrl } from '../auth/keycloakAccount';
+import { useAuth } from '../../../context/AuthContext';
+import { useProject } from '../../../context/ProjectContext';
+import LeftBar from '../../../components/LeftBar';
+import { useInterface } from '../../../core/interfaces/InterfaceContext';
+import { keycloakAccountUrl } from '../../../auth/keycloakAccount';
 import './AssessmentShell.css';
 
-const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
-const SHOW_CELERY_TASKS = String(import.meta.env.VITE_SHOW_CELERY_TASKS).toLowerCase() === 'true';
 
 function Chevron() {
     return (
@@ -206,6 +204,8 @@ function guidedNavigation(pathname: string, base: string): GuidedNav | null {
 }
 
 export default function AssessmentShell({ children }: { children: React.ReactNode }) {
+    const AUTH_ENABLED = String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
+    const SHOW_CELERY_TASKS = String(import.meta.env.VITE_SHOW_CELERY_TASKS).toLowerCase() === 'true';
     const location = useLocation();
     const navigate = useNavigate();
     const { projectName, setProjectUUID, setProjectName } = useProject();
@@ -213,7 +213,8 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
 
     const isRoot = location.pathname === '/';
     const inProject = Boolean(projectName) && !isRoot;
-    const embeddedArea = isEmbeddedArea(location.pathname);
+    const { isEmbedded } = useInterface();
+    const embeddedArea = isEmbedded(location.pathname);
     const base = projectName ? `/projects/${projectName}` : null;
     const crumbs = inProject && base ? guidedNavigation(location.pathname, base) : null;
 

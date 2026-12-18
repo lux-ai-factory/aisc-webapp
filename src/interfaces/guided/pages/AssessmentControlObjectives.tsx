@@ -13,18 +13,14 @@
  */
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import { useUiMode } from '../context/UiModeContext';
-import ControlObjectivesPage from './ControlObjectivesPage';
-import AssessmentControlAssessments from '../components/assessment/AssessmentControlAssessments';
-import AssessmentObjectiveCatalogue from '../components/assessment/AssessmentObjectiveCatalogue';
-import AssessmentObjectiveSets from '../components/assessment/AssessmentObjectiveSets';
-import AssessmentObjectiveProfiles from '../components/assessment/AssessmentObjectiveProfiles';
-import { ControlObjectivesSidenav } from '../components/assessment/controlObjectivesUi';
+import AssessmentControlAssessments from '../../../components/assessment/AssessmentControlAssessments';
+import AssessmentObjectiveCatalogue from '../../../components/assessment/AssessmentObjectiveCatalogue';
+import AssessmentObjectiveSets from '../../../components/assessment/AssessmentObjectiveSets';
+import AssessmentObjectiveProfiles from '../../../components/assessment/AssessmentObjectiveProfiles';
+import { ControlObjectivesSidenav } from '../../../components/assessment/controlObjectivesUi';
 
 function Frame({ sub, children }: { sub: string; children: ReactNode }) {
-    const { assessmentShell } = useUiMode();
     const { project_name } = useParams<{ project_name: string }>();
-    if (!assessmentShell) return <ControlObjectivesPage />;
     const base = `/projects/${project_name ?? ''}/control-objectives`;
     return (
         <div className="assessment-qual-page assessment-co-page">

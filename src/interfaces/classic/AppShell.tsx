@@ -1,8 +1,8 @@
 /**
  * AppShell — the default webapp chrome (permanent left drawer under the TopBar).
  *
- * Rendered when `uiProfile === 'app'`. Provides the chrome only; the route table lives in
- * `MyApp` and is passed as `children`, so the same routes render under whichever shell is selected.
+ * Owned by the classic interface. Provides the chrome only; the one shared
+ * route tree is passed as `children`.
  */
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
@@ -11,8 +11,8 @@ import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
-import LeftBar from './LeftBar';
-import TopBar from './TopBar';
+import LeftBar from '../../components/LeftBar';
+import TopBar from '../../components/TopBar';
 
 /** Width of the left drawer in pixels (expanded / collapsed) */
 const drawerWidth = 320;

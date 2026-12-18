@@ -13,9 +13,7 @@ import Grid from '@mui/material/Grid2';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useProject } from '../context/ProjectContext';
-import { useUiMode } from '../context/UiModeContext';
 import CatalogueExploreDialog from '../components/CatalogueExploreDialog';
-import AssessmentChecklists from '../components/assessment/AssessmentChecklists';
 import AppCard from '../components/AppCard';
 import SideDrawer from '../components/SideDrawer';
 import { useCatalogue, useInstalledChecklists, useProjectDimensions } from '../lib/cache';
@@ -567,10 +565,7 @@ function ClassicChecklistsPage() {
     );
 }
 
-/** Guided mode gets the inline assessment-look checklist experience; the classic
- *  app profile keeps the MUI page + right SideDrawer unchanged. */
+/** Classic checklist library/detail page (interfaces may override this route). */
 export default function ChecklistsPage() {
-    const { assessmentShell } = useUiMode();
-    if (assessmentShell) return <AssessmentChecklists />;
     return <ClassicChecklistsPage />;
 }

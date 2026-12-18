@@ -9,11 +9,11 @@ import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import ChecklistsPage from '../../pages/ChecklistsPage';
+import AssessmentChecklists from './AssessmentChecklists';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock('../../context/ProjectContext', () => ({
+vi.mock('../../../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: 'p1',
         setProjectUUID: () => {},
@@ -22,18 +22,6 @@ vi.mock('../../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
-    }),
-}));
-
-vi.mock('../../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: 'guided',
-        uiProfile: 'assessment',
-        assessmentMode: 'compliance',
-        assessmentShell: true,
-        complianceFlow: true,
-        projectId: 'p1',
-        setMode: () => {},
     }),
 }));
 
@@ -255,11 +243,11 @@ async function renderAt(path: string) {
                     <Routes>
                         <Route
                             path="/projects/:project_name/checklists"
-                            element={<ChecklistsPage />}
+                            element={<AssessmentChecklists />}
                         />
                         <Route
                             path="/projects/:project_name/checklists/:checklist_pid"
-                            element={<ChecklistsPage />}
+                            element={<AssessmentChecklists />}
                         />
                     </Routes>
                 </MemoryRouter>

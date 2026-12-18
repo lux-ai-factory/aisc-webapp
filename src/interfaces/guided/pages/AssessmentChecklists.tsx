@@ -11,14 +11,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useProject } from '../../context/ProjectContext';
-import CatalogueExploreDialog from '../CatalogueExploreDialog';
+import { useProject } from '../../../context/ProjectContext';
+import CatalogueExploreDialog from '../../../components/CatalogueExploreDialog';
 import {
     CHECKLIST_LIBRARY_QUERY_KEY,
     useCatalogue,
     useInstalledChecklists,
     useProjectDimensions,
-} from '../../lib/cache';
+} from '../../../lib/cache';
 import {
     SCORE_LABELS,
     checklistChipColor,
@@ -36,7 +36,7 @@ import {
     type ChecklistQuestion,
     type ChecklistSubmission,
     type InstalledChecklist,
-} from '../../lib/checklists';
+} from '../../../lib/checklists';
 import {
     AssessmentButton,
     AssessmentCarouselNav,
@@ -47,7 +47,7 @@ import {
     AssessmentMaturityScale,
     AssessmentTextArea,
     AssessmentTextInput,
-} from './AssessmentForm';
+} from '../../../components/assessment/AssessmentForm';
 
 function isDraftSubmission(sub: ChecklistSubmission | null | undefined): boolean {
     return Boolean(sub && (sub.status ?? '').toLowerCase() === 'draft');

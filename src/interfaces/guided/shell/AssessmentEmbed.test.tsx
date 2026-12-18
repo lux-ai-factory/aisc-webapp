@@ -3,15 +3,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { InterfaceProvider } from '../../../core/interfaces/InterfaceContext';
+import { UI_INTERFACE_KEY } from '../../../core/interfaces/selection';
 
 import AssessmentShell from './AssessmentShell';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock('../context/AuthContext', () => ({
+vi.mock('../../../context/AuthContext', () => ({
     useAuth: () => ({ authenticated: true, username: 'alice', roles: ['admin'], login: () => {}, logout: () => {} }),
 }));
-vi.mock('../context/ProjectContext', () => ({
+vi.mock('../../../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: 'p1',
         projectName: 'demo',
@@ -27,6 +29,8 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem(UI_INTERFACE_KEY, 'guided');
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -42,9 +46,11 @@ async function render(path: string) {
     await act(async () => {
         root.render(
             <MemoryRouter key={path} initialEntries={[path]}>
-                <AssessmentShell>
-                    <div data-testid="page">page-content</div>
-                </AssessmentShell>
+                <InterfaceProvider>
+                    <AssessmentShell>
+                        <div data-testid="page">page-content</div>
+                    </AssessmentShell>
+                </InterfaceProvider>
             </MemoryRouter>,
         );
     });

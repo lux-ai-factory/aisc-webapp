@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import AppDialog from '../components/AppDialog';
+import AppDialog from '../../../components/AppDialog';
 import ReportSettings, {
     DEFAULT_LOGO_LIMIT,
     FONT_CHOICES,
     MARKING_CHOICES,
     type ReportSettingsDraft,
-} from '../components/ReportSettings';
-import { useProject } from '../context/ProjectContext';
+} from '../../../components/ReportSettings';
+import { useProject } from '../../../context/ProjectContext';
 import {
     cleanSections,
     createReportLayout,
@@ -43,9 +43,9 @@ import {
     type ReportLook,
     type ReportLookPayload,
     type ReportSettingsPayload,
-} from '../lib/report';
-import type { SystemVersion } from '../lib/qualification';
-import { listAllRuns, type SandboxRun } from '../lib/sandbox';
+} from '../../../lib/report';
+import type { SystemVersion } from '../../../lib/qualification';
+import { listAllRuns, type SandboxRun } from '../../../lib/sandbox';
 import './GuidedReportPage.css';
 
 interface DraftLayout {

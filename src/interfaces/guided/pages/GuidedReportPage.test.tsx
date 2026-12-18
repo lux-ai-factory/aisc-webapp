@@ -3,11 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
-import ReportPage from './ReportPage';
+import GuidedReportPage from './GuidedReportPage';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock('../context/ProjectContext', () => ({
+vi.mock('../../../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: 'p1',
         setProjectUUID: () => {},
@@ -16,18 +16,6 @@ vi.mock('../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
-    }),
-}));
-
-vi.mock('../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: 'guided',
-        uiProfile: 'assessment',
-        assessmentMode: 'compliance',
-        assessmentShell: true,
-        complianceFlow: true,
-        projectId: 'p1',
-        setMode: () => {},
     }),
 }));
 
@@ -299,7 +287,7 @@ async function flush(times = 3) {
 
 async function renderPage() {
     await act(async () => {
-        root.render(<ReportPage />);
+        root.render(<GuidedReportPage />);
     });
     await flush(4);
 }

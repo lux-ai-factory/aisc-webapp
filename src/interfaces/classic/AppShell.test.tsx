@@ -9,8 +9,8 @@ import AppShell from './AppShell';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 // The chrome's own bar/sidebar are not under test; stub them to markers.
-vi.mock('./TopBar', () => ({ default: () => <div data-testid="topbar" /> }));
-vi.mock('./LeftBar', () => ({ default: () => <div data-testid="leftbar" /> }));
+vi.mock('../../components/TopBar', () => ({ default: () => <div data-testid="topbar" /> }));
+vi.mock('../../components/LeftBar', () => ({ default: () => <div data-testid="leftbar" /> }));
 
 let container: HTMLElement;
 let root: Root;

@@ -14,8 +14,6 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
 import { useProject } from '../context/ProjectContext';
-import { useUiMode } from '../context/UiModeContext';
-import GuidedReportPage from './GuidedReportPage';
 import AppDialog from '../components/AppDialog';
 import AppCard from '../components/AppCard';
 import ReportSettings, { ReportSettingsDraft } from '../components/ReportSettings';
@@ -969,8 +967,7 @@ function ClassicReportPage() {
     );
 }
 
-/** Report route: the guided composer in the assessment profile, the existing classic page otherwise. */
+/** Report route: the shared classic report page (interfaces may override this route). */
 export default function ReportPage() {
-    const { assessmentShell } = useUiMode();
-    return assessmentShell ? <GuidedReportPage /> : <ClassicReportPage />;
+    return <ClassicReportPage />;
 }

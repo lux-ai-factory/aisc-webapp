@@ -14,7 +14,7 @@ import { createTheme, ThemeProvider } from '@mui/material/styles'
 import { BrowserRouter } from 'react-router-dom'
 import { ProjectProvider } from './context/ProjectContext.tsx'
 import { AuthProvider } from './context/AuthContext.tsx'
-import { UiModeProvider } from './context/UiModeContext.tsx'
+import { InterfaceProvider } from './core/interfaces/InterfaceContext.tsx'
 import { PluginInstallProvider } from './pluginCatalogue/PluginInstallContext.tsx'
 import {Toaster} from "react-hot-toast";
 
@@ -43,12 +43,12 @@ createRoot(document.getElementById('root')!).render(
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
               <ProjectProvider>
-                <UiModeProvider>
+                <InterfaceProvider>
                   <PluginInstallProvider>
                     <MyApp />
                     <Toaster />
                   </PluginInstallProvider>
-                </UiModeProvider>
+                </InterfaceProvider>
               </ProjectProvider>
             </AuthProvider>
           </QueryClientProvider>

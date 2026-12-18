@@ -612,13 +612,13 @@ describe('ReportPage', () => {
     });
 });
 
-describe('ReportPage mode switch', () => {
-    it('renders the guided report composer directly when assessmentShell is active', async () => {
+describe('ReportPage interface composition', () => {
+    it('is the classic page; the guided interface supplies the report-route override', async () => {
+        const { default: guided } = await import('../interfaces/guided');
+        expect(guided.pages['project-report']).toBeTruthy();
         ui.assessmentShell = true;
         await renderPage();
-        expect(document.querySelector('[data-testid="guided-report-page"]')).toBeTruthy();
-        expect(document.body.textContent ?? '').toContain('Step 4 · Report');
-        expect(document.querySelector('.assessment-embed')).toBeNull();
-        expect(document.querySelector('.leftbar-embedded')).toBeNull();
+        expect(document.querySelector('[data-testid="guided-report-page"]')).toBeNull();
+        expect(document.body.textContent ?? '').toContain('Report');
     });
 });

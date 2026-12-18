@@ -36,11 +36,14 @@ vi.mock('./context/ProjectContext', () => ({
 }));
 
 // The chrome is not under test here; render it as a passthrough so Routes mount.
-vi.mock('./components/AppShell', () => ({
+vi.mock('./interfaces/classic/AppShell', () => ({
     default: ({ children }: { children: React.ReactNode }) => <div data-testid="current-shell">{children}</div>,
 }));
-vi.mock('./components/AssessmentShell', () => ({
+vi.mock('./interfaces/guided/shell/AssessmentShell', () => ({
     default: ({ children }: { children: React.ReactNode }) => <div data-testid="assessment-shell">{children}</div>,
+}));
+vi.mock('./interfaces/guided/pages/GuidedReportPage', () => ({
+    default: () => <div data-testid="guided-report-page">guided report composer</div>,
 }));
 
 let container: HTMLElement;
@@ -99,5 +102,12 @@ describe('MyApp — assessment-flow pages get the assessment scope', () => {
         await render('/projects/demo/logs');
         expect(document.querySelector('[data-testid="current-shell"]')).toBeTruthy();
         expect(document.querySelector('.assessment-page')).toBeNull();
+    });
+
+    it('resolves a route through the active interface page override (guided report)', async () => {
+        window.localStorage.setItem('aisc.uiInterface.v1', 'guided');
+        await render('/projects/demo/report');
+        expect(document.querySelector('[data-testid="assessment-shell"]')).toBeTruthy();
+        expect(document.querySelector('[data-testid="guided-report-page"]')).toBeTruthy();
     });
 });

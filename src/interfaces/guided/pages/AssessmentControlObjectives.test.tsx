@@ -17,9 +17,7 @@ import {
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ui = vi.hoisted(() => ({ assessmentShell: true }));
-
-vi.mock('../context/ProjectContext', () => ({
+vi.mock('../../../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: 'p1',
         setProjectUUID: () => {},
@@ -28,18 +26,6 @@ vi.mock('../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
-    }),
-}));
-
-vi.mock('../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: ui.assessmentShell ? 'guided' : 'classic',
-        uiProfile: ui.assessmentShell ? 'assessment' : 'app',
-        assessmentMode: ui.assessmentShell ? 'compliance' : 'runner',
-        assessmentShell: ui.assessmentShell,
-        complianceFlow: ui.assessmentShell,
-        projectId: 'p1',
-        setMode: () => {},
     }),
 }));
 
@@ -592,7 +578,6 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
-    ui.assessmentShell = true;
     resetState();
     nextId = 3;
     if (!('ResizeObserver' in globalThis)) {
@@ -761,15 +746,6 @@ describe('Assessment control objectives — frame and navigation', () => {
         }
     });
 
-    it('renders the existing app-profile page unchanged without the new sidenav', async () => {
-        ui.assessmentShell = false;
-        await mount('assessments');
-        expect(document.querySelector('.assessment-co-nav')).toBeNull();
-        expect(document.querySelector('.assessment-section-nav')).toBeNull();
-        expect(document.querySelector('.assessment-page')).toBeNull();
-        expect(bodyText()).toContain('Control objectives');
-        expect(bodyText()).toContain('Explore catalogue');
-    });
 });
 
 describe('Assessment control objectives — Assessments workbench', () => {
