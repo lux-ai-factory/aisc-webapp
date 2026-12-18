@@ -74,9 +74,9 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderPage() {
+async function renderPage(presentation: 'app' | 'assessment' = 'app') {
     await act(async () => {
-        root.render(<RiskRegister pid="p1" />);
+        root.render(<RiskRegister pid="p1" presentation={presentation} />);
     });
     for (let i = 0; i < 30; i++) {
         if ((document.body.textContent ?? '').includes('Poisoned training data')) return;
@@ -94,6 +94,17 @@ function riskCard(): HTMLElement {
 }
 
 describe('RiskRegister', () => {
+    it('renders the assessment table when presentation="assessment" and cards otherwise', async () => {
+        await renderPage('assessment');
+        expect(document.querySelector('table.assessment-risk-table')).toBeTruthy();
+        expect(riskCard()).toBeUndefined();
+        await act(async () => root.unmount());
+        root = createRoot(container);
+        await renderPage('app');
+        expect(document.querySelector('table.assessment-risk-table')).toBeNull();
+        expect(riskCard()).toBeTruthy();
+    });
+
     it('renders the register with the risks rated by the assessor', async () => {
         await renderPage();
         const text = document.body.textContent ?? '';

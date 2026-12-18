@@ -1,22 +1,17 @@
 /**
- * ComponentsModeNotice — the compliance-mode pointer on the components view.
- *
- * In `compliance` mode components are declared from the AI card (step 1, Qualify); the Manage
- * components view is read-mostly, so it points back to the AI card. In `runner` mode it renders
- * nothing (the direct add-components flow is the entry point). Presentation only.
+ * ComponentsModeNotice — the optional pointer on the components view (rendered by an
+ * interface-owned presentation, never by a global mode read).
  */
 import { Box, Typography } from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { Link } from 'react-router-dom';
 
 import { useProject } from '../context/ProjectContext';
-import { useUiMode } from '../context/UiModeContext';
 
-export default function ComponentsModeNotice() {
-    const { complianceFlow } = useUiMode();
+export default function ComponentsModeNotice({ show = false }: { show?: boolean }) {
     const { projectName } = useProject();
 
-    if (!complianceFlow) return null;
+    if (!show) return null;
 
     return (
         <Box

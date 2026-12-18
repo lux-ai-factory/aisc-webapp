@@ -210,8 +210,3 @@ export function applyInterfaceAttributes(descriptor: InterfaceDescriptor): void 
     }
 }
 
-export const interfaceAssessmentShell = (descriptor: InterfaceDescriptor): boolean =>
-    descriptor.look.profile === "assessment";
-
-export const interfaceComplianceFlow = (descriptor: InterfaceDescriptor): boolean =>
-    (descriptor.look.assessmentMode ?? "runner") === "compliance";

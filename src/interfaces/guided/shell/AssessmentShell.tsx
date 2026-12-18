@@ -16,6 +16,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { useProject } from '../../../context/ProjectContext';
 import LeftBar from '../../../components/LeftBar';
 import { useInterface } from '../../../core/interfaces/InterfaceContext';
+import { filterInterfaceNavigation } from '../../../core/interfaces/navigation';
+import InterfaceNavExtras from '../../../core/InterfaceNavExtras';
 import { keycloakAccountUrl } from '../../../auth/keycloakAccount';
 import './AssessmentShell.css';
 
@@ -213,7 +215,7 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
 
     const isRoot = location.pathname === '/';
     const inProject = Boolean(projectName) && !isRoot;
-    const { isEmbedded } = useInterface();
+    const { isEmbedded, navigation } = useInterface();
     const embeddedArea = isEmbedded(location.pathname);
     const base = projectName ? `/projects/${projectName}` : null;
     const crumbs = inProject && base ? guidedNavigation(location.pathname, base) : null;
@@ -221,6 +223,10 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
     // Same admin gate the standard shell uses (realm role `admin`, or auth disabled).
     const isAdmin = roles.includes('admin') || !AUTH_ENABLED;
     const showMonitoring = SHOW_CELERY_TASKS && isAdmin;
+    const extraNavigation = filterInterfaceNavigation(navigation, {
+        embedded: false,
+        showMonitoring,
+    });
 
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDetailsElement>(null);
@@ -349,6 +355,11 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                                     My account
                                 </a>
                             )}
+                            <InterfaceNavExtras
+                                entries={extraNavigation}
+                                variant="menu"
+                                onNavigate={closeMenu}
+                            />
                         </div>
                     </details>
                 )}

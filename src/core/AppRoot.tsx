@@ -12,11 +12,10 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import NotFound from "../pages/NotFound";
 import PluginInstallDialog from "../components/PluginInstallDialog";
 import ProtocolRegisterPrompt from "../components/ProtocolRegisterPrompt";
-import AssessmentPage from "../components/AssessmentPage";
 import { useAuth } from "../context/AuthContext";
 import { useInterface } from "./interfaces/InterfaceContext";
 import ProjectContextWrapper from "./routes/ProjectContextWrapper";
-import { ROUTES, resolveRoutePage } from "./routes/registry";
+import { resolveRoutePage, routesFor } from "./routes/registry";
 import "../App.css";
 
 const SHOW_CELERY_TASKS =
@@ -28,27 +27,30 @@ const AUTH_ENABLED =
 export default function AppRoot() {
     const { roles } = useAuth();
     const { interface: activeInterface } = useInterface();
+    const PageScope = activeInterface.pageScope;
 
     const showMonitoring =
         SHOW_CELERY_TASKS && (roles.includes("admin") || !AUTH_ENABLED);
 
     const routes = (
         <Routes>
-            {ROUTES.filter((route) => !route.monitoring || showMonitoring).map((route) => {
-                const Page = resolveRoutePage(route, activeInterface);
-                let element = route.redirectTo ? (
-                    <Navigate to={route.redirectTo} replace />
-                ) : Page ? (
-                    <Page />
-                ) : null;
-                if (route.assessmentPage) {
-                    element = <AssessmentPage>{element}</AssessmentPage>;
-                }
-                if (route.projectScoped) {
-                    element = <ProjectContextWrapper>{element}</ProjectContextWrapper>;
-                }
-                return <Route key={route.id} path={route.path} element={element} />;
-            })}
+            {routesFor(activeInterface)
+                .filter((route) => !route.monitoring || showMonitoring)
+                .map((route) => {
+                    const Page = resolveRoutePage(route, activeInterface);
+                    let element = route.redirectTo ? (
+                        <Navigate to={route.redirectTo} replace />
+                    ) : Page ? (
+                        <Page />
+                    ) : null;
+                    if (route.assessmentPage && PageScope) {
+                        element = <PageScope>{element}</PageScope>;
+                    }
+                    if (route.projectScoped) {
+                        element = <ProjectContextWrapper>{element}</ProjectContextWrapper>;
+                    }
+                    return <Route key={route.id} path={route.path} element={element} />;
+                })}
             <Route path="/receiver" element={<Navigate to="/" replace />} />
             <Route path="/protocol-receiver" element={<Navigate to="/" replace />} />
             <Route path="*" element={<NotFound />} />

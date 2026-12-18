@@ -12,7 +12,6 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
-import { useUiMode } from "../context/UiModeContext";
 import ComponentsModeNotice from "./ComponentsModeNotice";
 import {
     AdapterOption, AdapterInputManifest, AdapterProtocol, adaptersFromCatalogue,
@@ -1088,9 +1087,13 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
     );
 }
 
-export default function AISystemSettings() {
+export default function AISystemSettings({
+    presentation = 'app',
+}: {
+    presentation?: 'app' | 'assessment';
+} = {}) {
     const { projectUUID, fileUploadingPids, addFileUploadingPid, removeFileUploadingPid } = useProject();
-    const { complianceFlow, assessmentShell } = useUiMode();
+    const assessmentPresentation = presentation === 'assessment';
     const [systemInfo, setSystemInfo] = useState<{ pid: string; name: string } | null>(null);
     const [components, setComponents] = useState<AIComponent[]>([]);
     const [loading, setLoading] = useState(true);
@@ -1875,15 +1878,15 @@ export default function AISystemSettings() {
         <Box>
             <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 6, mb: 1 }}>
                 <Box>
-                    <Typography component="h3" variant="h5" gutterBottom sx={{ mb: 0 }}>{assessmentShell ? 'System and components' : 'AI System'}</Typography>
+                    <Typography component="h3" variant="h5" gutterBottom sx={{ mb: 0 }}>{assessmentPresentation ? 'System and components' : 'AI System'}</Typography>
                     <Typography variant="body1" sx={{ mt: 1 }}>
                         The assessed AI product/system and its components.
                     </Typography>
                 </Box>
-                <Button variant={complianceFlow ? "outlined" : "contained"} startIcon={<AddIcon />} onClick={openDialog} className={complianceFlow ? undefined : "gradient-btn"}>Add component</Button>
+                <Button variant={assessmentPresentation ? "outlined" : "contained"} startIcon={<AddIcon />} onClick={openDialog} className={assessmentPresentation ? undefined : "gradient-btn"}>Add component</Button>
             </Box>
 
-            <ComponentsModeNotice />
+            <ComponentsModeNotice show={assessmentPresentation} />
             <Card variant="outlined" className="gradient-card" sx={{ mb: 2 }}>
                 <CardContent>
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
@@ -1898,7 +1901,7 @@ export default function AISystemSettings() {
             </Card>
 
             {components.length === 0 ? (
-                <Typography color="text.secondary">{complianceFlow ? 'No components yet. Declare them from the AI card in step 1 (Qualify).' : 'No components yet. Add one to get started.'}</Typography>
+                <Typography color="text.secondary">{assessmentPresentation ? 'No components yet. Declare them from the AI card in step 1 (Qualify).' : 'No components yet. Add one to get started.'}</Typography>
             ) : (
                 <Grid container spacing={2}>
                     {components.map((c) => {

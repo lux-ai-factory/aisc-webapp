@@ -2,10 +2,8 @@
  * InterfaceProvider / useInterface — the live source of the active Interface.
  *
  * Exposes the interface descriptor, all registered interfaces, the deployment
- * default and `setInterface` (persists client-side and re-renders live with no
- * reload/route change). It also exposes the derived presentation facade used
- * by shared components (`uiProfile`, `assessmentMode`, `assessmentShell`,
- * `complianceFlow`, `mode`) plus route presentation (`isEmbedded`).
+ * default, `setInterface` (persists client-side and re-renders live with no
+ * reload/route change), embedded route presentation and resolved navigation.
  */
 import {
     createContext,
@@ -18,6 +16,7 @@ import {
 } from "react";
 import { useProject } from "../../context/ProjectContext";
 import { routeIdForPathname } from "../routes/matcher";
+import { resolveInterfaceNavigation } from "./navigation";
 import {
     getDefaultInterfaceRegistry,
     type InterfaceRegistry,
@@ -25,12 +24,10 @@ import {
 import {
     applyInterfaceAttributes,
     hasStoredInterfacePreference,
-    interfaceAssessmentShell,
-    interfaceComplianceFlow,
     normalizeInterfaceId,
     persistInterfaceId,
 } from "./selection";
-import type { InterfaceDescriptor } from "./types";
+import type { InterfaceDescriptor, ResolvedInterfaceNavEntry } from "./types";
 
 export type InterfaceContextType = {
     /** The active interface descriptor. */
@@ -43,20 +40,19 @@ export type InterfaceContextType = {
     setInterface: (id: string) => void;
     /** True when the active interface presents `pathname` inside its embedded workspace. */
     isEmbedded: (pathname: string) => boolean;
-    /** Derived compatibility facade. */
-    mode: string;
-    uiProfile: string;
-    assessmentMode: string;
-    assessmentShell: boolean;
-    complianceFlow: boolean;
+    /** Interface-contributed navigation entries resolved for the current project. */
+    navigation: ResolvedInterfaceNavEntry[];
+    /** Current project id (pid), if any. */
     projectId: string | null;
+    /** Current project name, if any (used to resolve projectPath navigation). */
+    projectName: string | null;
 };
 
 const InterfaceContext = createContext<InterfaceContextType | undefined>(undefined);
 
 function isEmbeddedFor(descriptor: InterfaceDescriptor, pathname: string): boolean {
     if (!descriptor.embeddedRoutes || descriptor.embeddedRoutes.length === 0) return false;
-    const routeId = routeIdForPathname(pathname);
+    const routeId = routeIdForPathname(pathname, descriptor);
     return Boolean(routeId && descriptor.embeddedRoutes.includes(routeId));
 }
 
@@ -64,22 +60,18 @@ function contextValue(
     descriptor: InterfaceDescriptor,
     registry: InterfaceRegistry,
     projectId: string | null,
+    projectName: string | null,
     setInterface: (id: string) => void,
 ): InterfaceContextType {
-    const uiProfile = descriptor.look.profile;
-    const assessmentMode = descriptor.look.assessmentMode ?? "runner";
     return {
         interface: descriptor,
         interfaces: registry.list(),
         defaultInterface: registry.defaultDescriptor(),
         setInterface,
         isEmbedded: (pathname) => isEmbeddedFor(descriptor, pathname),
-        mode: descriptor.id,
-        uiProfile,
-        assessmentMode,
-        assessmentShell: interfaceAssessmentShell(descriptor),
-        complianceFlow: interfaceComplianceFlow(descriptor),
+        navigation: resolveInterfaceNavigation(descriptor, projectName),
         projectId,
+        projectName,
     };
 }
 
@@ -94,10 +86,14 @@ export function InterfaceProvider({
     const activeRegistry = registry ?? getDefaultInterfaceRegistry();
     // ProjectContext may be absent in isolated component tests; tolerate it.
     let projectUUID: string | null = null;
+    let projectName: string | null = null;
     try {
-        projectUUID = useProject().projectUUID;
+        const project = useProject();
+        projectUUID = project.projectUUID;
+        projectName = project.projectName;
     } catch {
         projectUUID = null;
+        projectName = null;
     }
 
     const [interfaceId, setInterfaceIdState] = useState<string>(() =>
@@ -128,8 +124,8 @@ export function InterfaceProvider({
     );
 
     const value = useMemo(
-        () => contextValue(active, activeRegistry, projectUUID, setInterface),
-        [active, activeRegistry, projectUUID, setInterface],
+        () => contextValue(active, activeRegistry, projectUUID, projectName, setInterface),
+        [active, activeRegistry, projectUUID, projectName, setInterface],
     );
 
     return (
@@ -145,5 +141,5 @@ export function useInterface(): InterfaceContextType {
     // Standalone render fallback: the deployment default interface.
     const defaultRegistry = getDefaultInterfaceRegistry();
     const fallback = defaultRegistry.defaultDescriptor();
-    return contextValue(fallback, defaultRegistry, null, () => {});
+    return contextValue(fallback, defaultRegistry, null, null, () => {});
 }

@@ -16,7 +16,6 @@ import toast from 'react-hot-toast';
 import AppDialog from './AppDialog';
 import AppCard from './AppCard';
 import VersionSelect from './VersionSelect';
-import { useUiMode } from '../context/UiModeContext';
 import '../styles/common.css';
 import {
     addRiskMapping,
@@ -54,11 +53,13 @@ const toNumber = (v: string) => (v === '' ? null : Number(v));
 export default function RiskRegisterSection({
     pid,
     onChanged,
+    presentation = 'app',
 }: {
     pid: string;
     onChanged?: () => void;
+    presentation?: 'app' | 'assessment';
 }) {
-    const { assessmentShell } = useUiMode();
+    const assessmentPresentation = presentation === 'assessment';
     const [risks, setRisks] = useState<ObjectiveRisk[] | null>(null);
     const [mappings, setMappings] = useState<ObjectiveMapping[]>([]);
     const [catalogue, setCatalogue] = useState<ObjectiveCatalogueItem[]>([]);
@@ -284,7 +285,7 @@ export default function RiskRegisterSection({
                     impact × likelihood (1–5), and ratings drive the control
                     objectives&apos; scores.
                 </Typography>
-            ) : assessmentShell ? (
+            ) : assessmentPresentation ? (
                 <table className="assessment-risk-table">
                     <thead>
                         <tr>

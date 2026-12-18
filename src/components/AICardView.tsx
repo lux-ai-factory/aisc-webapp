@@ -144,12 +144,14 @@ export default function AICardView({
     vocab,
     onPatchNode,
     staged,
+    presentation = 'app',
 }: {
     card: AICardSource | null;
     editable?: boolean;
     vocab?: Record<string, string[]>;
     onPatchNode?: (nodeId: string, change: Record<string, Json>) => Promise<void>;
     staged?: Record<string, Record<string, Json>>;
+    presentation?: 'app' | 'assessment';
 }) {
     const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
     const [patchBusy, setPatchBusy] = useState(false);
@@ -304,6 +306,7 @@ export default function AICardView({
                 <NodeEditorDialog
                     key={editingNode.id}
                     node={editingNode}
+                    presentation={presentation}
                     vocab={vocab ?? {}}
                     busy={patchBusy}
                     error={patchError}

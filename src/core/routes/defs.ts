@@ -3,6 +3,8 @@
  * any interface. Interfaces override pages by route id; path/wrapper/auth
  * gating stays here (I4: one app graph).
  */
+import type { InterfaceDescriptor, InterfaceExtraRoute } from "../interfaces/types";
+
 export interface RouteDef {
     id: string;
     name: string;
@@ -167,3 +169,21 @@ export const ROUTE_DEFS: RouteDef[] = [
         assessmentPage: true,
     },
 ];
+
+/** An interface's extra routes as RouteDef metadata (without page components). */
+export function interfaceRouteDefs(descriptor: InterfaceDescriptor): RouteDef[] {
+    return (descriptor.routes ?? []).map((route: InterfaceExtraRoute) => ({
+        id: route.id,
+        name: route.name ?? route.id,
+        path: route.path,
+        projectScoped: route.projectScoped,
+        assessmentPage: route.assessmentPage,
+        monitoring: route.monitoring,
+        redirectTo: route.redirectTo,
+    }));
+}
+
+/** The core route defs plus the active interface's extra routes. */
+export function routeDefsFor(descriptor?: InterfaceDescriptor | null): RouteDef[] {
+    return descriptor ? [...ROUTE_DEFS, ...interfaceRouteDefs(descriptor)] : ROUTE_DEFS;
+}

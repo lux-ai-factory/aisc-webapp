@@ -14,7 +14,6 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
 import { useProject } from '../context/ProjectContext';
-import { useUiMode } from '../context/UiModeContext';
 import SideDrawer from '../components/SideDrawer';
 import AppDialog from '../components/AppDialog';
 import AppCard from '../components/AppCard';
@@ -792,9 +791,13 @@ function specByKey(list: FormFieldSpec[], key: string): FormFieldSpec | undefine
     return list.find((f) => f.key === key);
 }
 
-export default function QualificationPage() {
+export default function QualificationPage({
+    presentation = 'app',
+}: {
+    presentation?: 'app' | 'assessment';
+} = {}) {
     const { projectUUID: pid } = useProject();
-    const { assessmentShell } = useUiMode();
+    const assessmentPresentation = presentation === 'assessment';
     const [questionnaires, setQuestionnaires] = useState<Questionnaire[] | null>(null);
     const [builtIn, setBuiltIn] = useState<DefaultQuestionnaire | null>(null);
     const [selection, setSelection] = useState<string | null>(null);
@@ -948,7 +951,7 @@ export default function QualificationPage() {
     // The assessment AI card page edits nodes with the same vocabulary list the
     // standard card editor uses; load it for the assessment flow as well.
     useEffect(() => {
-        if (!pid || !assessmentShell) return;
+        if (!pid || !assessmentPresentation) return;
         let active = true;
         void listQualificationVocabularies(pid)
             .then((values) => {
@@ -960,7 +963,7 @@ export default function QualificationPage() {
         return () => {
             active = false;
         };
-    }, [pid, assessmentShell]);
+    }, [pid, assessmentPresentation]);
 
     // A card correction stores a NEW version: show it at once and remember it as
     // the card this questionnaire's graph is looking at.
@@ -3451,6 +3454,7 @@ export default function QualificationPage() {
                     <NodeEditorDialog
                         key={assessmentEditingNode.id}
                         node={assessmentEditingNode}
+                        presentation={presentation}
                         vocab={vocab}
                         busy={assessmentPatchBusy}
                         error={assessmentPatchError}
@@ -3975,7 +3979,7 @@ export default function QualificationPage() {
         </div>
     );
 
-    if (assessmentShell) return assessmentView;
+    if (assessmentPresentation) return assessmentView;
 
     // The selected questionnaire the split-pane footer acts on (also for the
     // inline answer/edit forms); falls back to the first item, matching the
@@ -4463,7 +4467,7 @@ export default function QualificationPage() {
                     Qualification
                 </Typography>
             </Box>
-            {assessmentShell && (
+            {assessmentPresentation && (
                 <div className="assessment-qual-head">
                     <p className="assessment-project-subtitle">
                         {selCard?.name ?? 'Questionnaire'}
@@ -4473,7 +4477,7 @@ export default function QualificationPage() {
                     </p>
                 </div>
             )}
-            {assessmentShell && latestCompleted && (() => {
+            {assessmentPresentation && latestCompleted && (() => {
                 const raw = (latestCompleted.answers ?? {}) as Record<string, unknown>;
                 const entries = Object.entries(raw).filter(
                     ([k, v]) =>
@@ -5008,6 +5012,7 @@ export default function QualificationPage() {
                 <AICardView
                     card={cardChain.find((q) => q.pid === selectedCardPid) ?? null}
                     editable
+                    presentation={presentation}
                     vocab={vocab}
                     onPatchNode={(nodeId, change) => {
                         stageNodeEdit(selectedCardPid ?? '', nodeId, change);
@@ -5119,6 +5124,7 @@ export default function QualificationPage() {
                                     <NodeEditorDialog
                                         key={editingNode.id}
                                         node={editingNode}
+                                        presentation={presentation}
                                         vocab={vocab}
                                         busy={false}
                                         error={fullScreenError}

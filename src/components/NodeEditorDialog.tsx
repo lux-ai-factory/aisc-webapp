@@ -7,7 +7,6 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AppDialog from './AppDialog';
 import type { Json } from '../lib/qualification';
-import { useUiMode } from '../context/UiModeContext';
 
 /** One view node editable in place, by its local id. */
 export interface EditorNode {
@@ -99,6 +98,7 @@ export default function NodeEditorDialog({
     error,
     onCancel,
     onSave,
+    presentation = 'app',
 }: {
     node: EditorNode;
     vocab: Record<string, string[]>;
@@ -106,8 +106,9 @@ export default function NodeEditorDialog({
     error: string | null;
     onCancel: () => void;
     onSave: (change: Record<string, Json>) => void;
+    presentation?: 'app' | 'assessment';
 }) {
-    const { assessmentShell } = useUiMode();
+    const assessmentPresentation = presentation === 'assessment';
     const [label, setLabel] = useState(node.label);
     const [term, setTerm] = useState('');
     const [note, setNote] = useState(node.reviewNote ?? '');
@@ -164,20 +165,20 @@ export default function NodeEditorDialog({
                     fullWidth
                     multiline
                     minRows={3}
-                    label={assessmentShell ? 'Source text (Full text)' : 'Full text'}
+                    label={assessmentPresentation ? 'Source text (Full text)' : 'Full text'}
                     value={node.fullText}
                     InputProps={{ readOnly: true }}
                 />
             )}
             <TextField
                 fullWidth
-                label={assessmentShell ? 'Name' : 'Label'}
+                label={assessmentPresentation ? 'Name' : 'Label'}
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={busy}
                 sx={{ mt: node.fullText ? 1.5 : 0 }}
             />
-            {assessmentShell ? (
+            {assessmentPresentation ? (
                 <TextField
                     select
                     fullWidth
@@ -228,7 +229,7 @@ export default function NodeEditorDialog({
                 fullWidth
                 multiline
                 minRows={2}
-                label={assessmentShell ? 'Why (recorded on the card)' : 'Review note (optional)'}
+                label={assessmentPresentation ? 'Why (recorded on the card)' : 'Review note (optional)'}
                 helperText={
                     node.reviewNote
                         ? 'The saved note is shown; edit it to save a new one.'

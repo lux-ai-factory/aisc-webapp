@@ -5,7 +5,6 @@ import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
 import ComponentsModeNotice from './ComponentsModeNotice';
-import { UiModeProvider } from '../context/UiModeContext';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +24,6 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
-    window.localStorage.clear();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -35,16 +33,13 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
     document.body.innerHTML = '';
-    vi.unstubAllEnvs();
 });
 
-async function render() {
+async function render(show: boolean) {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/projects/demo/settings']}>
-                <UiModeProvider>
-                    <ComponentsModeNotice />
-                </UiModeProvider>
+                <ComponentsModeNotice show={show} />
             </MemoryRouter>,
         );
     });
@@ -52,9 +47,8 @@ async function render() {
 }
 
 describe('ComponentsModeNotice', () => {
-    it('shows the step-1 pointer in compliance mode', async () => {
-        vi.stubEnv('VITE_ASSESSMENT_MODE', 'compliance');
-        await render();
+    it('shows the step-1 pointer when its interface presentation enables it', async () => {
+        await render(true);
         const banner = document.querySelector('[data-testid="compliance-components-banner"]');
         expect(banner).toBeTruthy();
         expect(banner?.textContent).toContain('step 1');
@@ -63,9 +57,8 @@ describe('ComponentsModeNotice', () => {
         expect(link?.getAttribute('href')).toBe('/projects/demo/qualification');
     });
 
-    it('renders nothing in runner mode (the direct add flow is the entry)', async () => {
-        vi.stubEnv('VITE_ASSESSMENT_MODE', 'runner');
-        await render();
+    it('renders nothing when disabled (the direct add flow is the entry)', async () => {
+        await render(false);
         expect(document.querySelector('[data-testid="compliance-components-banner"]')).toBeNull();
     });
 });

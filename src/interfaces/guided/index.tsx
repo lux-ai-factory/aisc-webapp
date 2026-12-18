@@ -6,8 +6,16 @@
  * (shared runner pages rendered inside its embedded LeftBar workspace).
  */
 import { defineInterface } from "../../core/interfaces/defineInterface";
+import AssessmentPage from "../../components/AssessmentPage";
 import AssessmentShell from "./shell/AssessmentShell";
 import GuidedReportPage from "./pages/GuidedReportPage";
+import GuidedGlobalHome from "./pages/GuidedGlobalHome";
+import GuidedProjectHome from "./pages/GuidedProjectHome";
+import GuidedEvidenceHub from "./pages/GuidedEvidenceHub";
+import GuidedLogsPage from "./pages/GuidedLogsPage";
+import GuidedQualificationPage from "./pages/GuidedQualificationPage";
+import GuidedSettingsPage from "./pages/GuidedSettingsPage";
+import GuidedRiskRegisterPage from "./pages/GuidedRiskRegisterPage";
 import AssessmentChecklists from "./pages/AssessmentChecklists";
 import {
     AssessmentControlObjectivesAssessments,
@@ -23,7 +31,15 @@ export default defineInterface({
     order: 2,
     look: { profile: "assessment", assessmentMode: "compliance" },
     shell: AssessmentShell,
+    pageScope: AssessmentPage,
     pages: {
+        home: GuidedGlobalHome,
+        "project-overview": GuidedProjectHome,
+        "project-evidence": GuidedEvidenceHub,
+        "project-logs": GuidedLogsPage,
+        "project-qualification": GuidedQualificationPage,
+        "project-settings": GuidedSettingsPage,
+        "project-risks": GuidedRiskRegisterPage,
         "project-report": GuidedReportPage,
         "project-checklists": AssessmentChecklists,
         "project-checklist-detail": AssessmentChecklists,

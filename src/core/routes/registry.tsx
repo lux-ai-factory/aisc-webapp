@@ -28,7 +28,7 @@ import LogsPage from "../../pages/LogsPage";
 import EvidenceHub from "../../pages/EvidenceHub";
 import EvidenceMapPage from "../../pages/EvidenceMapPage";
 import { ROUTE_DEFS, type RouteDef } from "./defs";
-import type { InterfaceDescriptor } from "../interfaces/types";
+import type { InterfaceDescriptor, InterfaceExtraRoute } from "../interfaces/types";
 
 const DEFAULT_PAGES: Record<string, ComponentType> = {
     home: GlobalHome,
@@ -68,6 +68,24 @@ export const ROUTES: RouteEntry[] = ROUTE_DEFS.map((def) => ({
     ...def,
     defaultPage: DEFAULT_PAGES[def.id],
 }));
+
+/** Core routes plus the active interface's contributed routes (with their pages). */
+export function routesFor(descriptor?: InterfaceDescriptor | null): RouteEntry[] {
+    if (!descriptor) return ROUTES;
+    const extras = (descriptor.routes ?? []).map((route: InterfaceExtraRoute): RouteEntry => ({
+        ...route,
+        name: route.name ?? route.id,
+        defaultPage: route.page,
+    }));
+    const extraIds = new Set(extras.map((route) => route.id));
+    const extraPaths = new Set(extras.map((route) => route.path));
+    // defineInterface validates uniqueness; guard defensively for injected descriptors.
+    if (extras.some((route) => ROUTES.some((r) => r.id === route.id || r.path === route.path)) ||
+        extraIds.size !== extras.length || extraPaths.size !== extras.length) {
+        throw new Error("Interface routes collide with core routes or each other");
+    }
+    return [...ROUTES, ...extras];
+}
 
 /** Resolve a route's page for an interface: override first, else shared default. */
 export function resolveRoutePage(

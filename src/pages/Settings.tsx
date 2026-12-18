@@ -466,7 +466,11 @@ const SETTINGS_TABS = [
 
 type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
 
-export default function SettingsPage() {
+export default function SettingsPage({
+    presentation = 'app',
+}: {
+    presentation?: 'app' | 'assessment';
+} = {}) {
     const { projectUUID } = useProject();
     const location = useLocation();
     const navigate = useNavigate();
@@ -494,7 +498,7 @@ export default function SettingsPage() {
             case 'components':
                 return (
                     <Box id="components">
-                        <AISystemSettings />
+                        <AISystemSettings presentation={presentation} />
                     </Box>
                 );
             case 'connections':

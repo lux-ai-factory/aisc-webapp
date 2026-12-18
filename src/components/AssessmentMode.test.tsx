@@ -4,8 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
 import ViewInterfaceSection from './ViewInterfaceSection';
-import { InterfaceProvider } from '../core/interfaces/InterfaceContext';
-import { useUiMode } from '../context/UiModeContext';
+import { InterfaceProvider, useInterface } from '../core/interfaces/InterfaceContext';
 import { UI_INTERFACE_KEY } from '../core/interfaces/selection';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,10 +22,10 @@ vi.mock('../context/ProjectContext', () => ({
 }));
 
 function Probe() {
-    const { mode, assessmentMode, complianceFlow, assessmentShell, uiProfile } = useUiMode();
+    const { interface: active } = useInterface();
     return (
         <div data-testid="probe">
-            {`${mode}:${uiProfile}:${assessmentMode}:${String(assessmentShell)}:${String(complianceFlow)}`}
+            {`${active.id}:${active.look.profile}:${active.look.assessmentMode}`}
         </div>
     );
 }
@@ -71,17 +70,17 @@ async function render() {
     await act(async () => {});
 }
 
-describe('interface derived facade live', () => {
-    it('starts Classic (app/runner) and Guided derives assessment/compliance live, then back', async () => {
+describe('interface look live', () => {
+    it('starts Classic (app/runner) and Guided look/attrs switch live, then back', async () => {
         await render();
         expect(document.querySelector('[data-testid="probe"]')?.textContent).toBe(
-            'classic:app:runner:false:false',
+            'classic:app:runner',
         );
 
         await act(async () => radio('guided').click());
         await act(async () => {});
         expect(document.querySelector('[data-testid="probe"]')?.textContent).toBe(
-            'guided:assessment:compliance:true:true',
+            'guided:assessment:compliance',
         );
         expect(document.documentElement.getAttribute('data-ui-profile')).toBe('assessment');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('compliance');
@@ -92,7 +91,7 @@ describe('interface derived facade live', () => {
         await act(async () => radio('classic').click());
         await act(async () => {});
         expect(document.querySelector('[data-testid="probe"]')?.textContent).toBe(
-            'classic:app:runner:false:false',
+            'classic:app:runner',
         );
         expect(document.documentElement.getAttribute('data-ui-profile')).toBe('app');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('runner');

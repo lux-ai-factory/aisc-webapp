@@ -4,7 +4,7 @@ This is the React-based frontend for the AI Assessment Sandbox (AISC) platform. 
 
 ## Architecture
 
-See [`AGENTS.md`](AGENTS.md) for the first-class interface architecture (thin core + `src/interfaces/<id>/` composition folders, auto-discovery, how to add an interface, and interface principles).
+See [`AGENTS.md`](AGENTS.md) for the first-class interface architecture (thin core + `src/interfaces/<id>/` composition folders, interface-contributed routes/navigation, auto-discovery, how to add an interface, and the backend-contract-first / interface-principles guide).
 
 
 The application is a single-page application (SPA) with a permanent left navigation drawer. It communicates with the AISC backend API (Django-based) via REST endpoints under `/api/v1/`. The API base URL is configured through the `VITE_API_URL` environment variable.

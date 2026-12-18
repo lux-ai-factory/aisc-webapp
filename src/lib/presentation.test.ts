@@ -8,13 +8,11 @@ import {
     assessmentModeKey,
     defaultInterfaceId,
     hasStoredInterfacePreference,
-    interfaceAssessmentShell,
-    interfaceComplianceFlow,
     normalizeInterfaceId,
     persistInterfaceId,
     readStoredInterfaceId,
     resolveInterfaceId,
-} from './presentation';
+} from '../core/interfaces/selection';
 import { getDefaultInterfaceRegistry } from '../core/interfaces/registry';
 
 const registry = getDefaultInterfaceRegistry();
@@ -37,6 +35,9 @@ describe('auto-discovered interface registry', () => {
     it('discovers classic and guided in deterministic order', () => {
         expect(registry.list().map((i) => i.id)).toEqual(['classic', 'guided']);
         expect(registry.list().map((i) => i.name)).toEqual(['Classic', 'Guided']);
+        expect(registry.get('guided')!.pages['project-report']).toBeTruthy();
+        expect(registry.get('guided')!.pageScope).toBeTruthy();
+        expect(registry.get('classic')!.pageScope).toBeUndefined();
     });
 });
 
@@ -174,18 +175,14 @@ describe('legacy preference migration', () => {
     });
 });
 
-describe('derived facade and html mirroring', () => {
-    it('derives assessmentShell/complianceFlow from the descriptor look', () => {
+describe('look metadata and html mirroring', () => {
+    it('classic/guided descriptors carry their look profile and assessment mode', () => {
         const classic = registry.get('classic')!;
         const guided = registry.get('guided')!;
         expect(guided.look.profile).toBe('assessment');
         expect(guided.look.assessmentMode).toBe('compliance');
         expect(classic.look.profile).toBe('app');
         expect(classic.look.assessmentMode).toBe('runner');
-        expect(interfaceAssessmentShell(guided)).toBe(true);
-        expect(interfaceComplianceFlow(guided)).toBe(true);
-        expect(interfaceAssessmentShell(classic)).toBe(false);
-        expect(interfaceComplianceFlow(classic)).toBe(false);
     });
 
     it('mirrors profile, assessment mode, interface and legacy mode onto <html>', () => {

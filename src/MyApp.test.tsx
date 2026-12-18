@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import MyApp from './MyApp';
-import { UiModeProvider } from './context/UiModeContext';
+import { InterfaceProvider } from './core/interfaces/InterfaceContext';
 import { PluginInstallProvider } from './pluginCatalogue/PluginInstallContext';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,11 +72,11 @@ async function render(path: string) {
         root.render(
             <QueryClientProvider client={queryClient}>
                 <MemoryRouter initialEntries={[path]}>
-                    <UiModeProvider>
+                    <InterfaceProvider>
                         <PluginInstallProvider>
                             <MyApp />
                         </PluginInstallProvider>
-                    </UiModeProvider>
+                    </InterfaceProvider>
                 </MemoryRouter>
             </QueryClientProvider>,
         );

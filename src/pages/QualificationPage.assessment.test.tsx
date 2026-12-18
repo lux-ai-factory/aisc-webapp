@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
-import QualificationPage from './QualificationPage';
+import GuidedQualificationPage from '../interfaces/guided/pages/GuidedQualificationPage';
 import { ANNEX_IV_QUESTION_FIELDS } from '../data/annexIvForm';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,18 +22,6 @@ vi.mock('../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
-    }),
-}));
-
-vi.mock('../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: 'guided',
-        uiProfile: 'assessment',
-        assessmentMode: 'compliance',
-        assessmentShell: true,
-        complianceFlow: true,
-        projectId: 'p1',
-        setMode: () => {},
     }),
 }));
 
@@ -297,7 +285,7 @@ afterEach(async () => {
 
 async function renderPage() {
     await act(async () => {
-        root.render(<QualificationPage />);
+        root.render(<GuidedQualificationPage />);
     });
     await act(async () => {});
 }

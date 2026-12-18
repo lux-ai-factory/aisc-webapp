@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Guided Checklists / answer form (assessmentShell=true): library + inline
+// Guided Checklists / answer form (assessment presentation): library + inline
 // form, drafts, finalise, versions, amend and error states. The classic
 // ChecklistsPage + SideDrawer is covered by ChecklistsPage.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

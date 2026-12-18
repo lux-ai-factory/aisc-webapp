@@ -35,7 +35,13 @@ vi.mock('../context/ProjectContext', () => ({
     }),
 }));
 
-vi.mock('../components/AISystemSettings', () => ({ default: () => null }));
+const aiProps = vi.hoisted(() => ({ presentation: 'app' }));
+vi.mock('../components/AISystemSettings', () => ({
+    default: ({ presentation = 'app' }: { presentation?: string }) => {
+        aiProps.presentation = presentation;
+        return <div data-testid="ai-settings-prop">{presentation}</div>;
+    },
+}));
 vi.mock('../components/AdaptersSection', () => ({ default: () => null }));
 vi.mock('../components/AssistantModelsSection', () => ({ default: () => null }));
 vi.mock('../components/AllowedHostsSection', () => ({ default: () => null }));
@@ -87,12 +93,12 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderAt(path = '/projects/demo/settings') {
+async function renderAt(path = '/projects/demo/settings', presentation: 'app' | 'assessment' = 'app') {
     await act(async () => {
         root.render(
             <MemoryRouter key={path} initialEntries={[path]}>
                 <LocationProbe />
-                <SettingsPage />
+                <SettingsPage presentation={presentation} />
             </MemoryRouter>,
         );
     });
@@ -199,5 +205,14 @@ describe('SettingsPage — tabs + hash deep links', () => {
         await renderAt('/projects/demo/settings#not-a-tab');
         expect(selectedTab()).toBe('Project');
         expect(document.querySelector('[data-testid="settings-panel-project"]')).toBeTruthy();
+    });
+
+    it('passes the interface presentation prop to the components section', async () => {
+        await renderAt('/projects/demo/settings#components', 'app');
+        expect(aiProps.presentation).toBe('app');
+        expect(document.querySelector('[data-testid="ai-settings-prop"]')?.textContent).toBe('app');
+        await renderAt('/projects/demo/settings#components', 'assessment');
+        expect(aiProps.presentation).toBe('assessment');
+        expect(document.querySelector('[data-testid="ai-settings-prop"]')?.textContent).toBe('assessment');
     });
 });

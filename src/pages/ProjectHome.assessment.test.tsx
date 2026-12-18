@@ -4,8 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
-import ProjectHome from './ProjectHome';
-import { UiModeProvider } from '../context/UiModeContext';
+import GuidedProjectHome from '../interfaces/guided/pages/GuidedProjectHome';
 import { PUBLIC_CATALOGUE_URL } from '../config';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,8 +26,6 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    // assessment profile + compliance mode (the numbered plan)
-    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string) => {
@@ -77,9 +74,7 @@ async function render() {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/projects/demo/overview']}>
-                <UiModeProvider>
-                    <ProjectHome />
-                </UiModeProvider>
+                <GuidedProjectHome />
             </MemoryRouter>,
         );
     });

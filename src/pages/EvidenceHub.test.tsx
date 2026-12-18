@@ -5,7 +5,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import EvidenceHub from './EvidenceHub';
-import { UiModeProvider } from '../context/UiModeContext';
+import GuidedEvidenceHub from '../interfaces/guided/pages/GuidedEvidenceHub';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -118,15 +118,12 @@ async function renderPage() {
 }
 
 async function renderAssessmentPage() {
-    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/projects/demo/evidence']}>
-                <UiModeProvider>
-                    <Routes>
-                        <Route path="/projects/:project_name/evidence" element={<EvidenceHub />} />
-                    </Routes>
-                </UiModeProvider>
+                <Routes>
+                    <Route path="/projects/:project_name/evidence" element={<GuidedEvidenceHub />} />
+                </Routes>
             </MemoryRouter>,
         );
     });

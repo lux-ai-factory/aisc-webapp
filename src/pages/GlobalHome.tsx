@@ -1,83 +1,18 @@
 import { Box, Card, CardActionArea, CardContent, Typography } from "@mui/material";
 import Grid from "@mui/material/Grid2";
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { API_VERSION_PREFIX } from "../config";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { useUiMode } from "../context/UiModeContext";
-import AddProjectButton from "../components/AddProjectButton";
-import { projectCreatedDate, projectSlug } from "../lib/overview";
+import { useProjectsList } from "../hooks/useProjectsList";
 import "../styles/common.css";
 import "./GlobalHome.css";
 
-
-
-const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
-
-interface Project {
-    pid: string;
-    name: string;
-    description?: string;
-    created_at?: string;
-}
-
+/** Classic home page: standard project cards (interfaces may override the `home` route). */
 const ProjectsList = () => {
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
-    const { assessmentShell } = useUiMode();
-
-    useEffect(() => {
-        fetch(`${API_URL}/projects`)
-            .then((res) => {
-                if (!res.ok) throw new Error("Network response was not ok");
-                return res.json();
-            })
-            .then((data) => {
-                setProjects(data);
-                setLoading(false);
-            })
-            .catch((err) => {
-                setError(err.message);
-                setLoading(false);
-            });
-    }, []);
+    const { projects, loading, error } = useProjectsList();
 
     if (loading) return <Typography sx={{ textAlign: 'center', mt: 4 }}>Loading...</Typography>;
     if (error) return <Typography color="error" sx={{ textAlign: 'center', mt: 4 }}>Error: {error}</Typography>;
-
-    if (assessmentShell) {
-        return (
-            <div className="assessment-home">
-                <div className="assessment-home-head">
-                    <h2 className="assessment-home-title">Projects</h2>
-                    <AddProjectButton label="Create project" />
-                </div>
-                {projects.length === 0 ? (
-                    <div className="assessment-empty">No projects yet. Create one to begin an assessment.</div>
-                ) : (
-                    <div className="assessment-projects">
-                        {projects.map((project) => {
-                            const date = projectCreatedDate(project.created_at);
-                            return (
-                                <Link key={project.pid} to={`/projects/${project.name}`} className="assessment-project">
-                                    <span className="brand-mono assessment-project-slug">
-                                        {projectSlug(project.name) || project.pid}
-                                    </span>
-                                    <h3 className="assessment-project-name">{project.name}</h3>
-                                    {project.description && (
-                                        <p className="assessment-project-desc">{project.description}</p>
-                                    )}
-                                    {date && <span className="assessment-project-date">{date}</span>}
-                                </Link>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
-        );
-    }
 
     return (
         <Box sx={{ width: 1, maxWidth: 900, mx: 'auto', px: 2 }}>
@@ -114,14 +49,6 @@ const ProjectsList = () => {
     );
 };
 
-
-/**
- * Home page component
- * Main dashboard page of the AISC application
- * Displays the dashboard title and a summary table of metrics
- *
- * @returns {JSX.Element} The home page with dashboard title and summary table
- */
 const GlobalHome = () => {
     const { authenticated } = useAuth();
 

@@ -8,8 +8,6 @@ import ReportPage from './ReportPage';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const project = vi.hoisted(() => ({ pid: 'p1' }));
-const ui = vi.hoisted(() => ({ assessmentShell: false }));
-
 vi.mock('../context/ProjectContext', () => ({
     useProject: () => ({
         projectUUID: project.pid,
@@ -19,18 +17,6 @@ vi.mock('../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
-    }),
-}));
-
-vi.mock('../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: ui.assessmentShell ? 'guided' : 'classic',
-        uiProfile: ui.assessmentShell ? 'assessment' : 'app',
-        assessmentMode: ui.assessmentShell ? 'compliance' : 'runner',
-        assessmentShell: ui.assessmentShell,
-        complianceFlow: ui.assessmentShell,
-        projectId: 'p1',
-        setMode: () => {},
     }),
 }));
 
@@ -186,7 +172,6 @@ let root: Root;
 
 beforeEach(() => {
     project.pid = 'p1';
-    ui.assessmentShell = false;
     installFetch();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -613,10 +598,7 @@ describe('ReportPage', () => {
 });
 
 describe('ReportPage interface composition', () => {
-    it('is the classic page; the guided interface supplies the report-route override', async () => {
-        const { default: guided } = await import('../interfaces/guided');
-        expect(guided.pages['project-report']).toBeTruthy();
-        ui.assessmentShell = true;
+    it('is the shared classic page (interfaces supply overrides via their descriptor)', async () => {
         await renderPage();
         expect(document.querySelector('[data-testid="guided-report-page"]')).toBeNull();
         expect(document.body.textContent ?? '').toContain('Report');

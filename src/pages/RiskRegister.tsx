@@ -5,7 +5,11 @@ import { useProject } from '../context/ProjectContext';
 import RiskRegisterSection from '../components/RiskRegisterSection';
 
 /** Risk register as its own step (also embedded under Control objectives). */
-export default function RiskRegister() {
+export default function RiskRegister({
+    presentation = 'app',
+}: {
+    presentation?: 'app' | 'assessment';
+} = {}) {
     const { projectUUID: pid } = useProject();
     if (!pid) {
         return <Typography color="text.secondary">Select a project to open the risk register.</Typography>;
@@ -18,7 +22,7 @@ export default function RiskRegister() {
                     Risk register
                 </Typography>
             </Box>
-            <RiskRegisterSection pid={pid} />
+            <RiskRegisterSection pid={pid} presentation={presentation} />
         </Box>
     );
 }

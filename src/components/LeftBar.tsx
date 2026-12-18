@@ -29,6 +29,11 @@ import {styled} from '@mui/material/styles';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useProject } from '../context/ProjectContext';
+import { useInterface } from '../core/interfaces/InterfaceContext';
+import {
+    filterInterfaceNavigation,
+    groupInterfaceNavigation,
+} from '../core/interfaces/navigation';
 
 // Roles are empty when AUTH is disabled, so the admin gate falls back to true
 // (mirror of the backend: require_role bypasses when AUTH_ENABLED is false).
@@ -237,6 +242,7 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
     const { projectName } = useProject()
 
     const {projectUUID} = useProject();
+    const { navigation } = useInterface();
 
     // The navigation, grouped. `compliance` entries are the assessment flow's steps 1–3.
     const groups: NavGroup[] = [
@@ -353,7 +359,36 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
         }))
         .filter((group) => group.items.length > 0 || !hideCompliance);
 
-    const visibleGroups = embedded ? runnerGroups : shownGroups;
+    const extraGroups = (embeddedWorkspace: boolean): NavGroup[] =>
+        groupInterfaceNavigation(
+            filterInterfaceNavigation(navigation, {
+                embedded: embeddedWorkspace,
+                showMonitoring,
+            }),
+        ).map((group) => ({
+            title: group.title,
+            items: group.entries.map((entry) => ({
+                text: entry.label,
+                icon: <Icon fontSize="small">{entry.icon ?? 'apps'}</Icon>,
+                target: entry.to,
+            })),
+        }));
+
+    const mergeGroups = (base: NavGroup[], extras: NavGroup[]): NavGroup[] => {
+        const merged = base.map((group) => ({ ...group, items: [...group.items] }));
+        for (const extra of extras) {
+            const existing = merged.find(
+                (group) => group.title.toLowerCase() === extra.title.toLowerCase(),
+            );
+            if (existing) existing.items.push(...extra.items);
+            else merged.push(extra);
+        }
+        return merged;
+    };
+
+    const visibleGroups = embedded
+        ? mergeGroups(runnerGroups, extraGroups(true))
+        : mergeGroups(shownGroups, extraGroups(false));
 
     const menuBody = (isCollapsedView: boolean, onNavigate?: () => void) => (
         <>

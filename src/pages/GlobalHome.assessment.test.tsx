@@ -4,8 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
-import GlobalHome from './GlobalHome';
-import { UiModeProvider } from '../context/UiModeContext';
+import GuidedGlobalHome from '../interfaces/guided/pages/GuidedGlobalHome';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,7 +29,6 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -57,9 +55,7 @@ async function render() {
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/']}>
-                <UiModeProvider>
-                    <GlobalHome />
-                </UiModeProvider>
+                <GuidedGlobalHome />
             </MemoryRouter>,
         );
     });

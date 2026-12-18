@@ -2,27 +2,13 @@
 //
 // The shared node editor keeps the classic app-profile wording/fields in the
 // standard look and the pilot wording/fields in the assessment look.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 
 import NodeEditorDialog, { type EditorNode } from './NodeEditorDialog';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-const ui = vi.hoisted(() => ({ assessmentShell: false }));
-
-vi.mock('../context/UiModeContext', () => ({
-    useUiMode: () => ({
-        mode: ui.assessmentShell ? 'guided' : 'classic',
-        uiProfile: ui.assessmentShell ? 'assessment' : 'app',
-        assessmentMode: ui.assessmentShell ? 'compliance' : 'runner',
-        assessmentShell: ui.assessmentShell,
-        complianceFlow: ui.assessmentShell,
-        projectId: 'p1',
-        setMode: () => {},
-    }),
-}));
 
 const node: EditorNode = {
     id: 'n1',
@@ -38,7 +24,6 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
-    ui.assessmentShell = false;
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -50,7 +35,11 @@ afterEach(async () => {
     document.body.innerHTML = '';
 });
 
-async function render(vocab: Record<string, string[]>, override: Partial<EditorNode> = {}) {
+async function render(
+    vocab: Record<string, string[]>,
+    override: Partial<EditorNode> = {},
+    presentation: 'app' | 'assessment' = 'app',
+) {
     await act(async () => {
         root.render(
             <NodeEditorDialog
@@ -60,6 +49,7 @@ async function render(vocab: Record<string, string[]>, override: Partial<EditorN
                 error={null}
                 onCancel={() => {}}
                 onSave={() => {}}
+                presentation={presentation}
             />,
         );
     });
@@ -82,8 +72,8 @@ async function optionTexts(): Promise<string[]> {
     );
 }
 
-describe('NodeEditorDialog — profile-aware wording and fields', () => {
-    it('classic app profile keeps Full text / Label / VAIR term / Review note and Remove type', async () => {
+describe('NodeEditorDialog — presentation-prop wording and fields', () => {
+    it('app presentation keeps Full text / Label / VAIR term / Review note and Remove type', async () => {
         await render({ Risk: ['T1', 'T2'] });
         expect(text()).toContain('Full text');
         expect(text()).toContain('Label');
@@ -99,7 +89,7 @@ describe('NodeEditorDialog — profile-aware wording and fields', () => {
         expect(options).not.toContain('None (remove term)');
     });
 
-    it('classic app profile hides the VAIR term field when the class has no terms', async () => {
+    it('app presentation hides the VAIR term field when the class has no terms', async () => {
         await render({}, { cls: 'Purpose', vair: null });
         expect(text()).toContain('Full text');
         expect(text()).toContain('Label');
@@ -111,9 +101,8 @@ describe('NodeEditorDialog — profile-aware wording and fields', () => {
         expect(document.querySelector('[role="combobox"]')).toBeNull();
     });
 
-    it('assessment look keeps Source text (Full text) / Name / Vocabulary term / Why', async () => {
-        ui.assessmentShell = true;
-        await render({ Risk: ['T1', 'T2'] });
+    it('assessment presentation keeps Source text (Full text) / Name / Vocabulary term / Why', async () => {
+        await render({ Risk: ['T1', 'T2'] }, {}, 'assessment');
         expect(text()).toContain('Source text (Full text)');
         expect(text()).toContain('Name');
         expect(text()).toContain('Vocabulary term');
@@ -128,9 +117,8 @@ describe('NodeEditorDialog — profile-aware wording and fields', () => {
         expect(options).not.toContain('Remove type');
     });
 
-    it('assessment look always shows Vocabulary term and explains a termless class', async () => {
-        ui.assessmentShell = true;
-        await render({}, { cls: 'Purpose', vair: null });
+    it('assessment presentation always shows Vocabulary term and explains a termless class', async () => {
+        await render({}, { cls: 'Purpose', vair: null }, 'assessment');
         expect(text()).toContain('Vocabulary term');
         expect(text()).toContain(
             'Currently: no term · Purpose defines no vocabulary terms',
