@@ -7,12 +7,10 @@ import {
 import Grid from "@mui/material/Grid2";
 import AddIcon from "@mui/icons-material/Add";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
-import LinkIcon from "@mui/icons-material/Link";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import toast from "react-hot-toast";
 import { useProject } from "../context/ProjectContext";
-import ComponentsModeNotice from "./ComponentsModeNotice";
 import {
     AdapterOption, AdapterInputManifest, AdapterProtocol, adaptersFromCatalogue,
     DataAdapterOption, dataAdaptersFromCatalogue,
@@ -1886,19 +1884,19 @@ export default function AISystemSettings({
                 <Button variant={assessmentPresentation ? "outlined" : "contained"} startIcon={<AddIcon />} onClick={openDialog} className={assessmentPresentation ? undefined : "gradient-btn"}>Add component</Button>
             </Box>
 
-            <ComponentsModeNotice show={assessmentPresentation} />
-            <Card variant="outlined" className="gradient-card" sx={{ mb: 2 }}>
-                <CardContent>
-                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
-                        <LinkIcon sx={{ color: "primary.main" }} />
-                        <Typography fontWeight={700}>{systemInfo?.name || "AI System"}</Typography>
-                        {systemInfo && <Chip size="small" label={`id: ${systemInfo.pid}`} variant="outlined" />}
-                    </Stack>
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
-                        Components drive what can be assessed in this project.
-                    </Typography>
-                </CardContent>
-            </Card>
+            {!assessmentPresentation && (
+                <Card variant="outlined" className="gradient-card" sx={{ mb: 2 }}>
+                    <CardContent>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                            <Typography fontWeight={700}>{systemInfo?.name || "AI System"}</Typography>
+                            {systemInfo && <Chip size="small" label={`id: ${systemInfo.pid}`} variant="outlined" />}
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
+                            Components drive what can be assessed in this project.
+                        </Typography>
+                    </CardContent>
+                </Card>
+            )}
 
             {components.length === 0 ? (
                 <Typography color="text.secondary">{assessmentPresentation ? 'No components yet. Declare them from the AI card in step 1 (Qualify).' : 'No components yet. Add one to get started.'}</Typography>

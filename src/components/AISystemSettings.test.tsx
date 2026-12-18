@@ -197,9 +197,9 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderSettings() {
+async function renderSettings(presentation: 'app' | 'assessment' = 'app') {
     await act(async () => {
-        root.render(<AISystemSettings />);
+        root.render(<AISystemSettings presentation={presentation} />);
     });
     await act(async () => {});
 }
@@ -1553,5 +1553,26 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
         expect(body.component_type).toBe('dataset');
         expect(body.adapter).toBe('llm-eval-predictions');
+    });
+
+    it('omits the compliance banner and system details card in the assessment presentation', async () => {
+        await renderSettings('assessment');
+        const text = document.body.textContent ?? '';
+        expect(document.querySelector('[data-testid="compliance-components-banner"]')).toBeNull();
+        expect(text).not.toContain('In compliance mode, components are declared from the AI card');
+        expect(text).not.toContain('Components drive what can be assessed in this project.');
+        expect(text).not.toContain('id: s1');
+        expect(text).toContain('System and components');
+        expect(text).toContain('Model A');
+    });
+
+    it('keeps the compliance banner absent and shows the system details card for classic presentation', async () => {
+        await renderSettings('app');
+        const text = document.body.textContent ?? '';
+        expect(document.querySelector('[data-testid="compliance-components-banner"]')).toBeNull();
+        expect(text).toContain('System');
+        expect(text).toContain('id: s1');
+        expect(text).toContain('Components drive what can be assessed in this project.');
+        expect(text).toContain('AI System');
     });
 });
