@@ -53,11 +53,34 @@ function ok(json: unknown, status = 200) {
     return Promise.resolve({ ok: status < 300, status, json: async () => json });
 }
 
-function installFetch(payload: unknown = reports) {
+function installFetch(
+    payload: unknown = reports,
+    results: { payload?: unknown; fail?: boolean } = {},
+) {
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string) => {
             if (url.endsWith('/projects/p1/reports')) return ok(payload);
+            if (url.includes('/projects/p1/results')) {
+                if (results.fail) {
+                    return Promise.resolve({
+                        ok: false,
+                        status: 503,
+                        json: async () => ({}),
+                    });
+                }
+                return ok(
+                    results.payload ?? {
+                        dashboards_url: null,
+                        dashboard: {
+                            url: null,
+                            authenticated: false,
+                            bridge_configured: false,
+                            scope: {},
+                        },
+                    },
+                );
+            }
             return ok({});
         }),
     );
@@ -184,5 +207,94 @@ describe('EvidenceHub — assessment AI Assessment Sandbox hub', () => {
         expect(document.querySelector('.page-header-title')).toBeNull();
         expect(document.querySelector('[data-testid="report-history"]')).not.toBeNull();
         expect(text()).toContain('PDF · 2026-10-02');
+    });
+});
+
+describe('EvidenceHub — guided Step 4 Results opens Superset', () => {
+    const superset = 'https://superset.example/dashboard?project=p1&version=1&sig=x';
+
+    it('opens the Superset dashboard in a new tab when results provides a link', async () => {
+        installFetch(reports, {
+            payload: {
+                dashboards_url: superset,
+                dashboard: {
+                    url: superset,
+                    authenticated: true,
+                    bridge_configured: true,
+                    scope: { project: 'p1', version: '1' },
+                },
+            },
+        });
+        await renderAssessmentPage();
+
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.tagName).toBe('A');
+        expect(results?.getAttribute('href')).toBe(superset);
+        expect(results?.getAttribute('target')).toBe('_blank');
+        expect(results?.getAttribute('rel')).toContain('noopener');
+        expect(results?.getAttribute('href')).not.toBe('/projects/demo/dashboard');
+        expect(results?.textContent).toContain('Open ↗');
+        expect(results?.textContent).toContain('Superset dashboard');
+
+        // Other guided boxes are unchanged.
+        const hrefs = Array.from(
+            document.querySelectorAll('.assessment-evidence-box'),
+        ).map((b) => b.getAttribute('href'));
+        expect(hrefs).toEqual([
+            '/projects/demo/checklists',
+            '/projects/demo/evaluations-overview',
+            superset,
+            '/projects/demo/report',
+        ]);
+    });
+
+    it('resolves the Superset link from dashboard.url when dashboards_url is null', async () => {
+        installFetch(reports, {
+            payload: {
+                dashboards_url: null,
+                dashboard: {
+                    url: superset,
+                    authenticated: true,
+                    bridge_configured: true,
+                    scope: {},
+                },
+            },
+        });
+        await renderAssessmentPage();
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.getAttribute('href')).toBe(superset);
+        expect(results?.getAttribute('target')).toBe('_blank');
+    });
+
+    it('falls back to the internal dashboard when no Superset URL is available', async () => {
+        await renderAssessmentPage();
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.getAttribute('href')).toBe('/projects/demo/dashboard');
+        expect(results?.getAttribute('target')).toBeNull();
+        expect(results?.textContent).toContain('Open →');
+        // hub still works, no error state
+        expect(document.querySelectorAll('.assessment-evidence-box').length).toBe(4);
+    });
+
+    it('falls back to the internal dashboard when the results fetch fails', async () => {
+        installFetch(reports, { fail: true });
+        await renderAssessmentPage();
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.getAttribute('href')).toBe('/projects/demo/dashboard');
+        expect(document.querySelectorAll('.assessment-evidence-box').length).toBe(4);
+        expect(text()).toContain('AI Assessment Sandbox');
+    });
+});
+
+describe('EvidenceHub — classic mode Results stays internal', () => {
+    it('links Results to /dashboard and does not fetch results', async () => {
+        await renderPage();
+        const steps = Array.from(document.querySelectorAll('.brand-step'));
+        const results = steps.find((b) => b.textContent?.includes('Results'));
+        expect(results?.getAttribute('href')).toBe('/projects/demo/dashboard');
+        expect(results?.getAttribute('target')).toBeNull();
+        const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+        const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+        expect(urls.some((u) => u.includes('/projects/p1/results'))).toBe(false);
     });
 });

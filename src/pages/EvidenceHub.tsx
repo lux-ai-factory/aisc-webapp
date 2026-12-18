@@ -5,6 +5,7 @@ import { useProject } from '../context/ProjectContext';
 import { useUiMode } from '../context/UiModeContext';
 import { getOverview } from '../lib/overview';
 import { listReports, type PastReport } from '../lib/report';
+import { getProjectResults } from '../lib/results';
 import '../styles/common.css';
 
 /**
@@ -21,6 +22,7 @@ const EvidenceHub = () => {
     const { assessmentShell } = useUiMode();
     const [version, setVersion] = useState<number | null>(null);
     const [reports, setReports] = useState<PastReport[]>([]);
+    const [supersetUrl, setSupersetUrl] = useState<string | null>(null);
 
     useEffect(() => {
         if (!pid) return;
@@ -41,6 +43,29 @@ const EvidenceHub = () => {
             )
             .catch(() => setReports([]));
     }, [pid]);
+
+    // Guided Step 4's Results box opens the Superset analytics dashboard when the
+    // backend can mint a scoped link; otherwise it falls back to the internal
+    // dashboard page (which explains how to configure the bridge).
+    useEffect(() => {
+        if (!assessmentShell || !pid) {
+            setSupersetUrl(null);
+            return;
+        }
+        let cancelled = false;
+        getProjectResults(pid)
+            .then((results) => {
+                if (cancelled) return;
+                const url = results.dashboards_url || results.dashboard?.url || null;
+                setSupersetUrl(url || null);
+            })
+            .catch(() => {
+                if (!cancelled) setSupersetUrl(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [assessmentShell, pid]);
 
     const base = project_name ? `/projects/${project_name}` : null;
     const columns = [
@@ -69,7 +94,7 @@ const EvidenceHub = () => {
             title: 'Results',
             body: 'See the runs for the selected AI card version and their measurements.',
             assessmentBody:
-                'See the run results and the reporting dashboard (Superset).',
+                "Open the Superset dashboard for this project's runs and results.",
             to: 'dashboard',
         },
         {
@@ -120,19 +145,44 @@ const EvidenceHub = () => {
 
                 <div className="assessment-evidence-grid">
                     {base &&
-                        columns.map((c) => (
-                            <Link
-                                key={c.key}
-                                to={`${base}/${c.assessmentTo ?? c.to}`}
-                                className="assessment-step assessment-evidence-box"
-                                data-testid={`evidence-box-${c.key}`}
-                            >
-                                <span className="assessment-step-svc">{c.svc}</span>
-                                <h3>{c.title}</h3>
-                                <p>{c.assessmentBody}</p>
-                                <span className="assessment-step-open">Open →</span>
-                            </Link>
-                        ))}
+                        columns.map((c) => {
+                            const externalResultsUrl =
+                                c.key === 'results' ? supersetUrl : null;
+                            const content = (
+                                <>
+                                    <span className="assessment-step-svc">{c.svc}</span>
+                                    <h3>{c.title}</h3>
+                                    <p>{c.assessmentBody}</p>
+                                    <span className="assessment-step-open">
+                                        {externalResultsUrl ? 'Open ↗' : 'Open →'}
+                                    </span>
+                                </>
+                            );
+                            if (externalResultsUrl) {
+                                return (
+                                    <a
+                                        key={c.key}
+                                        href={externalResultsUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="assessment-step assessment-evidence-box"
+                                        data-testid={`evidence-box-${c.key}`}
+                                    >
+                                        {content}
+                                    </a>
+                                );
+                            }
+                            return (
+                                <Link
+                                    key={c.key}
+                                    to={`${base}/${c.assessmentTo ?? c.to}`}
+                                    className="assessment-step assessment-evidence-box"
+                                    data-testid={`evidence-box-${c.key}`}
+                                >
+                                    {content}
+                                </Link>
+                            );
+                        })}
                 </div>
 
                 {base && (
