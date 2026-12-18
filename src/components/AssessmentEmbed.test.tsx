@@ -134,6 +134,7 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
             'checklists/cl1',
             'evidence',
             'evidence-map',
+            'report',
         ]) {
             await render(`/projects/demo/${route}`);
             expect(document.querySelector('.assessment-embed'), route).toBeNull();
@@ -153,7 +154,6 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
             'plugins/evaluations',
             'plugins/evaluations/tasks',
             'dashboard',
-            'report',
             'tasks',
             'start-eval',
         ]) {

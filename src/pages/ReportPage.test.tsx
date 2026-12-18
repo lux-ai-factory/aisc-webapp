@@ -8,6 +8,7 @@ import ReportPage from './ReportPage';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const project = vi.hoisted(() => ({ pid: 'p1' }));
+const ui = vi.hoisted(() => ({ assessmentShell: false }));
 
 vi.mock('../context/ProjectContext', () => ({
     useProject: () => ({
@@ -18,6 +19,18 @@ vi.mock('../context/ProjectContext', () => ({
         fileUploadingPids: new Set<string>(),
         addFileUploadingPid: () => {},
         removeFileUploadingPid: () => {},
+    }),
+}));
+
+vi.mock('../context/UiModeContext', () => ({
+    useUiMode: () => ({
+        mode: ui.assessmentShell ? 'guided' : 'classic',
+        uiProfile: ui.assessmentShell ? 'assessment' : 'app',
+        assessmentMode: ui.assessmentShell ? 'compliance' : 'runner',
+        assessmentShell: ui.assessmentShell,
+        complianceFlow: ui.assessmentShell,
+        projectId: 'p1',
+        setMode: () => {},
     }),
 }));
 
@@ -173,6 +186,7 @@ let root: Root;
 
 beforeEach(() => {
     project.pid = 'p1';
+    ui.assessmentShell = false;
     installFetch();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -595,5 +609,16 @@ describe('ReportPage', () => {
         expect(document.body.querySelector('button[aria-label="Download P9"]')).toBeNull();
         // the card carries a chip per selected evaluation (short pid)
         expect(text).toContain('#e1e1e1e1');
+    });
+});
+
+describe('ReportPage mode switch', () => {
+    it('renders the guided report composer directly when assessmentShell is active', async () => {
+        ui.assessmentShell = true;
+        await renderPage();
+        expect(document.querySelector('[data-testid="guided-report-page"]')).toBeTruthy();
+        expect(document.body.textContent ?? '').toContain('Step 4 · Report');
+        expect(document.querySelector('.assessment-embed')).toBeNull();
+        expect(document.querySelector('.leftbar-embedded')).toBeNull();
     });
 });

@@ -14,6 +14,8 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
 import { useProject } from '../context/ProjectContext';
+import { useUiMode } from '../context/UiModeContext';
+import GuidedReportPage from './GuidedReportPage';
 import AppDialog from '../components/AppDialog';
 import AppCard from '../components/AppCard';
 import ReportSettings, { ReportSettingsDraft } from '../components/ReportSettings';
@@ -83,7 +85,7 @@ function runLabel(run: SandboxRun) {
     );
 }
 
-export default function ReportPage() {
+function ClassicReportPage() {
     const { projectUUID: pid } = useProject();
     const [runs, setRuns] = useState<SandboxRun[]>([]);
     const [reports, setReports] = useState<PastReport[] | null>(null);
@@ -965,4 +967,10 @@ export default function ReportPage() {
             </AppDialog>
         </Box>
     );
+}
+
+/** Report route: the guided composer in the assessment profile, the existing classic page otherwise. */
+export default function ReportPage() {
+    const { assessmentShell } = useUiMode();
+    return assessmentShell ? <GuidedReportPage /> : <ClassicReportPage />;
 }
