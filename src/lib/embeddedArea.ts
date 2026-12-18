@@ -22,7 +22,7 @@ const ASSESSMENT_OWNED = [
     /^\/projects\/[^/]+\/risks\/?$/,
     /^\/projects\/[^/]+\/catalogue\/?$/,
     /^\/projects\/[^/]+\/plugins\/?$/,
-    /^\/projects\/[^/]+\/checklists\/?$/,
+    /^\/projects\/[^/]+\/checklists(\/.*)?$/,
     /^\/projects\/[^/]+\/evidence\/?$/,
     /^\/projects\/[^/]+\/evidence-map\/?$/,
 ];

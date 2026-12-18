@@ -126,6 +126,17 @@ function guidedNavigation(pathname: string, base: string): GuidedNav | null {
             crumbs: [overview, step4, { label: STEP4_CHILDREN[rel] }],
         };
     }
+    if (rel.startsWith('/checklists/')) {
+        return {
+            parent: { label: 'Answer checklists', to: `${root}/checklists` },
+            crumbs: [
+                overview,
+                step4,
+                { label: 'Answer checklists', to: `${root}/checklists` },
+                { label: 'Answer checklist' },
+            ],
+        };
+    }
     if (KNOWN_PAGES[rel]) {
         return {
             parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },

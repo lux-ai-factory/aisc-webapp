@@ -129,6 +129,7 @@ export default function PermanentDrawerLeft() {
         { id: 33, name: 'Objective profiles', path: '/projects/:project_name/control-objectives/profiles', element: <ProjectContextWrapper><AssessmentPage><AssessmentObjectiveProfilesPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 28, name: 'Risk register', path: '/projects/:project_name/risks', element: <ProjectContextWrapper><AssessmentPage><RiskRegister /></AssessmentPage></ProjectContextWrapper> },
         { id: 21, name: 'Checklists', path: '/projects/:project_name/checklists', element: <ProjectContextWrapper><AssessmentPage><ChecklistsPage /></AssessmentPage></ProjectContextWrapper> },
+        { id: 34, name: 'Answer checklist', path: '/projects/:project_name/checklists/:checklist_pid', element: <ProjectContextWrapper><AssessmentPage><ChecklistsPage /></AssessmentPage></ProjectContextWrapper> },
         { id: 22, name: 'Sandbox', path: '/projects/:project_name/sandbox', element: <ProjectContextWrapper><SandboxPage /></ProjectContextWrapper> },
         { id: 23, name: 'Dashboard', path: '/projects/:project_name/dashboard', element: <ProjectContextWrapper><DashboardPage /></ProjectContextWrapper> },
         { id: 24, name: 'Report', path: '/projects/:project_name/report', element: <ProjectContextWrapper><ReportPage /></ProjectContextWrapper> },

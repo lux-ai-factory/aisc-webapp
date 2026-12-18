@@ -269,6 +269,25 @@ describe('AssessmentShell — guided flow breadcrumb / parent bar', () => {
         expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('Run tests');
     });
 
+    it('Checklist detail route: back to Answer checklists with linked step 4 trail', async () => {
+        await render('/projects/demo/checklists/cl1');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/checklists');
+        expect(backLink()?.textContent).toContain('Answer checklists');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            {
+                text: 'Step 4 · AI Assessment Sandbox',
+                href: '/projects/demo/evidence',
+                current: false,
+            },
+            { text: 'Answer checklists', href: '/projects/demo/checklists', current: false },
+            { text: 'Answer checklist', href: null, current: true },
+        ]);
+        expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(
+            'Answer checklist',
+        );
+    });
+
     it('other in-project guided pages link back to the overview with sensible labels + fallback', async () => {
         for (const [path, label] of [
             ['/projects/demo/settings', 'Settings'],

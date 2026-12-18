@@ -1,6 +1,15 @@
 import { API_VERSION_PREFIX } from '../config';
 import { Catalogue } from './catalogue';
 
+/** The shared 1-5 maturity/readiness labels used by classic and guided forms. */
+export const SCORE_LABELS: Record<number, string> = {
+    1: 'Not started',
+    2: 'Incomplete',
+    3: 'Partially implemented',
+    4: 'Substantially implemented',
+    5: 'Optimized',
+};
+
 export interface ChecklistTemplate {
     catalogue_id: string;
     title: string;

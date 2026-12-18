@@ -2969,3 +2969,241 @@ html[data-ui-profile="assessment"] .MuiDialog-paper .MuiChip-root.MuiChip-outlin
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+ * Guided Checklists / answer form (Step 4, assessment look only).
+ * ==========================================================================*/
+.assessment-checklist-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.assessment-checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+.assessment-checklist-card {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 18px 22px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assessment-checklist-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.assessment-checklist-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.assessment-checklist-meta {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-checklist-card-title h3 {
+  margin: 0;
+  font-size: 19px;
+  color: var(--heading);
+}
+.assessment-checklist-action {
+  text-decoration: none;
+  border: 1px solid var(--primary);
+  cursor: pointer;
+}
+.assessment-checklist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.assessment-checklist-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+.assessment-checklist-chip--primary {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: #f5f6ff;
+}
+.assessment-checklist-chip--success {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: rgba(10, 122, 69, 0.06);
+}
+.assessment-checklist-chip--warning {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255, 0, 126, 0.05);
+}
+.assessment-checklist-chip--error {
+  border-color: var(--error);
+  color: var(--error);
+  background: rgba(227, 6, 19, 0.04);
+}
+.assessment-checklist-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.assessment-checklist-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.assessment-checklist-submission-label {
+  font-size: 14px;
+  color: var(--heading);
+}
+.assessment-checklist-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.assessment-checklist-question {
+  border: 1px solid var(--border);
+  background: #fff;
+  padding: 16px 18px 14px;
+}
+.assessment-checklist-question .assessment-qual-field {
+  margin-bottom: 14px;
+}
+.assessment-checklist-question .assessment-qual-field:last-child {
+  margin-bottom: 0;
+}
+.assessment-checklist-question .assessment-qual-label {
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.assessment-checklist-score-field {
+  margin-top: 12px;
+}
+.assessment-checklist-question-readonly-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.assessment-checklist-question-readonly-head .assessment-qual-label {
+  flex: 1 1 260px;
+}
+.assessment-checklist-readonly-answer {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.assessment-checklist-score-readonly {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-checklist-version-line {
+  display: block;
+}
+.assessment-checklist-version-label,
+.assessment-checklist-version-readiness {
+  display: block;
+  margin-top: 2px;
+  font-family: "Raleway", ui-sans-serif, system-ui, sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.assessment-qual-nav .assessment-checklist-version-line,
+.assessment-qual-nav .assessment-checklist-version-label,
+.assessment-qual-nav .assessment-checklist-version-readiness {
+  line-height: 1.35;
+}
+.assessment-maturity-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.assessment-maturity-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  line-height: 1.35;
+}
+.assessment-maturity-option input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.assessment-maturity-option:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.assessment-maturity-option.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.assessment-maturity-option:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.assessment-maturity-option--none {
+  border-style: dashed;
+}
+.assessment-maturity-num {
+  font-weight: 600;
+}
+@media (max-width: 820px) {
+  .assessment-checklist-card {
+    padding: 16px 16px 14px;
+  }
+  .assessment-checklist-question {
+    padding: 14px 14px 12px;
+  }
+}

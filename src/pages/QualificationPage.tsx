@@ -25,6 +25,17 @@ import CardAgentPanel from '../components/CardAgentPanel';
 import QualificationPrefill from '../components/QualificationPrefill';
 import CardGraph from '../components/CardGraph';
 import NodeEditorDialog, { findNodeInView, withStagedChange } from '../components/NodeEditorDialog';
+import {
+    AssessmentButton,
+    AssessmentCarouselNav,
+    AssessmentField,
+    AssessmentFieldTags,
+    AssessmentFormActions,
+    AssessmentFormSection,
+    AssessmentSelect,
+    AssessmentTextArea,
+    AssessmentToggleChips,
+} from '../components/assessment/AssessmentForm';
 import QuestionnaireBuilderForm, {
     type BuilderQuestion,
 } from '../components/QuestionnaireBuilderForm';
@@ -79,7 +90,6 @@ import {
     ANNEX_IV_SAVE_CHOICE,
     ANNEX_IV_SECTION_META,
     type FormFieldSpec,
-    type SelectOption,
 } from '../data/annexIvForm';
 
 function toJsonText(value: unknown): string {
@@ -764,163 +774,6 @@ function QuestionnaireDetail({
                 )}
             </Box>
         </Box>
-    );
-}
-
-function AssessmentFieldTags({
-    citation,
-    optional,
-}: {
-    citation?: string | null;
-    optional?: string | null;
-}) {
-    if (!citation && !optional) return null;
-    return (
-        <span className="assessment-qual-tags">
-            {citation && (
-                <span className="assessment-qual-field-chip assessment-qual-field-chip--cite">
-                    {citation}
-                </span>
-            )}
-            {optional && (
-                <span className="assessment-qual-field-chip assessment-qual-field-chip--optional">
-                    {optional}
-                </span>
-            )}
-        </span>
-    );
-}
-
-function AssessmentSelect({
-    id,
-    name,
-    value,
-    onChange,
-    options,
-    ariaLabel,
-    required,
-}: {
-    id?: string;
-    name?: string;
-    value: string;
-    onChange: (value: string) => void;
-    options: SelectOption[] | undefined;
-    ariaLabel?: string;
-    required?: boolean;
-}) {
-    const groups: Array<{ name: string | null; items: SelectOption[] }> = [];
-    for (const opt of options ?? []) {
-        const group = opt.group ?? null;
-        const last = groups[groups.length - 1];
-        if (last && last.name === group) last.items.push(opt);
-        else groups.push({ name: group, items: [opt] });
-    }
-    const option = (o: SelectOption) => (
-        <option key={o.value} value={o.value} disabled={o.disabled} title={o.title}>
-            {o.label ?? o.value}
-        </option>
-    );
-    return (
-        <select
-            id={id}
-            name={name}
-            className="assessment-qual-input assessment-qual-select"
-            value={value}
-            aria-label={ariaLabel}
-            required={required}
-            onChange={(e) => onChange(e.target.value)}
-        >
-            {groups.map((g, i) =>
-                g.name ? (
-                    <optgroup key={`${g.name}-${i}`} label={g.name}>
-                        {g.items.map(option)}
-                    </optgroup>
-                ) : (
-                    g.items.map(option)
-                ),
-            )}
-        </select>
-    );
-}
-
-function AssessmentCarouselNav({
-    index,
-    total,
-    onChange,
-    countText,
-    itemLabel,
-}: {
-    index: number;
-    total: number;
-    onChange: (index: number) => void;
-    countText: string;
-    itemLabel: (index: number) => string;
-}) {
-    if (total <= 1) return null;
-    return (
-        <div className="assessment-qual-carousel-nav">
-            <button
-                type="button"
-                className="assessment-qual-carousel-btn assessment-qual-carousel-prev"
-                disabled={index === 0}
-                onClick={() => onChange(index - 1)}
-            >
-                ‹ Previous
-            </button>
-            <div className="assessment-qual-carousel-dots">
-                {Array.from({ length: total }, (_, i) => (
-                    <button
-                        key={i}
-                        type="button"
-                        aria-label={itemLabel(i)}
-                        aria-current={i === index ? 'step' : undefined}
-                        className={`assessment-qual-carousel-dot${i === index ? ' is-active' : ''}`}
-                        onClick={() => onChange(i)}
-                    >
-                        {i + 1}
-                    </button>
-                ))}
-            </div>
-            <span className="assessment-qual-carousel-count">{countText}</span>
-            <button
-                type="button"
-                className="assessment-qual-carousel-btn assessment-qual-carousel-next"
-                disabled={index === total - 1}
-                onClick={() => onChange(index + 1)}
-            >
-                Next ›
-            </button>
-        </div>
-    );
-}
-
-function AssessmentToggleChips({
-    options,
-    selected,
-    onToggle,
-}: {
-    options: SelectOption[];
-    selected: string[];
-    onToggle: (value: string) => void;
-}) {
-    return (
-        <div className="assessment-qual-chips">
-            {options.map((o) => {
-                const active = selected.includes(o.value);
-                return (
-                    <button
-                        key={o.value}
-                        type="button"
-                        title={o.title}
-                        aria-pressed={active}
-                        className={`assessment-qual-chip-toggle${active ? ' is-selected' : ''}`}
-                        onClick={() => onToggle(o.value)}
-                    >
-                        {o.label ?? o.value}
-                    </button>
-                );
-            })}
-        </div>
     );
 }
 
@@ -2438,39 +2291,38 @@ export default function QualificationPage() {
         const pageIndex = assessmentPageOf(section.id, Math.max(pages.length, 1));
         const pageQuestions = pages[pageIndex] ?? [];
         return (
-            <section className="assessment-qual-section-card" id={section.id} key={section.id}>
-                <h2 className="assessment-qual-section-heading">
-                    {section.title}
-                    <AssessmentFieldTags citation={meta.citation} />
-                </h2>
-                {meta.help && <p className="assessment-qual-section-help">{meta.help}</p>}
+            <AssessmentFormSection
+                key={section.id}
+                id={section.id}
+                title={section.title}
+                citation={meta.citation}
+                help={meta.help}
+            >
                 {pageQuestions.map((q) => {
                     const qMeta = questionMetaFor(q.field, q);
                     return (
-                        <div className="assessment-qual-field" key={q.field}>
-                            <label className="assessment-qual-label" htmlFor={q.field}>
-                                {qMeta.label}
-                                <AssessmentFieldTags
-                                    citation={qMeta.citation}
-                                    optional={qMeta.optional}
-                                />
-                            </label>
-                            <textarea
+                        <AssessmentField
+                            key={q.field}
+                            label={qMeta.label}
+                            htmlFor={q.field}
+                            citation={qMeta.citation}
+                            optional={qMeta.optional}
+                        >
+                            <AssessmentTextArea
                                 id={q.field}
                                 name={q.field}
-                                aria-label={q.field}
-                                className="assessment-qual-input assessment-qual-textarea"
+                                ariaLabel={q.field}
                                 rows={qMeta.rows}
                                 required={qMeta.required}
                                 value={fieldAnswers[q.field] ?? ''}
-                                onChange={(e) =>
+                                onChange={(value) =>
                                     setFieldAnswers((prev) => ({
                                         ...prev,
-                                        [q.field]: e.target.value,
+                                        [q.field]: value,
                                     }))
                                 }
                             />
-                        </div>
+                        </AssessmentField>
                     );
                 })}
                 <AssessmentCarouselNav
@@ -2480,7 +2332,7 @@ export default function QualificationPage() {
                     countText={`Page ${pageIndex + 1} of ${pages.length}`}
                     itemLabel={(i) => `Page ${i + 1}`}
                 />
-            </section>
+            </AssessmentFormSection>
         );
     };
 
@@ -4007,28 +3859,24 @@ export default function QualificationPage() {
                                     })}
                                 </fieldset>
 
-                                <div className="assessment-qual-form-actions">
-                                    <button
-                                        type="button"
-                                        className="assessment-qual-btn"
+                                <AssessmentFormActions>
+                                    <AssessmentButton
                                         disabled={busy !== null}
                                         onClick={() => void saveAnswers()}
                                     >
                                         Save draft
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="assessment-qual-btn primary"
+                                    </AssessmentButton>
+                                    <AssessmentButton
+                                        variant="primary"
                                         disabled={busy !== null || !assessmentSaveChoice}
                                         onClick={() => void saveAndBuildAssessment()}
                                     >
                                         {assessmentSaveChoice === 'correction'
                                             ? `Correct Version ${assessmentCorrectionVersion}`
                                             : `Save as v${assessmentNextVersion}`}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="assessment-qual-btn ghost"
+                                    </AssessmentButton>
+                                    <AssessmentButton
+                                        variant="ghost"
                                         disabled={busy !== null}
                                         onClick={() => {
                                             setAnswerQ(null);
@@ -4037,8 +3885,8 @@ export default function QualificationPage() {
                                         }}
                                     >
                                         Cancel
-                                    </button>
-                                </div>
+                                    </AssessmentButton>
+                                </AssessmentFormActions>
                             </section>
                         ) : !answerQ &&
                           savedQualification &&

@@ -89,6 +89,7 @@ describe('AssessmentShell — the #4 "app in an app"', () => {
             'catalogue',
             'plugins',
             'checklists',
+            'checklists/cl1',
             'evidence',
             'evidence-map',
         ]) {
