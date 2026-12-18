@@ -59,11 +59,16 @@ export default function AssistantModelsSection() {
         try {
             const fields: Record<string, unknown> = { url: url.trim() };
             if (model.trim()) fields.model = model.trim();
-            if (secret) fields.secret = secret;
             const res = await fetch(`${API_URL}/projects/${projectUUID}/components`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name: name.trim(), preset: "llm", fields }),
+                body: JSON.stringify({
+                    name: name.trim(),
+                    scope: "test_tool",
+                    preset: "llm",
+                    fields,
+                    ...(secret ? { secret } : {}),
+                }),
             });
             if (!res.ok) {
                 const body = (await res.json().catch(() => null)) as { detail?: string } | null;

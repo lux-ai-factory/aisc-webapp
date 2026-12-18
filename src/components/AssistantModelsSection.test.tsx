@@ -90,4 +90,40 @@ describe('AssistantModelsSection', () => {
             json_value: { type: 'string', value: 'e1' },
         });
     });
+
+    it('creates assistant models as test_tool scoped project endpoints with the key', async () => {
+        const patched: { body?: object } = {};
+        vi.stubGlobal('fetch', mockFetch(patched));
+        await render();
+        const add = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Add model'),
+        ) as HTMLButtonElement;
+        await act(async () => { add.click(); });
+        await act(async () => {});
+        const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+        const inputs = Array.from(dialog.querySelectorAll('input')) as HTMLInputElement[];
+        expect(inputs.length).toBeGreaterThanOrEqual(4);
+        const set = (el: HTMLInputElement, value: string) => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        await act(async () => {
+            set(inputs[0]!, 'judge2');
+            set(inputs[1]!, 'https://judge2.example/v1');
+            set(inputs[2]!, 'judge-model');
+            set(inputs[3]!, 'sk-judge');
+        });
+        const addButton = Array.from(dialog.querySelectorAll('button')).find(
+            (b) => (b.textContent ?? '').trim() === 'Add',
+        ) as HTMLButtonElement;
+        await act(async () => { addButton.click(); });
+        await act(async () => {});
+        expect(patched.body).toMatchObject({
+            name: 'judge2',
+            scope: 'test_tool',
+            preset: 'llm',
+            secret: 'sk-judge',
+            fields: { url: 'https://judge2.example/v1', model: 'judge-model' },
+        });
+    });
 });

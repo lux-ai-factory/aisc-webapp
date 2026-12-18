@@ -1,6 +1,6 @@
 import {API_VERSION_PREFIX} from "../config.tsx";
 import {Project, PluginFeatureFlags, PluginInputDefinition, Package,
-AIComponent,
+AIComponent, AISystem,
 ProjectStatsOverview,
     MetricScoreSummary,
     PluginUsageSummary,
@@ -410,6 +410,50 @@ export const getProjectConfigs = async (projectPid: string): Promise<ProjectConf
 };
 
 /** The project-level endpoints (judges, the assistant's model) (ADR 0009). */
+/** The project's assessed AISystem and its system-attached components. */
+export const getAISystem = async (projectPid: string): Promise<AISystem> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/aisystem`);
+    if (!res.ok) throw new Error('Failed to fetch the AI system');
+    return await res.json();
+};
+
+export const createComponent = async (
+    projectPid: string,
+    data: Record<string, unknown>,
+): Promise<AIComponent> => {
+    const res = await fetch(`${API_URL}/projects/${projectPid}/components`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(body?.detail ?? 'Could not add the component');
+    }
+    return await res.json();
+};
+
+export const updateComponent = async (
+    componentPid: string,
+    data: Record<string, unknown>,
+): Promise<AIComponent> => {
+    const res = await fetch(`${API_URL}/components/${componentPid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(body?.detail ?? 'Could not save the component');
+    }
+    return await res.json();
+};
+
+export const deleteComponent = async (componentPid: string): Promise<void> => {
+    const res = await fetch(`${API_URL}/components/${componentPid}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Could not delete the component');
+};
+
 export const getProjectEndpoints = async (projectPid: string): Promise<AIComponent[]> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/endpoints`);
     if (!res.ok) throw new Error('Failed to fetch the project endpoints');

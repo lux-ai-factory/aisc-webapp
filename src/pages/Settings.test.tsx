@@ -215,4 +215,20 @@ describe('SettingsPage — tabs + hash deep links', () => {
         expect(aiProps.presentation).toBe('assessment');
         expect(document.querySelector('[data-testid="ai-settings-prop"]')?.textContent).toBe('assessment');
     });
+
+    it('renders an interface-supplied componentsView instead of shared AISystemSettings', async () => {
+        await act(async () => {
+            root.render(
+                <MemoryRouter initialEntries={['/projects/demo/settings#components']}>
+                    <SettingsPage
+                        presentation="assessment"
+                        componentsView={<div data-testid="custom-components">custom view</div>}
+                    />
+                </MemoryRouter>,
+            );
+        });
+        await act(async () => {});
+        expect(document.querySelector('[data-testid="custom-components"]')?.textContent).toBe('custom view');
+        expect(document.querySelector('[data-testid="ai-settings-prop"]')).toBeNull();
+    });
 });

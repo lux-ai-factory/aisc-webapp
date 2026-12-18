@@ -1187,6 +1187,22 @@ export function listCardComponents(
     );
 }
 
+/** Link one card component row to an assessed (system-attached) engine component. */
+export function linkCardComponent(
+    pid: string,
+    qualificationPid: string,
+    componentKey: string,
+    engineComponentPid: string,
+): Promise<CardComponentLink> {
+    return request<CardComponentLink>(
+        `/projects/${pid}/qualification/${qualificationPid}/card-components/${encodeURIComponent(componentKey)}/link`,
+        {
+            method: 'POST',
+            body: JSON.stringify({ engine_component_pid: engineComponentPid }),
+        },
+    );
+}
+
 /** How one card component stands against the engine: the flag the system page
  *  shows, or null when there is nothing to say. */
 export function componentFlag(

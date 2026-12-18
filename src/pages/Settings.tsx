@@ -15,7 +15,7 @@ import {
     Typography
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { API_VERSION_PREFIX } from "../config";
 import { useProject } from "../context/ProjectContext";
@@ -468,8 +468,11 @@ type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
 
 export default function SettingsPage({
     presentation = 'app',
+    componentsView,
 }: {
     presentation?: 'app' | 'assessment';
+    /** Interface-supplied components view (defaults to the shared AISystemSettings). */
+    componentsView?: ReactNode;
 } = {}) {
     const { projectUUID } = useProject();
     const location = useLocation();
@@ -498,7 +501,7 @@ export default function SettingsPage({
             case 'components':
                 return (
                     <Box id="components">
-                        <AISystemSettings presentation={presentation} />
+                        {componentsView ?? <AISystemSettings presentation={presentation} />}
                     </Box>
                 );
             case 'connections':
