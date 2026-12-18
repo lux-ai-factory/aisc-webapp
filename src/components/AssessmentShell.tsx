@@ -48,6 +48,7 @@ const STEP4_CHILDREN: Record<string, string> = {
     '/checklists': 'Answer checklists',
     '/evidence-map': 'Evidence map',
     '/sandbox': 'Run tests',
+    '/evaluations-overview': 'Run tests',
     '/dashboard': 'Results',
     '/report': 'Report',
 };
@@ -60,9 +61,6 @@ const KNOWN_PAGES: Record<string, string> = {
     '/catalogue': 'Catalogue',
     '/plugins': 'Plugins',
     '/start-eval': 'Start evaluation',
-    '/plugins/evaluation': 'Plugin evaluation',
-    '/plugins/evaluations': 'Plugin evaluations',
-    '/plugins/evaluations/tasks': 'Plugin evaluation tasks',
 };
 
 function humanizeSegment(segment: string): string {
@@ -137,6 +135,40 @@ function guidedNavigation(pathname: string, base: string): GuidedNav | null {
             ],
         };
     }
+    if (rel === '/plugins/evaluation') {
+        return {
+            parent: { label: 'Run tests', to: `${root}/evaluations-overview` },
+            crumbs: [
+                overview,
+                step4,
+                { label: 'Run tests', to: `${root}/evaluations-overview` },
+                { label: 'Start Evaluations' },
+            ],
+        };
+    }
+    if (rel === '/plugins/evaluations') {
+        return {
+            parent: { label: 'Run tests', to: `${root}/evaluations-overview` },
+            crumbs: [
+                overview,
+                step4,
+                { label: 'Run tests', to: `${root}/evaluations-overview` },
+                { label: 'Evaluations' },
+            ],
+        };
+    }
+    if (rel === '/plugins/evaluations/tasks') {
+        return {
+            parent: { label: 'Evaluations', to: `${root}/plugins/evaluations` },
+            crumbs: [
+                overview,
+                step4,
+                { label: 'Run tests', to: `${root}/evaluations-overview` },
+                { label: 'Evaluations', to: `${root}/plugins/evaluations` },
+                { label: 'Tasks' },
+            ],
+        };
+    }
     if (KNOWN_PAGES[rel]) {
         return {
             parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
@@ -145,16 +177,22 @@ function guidedNavigation(pathname: string, base: string): GuidedNav | null {
     }
     if (rel.startsWith('/plugins/evaluations/')) {
         return {
-            parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
-            crumbs: [overview, { label: 'Plugin evaluation' }],
+            parent: { label: 'Evaluations', to: `${root}/plugins/evaluations` },
+            crumbs: [
+                overview,
+                step4,
+                { label: 'Run tests', to: `${root}/evaluations-overview` },
+                { label: 'Evaluations', to: `${root}/plugins/evaluations` },
+                { label: 'Evaluation' },
+            ],
         };
     }
     if (rel.startsWith('/plugins/')) {
         const label =
             humanizeSegment(rel.slice('/plugins/'.length).split('/')[0] ?? '') || 'Plugin';
         return {
-            parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
-            crumbs: [overview, { label }],
+            parent: { label: 'Plugins', to: `${root}/plugins` },
+            crumbs: [overview, { label: 'Plugins', to: `${root}/plugins` }, { label }],
         };
     }
 

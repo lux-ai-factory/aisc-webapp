@@ -121,7 +121,7 @@ const SummaryTable: React.FC<SummaryTableProps> = ({ projectPid }) => {
     const [fontLoaded, setFontLoaded] = useState(false);
 
     useEffect(() => {
-        document.fonts.ready.then(() => setFontLoaded(true));
+        document.fonts?.ready?.then(() => setFontLoaded(true));
     }, []);
 
     useEffect(() => {

@@ -20,6 +20,7 @@ import DescriptionIcon from '@mui/icons-material/Description';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import KeyboardDoubleArrowLeftRoundedIcon from '@mui/icons-material/KeyboardDoubleArrowLeftRounded';
 import KeyboardDoubleArrowRightRoundedIcon from '@mui/icons-material/KeyboardDoubleArrowRightRounded';
 import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
@@ -34,6 +35,8 @@ import { useProject } from '../context/ProjectContext';
 const AUTH_ENABLED =
     String(import.meta.env.VITE_AUTH_ENABLED || 'true').toLowerCase() !== 'false';
 
+const normalizePath = (path: string) => path.replace(/\/+$/, '') || '/';
+
 /**
  * Props interface for the MenuList component
  * @interface MenuListProps
@@ -42,7 +45,7 @@ const AUTH_ENABLED =
  */
 interface MenuListProps {
     title: string,
-    items: { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean }[],
+    items: { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean, isActive?: (path: string) => boolean }[],
     collapsed?: boolean,
     onNavigate?: () => void,
 }
@@ -59,7 +62,6 @@ interface MenuListProps {
 function MenuList(props: MenuListProps) {
 
     const location = useLocation().pathname;
-    const normalizePath = (path: string) => path.replace(/\/+$/, '') || '/';
     const currentPath = normalizePath(decodeURIComponent(location));
     const collapsed = props.collapsed;
 
@@ -86,7 +88,9 @@ function MenuList(props: MenuListProps) {
 
             {props.items.map((item, index) => {
                 const itemPath = normalizePath(item.target);
-                const isSelected = currentPath === itemPath || (item.nested && currentPath.startsWith(`${itemPath}/`));
+                const isSelected = item.isActive
+                    ? item.isActive(currentPath)
+                    : currentPath === itemPath || (item.nested && currentPath.startsWith(`${itemPath}/`));
                 const listItemButtonSx = {
                     minHeight: 38,
                     display: "flex",
@@ -164,7 +168,7 @@ function MenuList(props: MenuListProps) {
 }
 
 /** One navigation group; `compliance` marks the entries the assessment flow owns as its steps. */
-type NavItem = { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean, compliance?: boolean };
+type NavItem = { text: string, icon: React.ReactNode, target: string, nested?: boolean, needsConfig?: boolean, compliance?: boolean, isActive?: (path: string) => boolean };
 type NavGroup = { title: string, compliance?: boolean, items: NavItem[] };
 
 /**
@@ -281,6 +285,65 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
         },
     ];
 
+    // Inside the guided shell the classic app is reduced to the 5 runner items:
+    // Overview (evaluations overview), Settings, Plugins, Start Evaluations, Evaluations.
+    const runnerBase = projectName ? `/projects/${projectName}` : '';
+    const runnerGroups: NavGroup[] = runnerBase
+        ? [
+              {
+                  title: 'Project',
+                  items: [
+                      {
+                          text: 'Overview',
+                          icon: <DashboardIcon />,
+                          target: `${runnerBase}/evaluations-overview`,
+                          isActive: (path) => path === `${runnerBase}/evaluations-overview`,
+                      },
+                      {
+                          text: 'Settings',
+                          icon: <SettingsIcon />,
+                          target: `${runnerBase}/settings`,
+                          isActive: (path) => path === `${runnerBase}/settings`,
+                      },
+                  ],
+              },
+              {
+                  title: 'Plugin management',
+                  items: [
+                      {
+                          text: 'Plugins',
+                          icon: <ExtensionIcon />,
+                          target: `${runnerBase}/plugins`,
+                          isActive: (path) =>
+                              path === `${runnerBase}/plugins` ||
+                              (path.startsWith(`${runnerBase}/plugins/`) &&
+                                  path !== `${runnerBase}/plugins/evaluation` &&
+                                  !path.startsWith(`${runnerBase}/plugins/evaluations`)),
+                      },
+                  ],
+              },
+              {
+                  title: 'Evaluations',
+                  items: [
+                      {
+                          text: 'Start Evaluations',
+                          icon: <PlayCircleOutlineIcon />,
+                          target: `${runnerBase}/plugins/evaluation`,
+                          isActive: (path) => path === `${runnerBase}/plugins/evaluation`,
+                      },
+                      {
+                          text: 'Evaluations',
+                          icon: <InsightsIcon />,
+                          target: `${runnerBase}/plugins/evaluations`,
+                          isActive: (path) =>
+                              path === `${runnerBase}/plugins/evaluations` ||
+                              path.startsWith(`${runnerBase}/plugins/evaluations/`),
+                      },
+                  ],
+              },
+          ]
+        : [];
+
     // In the nested app the compliance steps are shown on the landing, so drop them here.
     const shownGroups: NavGroup[] = groups
         .filter((group) => !(hideCompliance && group.compliance))
@@ -289,6 +352,8 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
             items: hideCompliance ? group.items.filter((item) => !item.compliance) : group.items,
         }))
         .filter((group) => group.items.length > 0 || !hideCompliance);
+
+    const visibleGroups = embedded ? runnerGroups : shownGroups;
 
     const menuBody = (isCollapsedView: boolean, onNavigate?: () => void) => (
         <>
@@ -332,7 +397,7 @@ export default function LeftBar({ drawerWidth, expandedDrawerWidth, collapsed, m
                         </Box>
                     ))}
                     {!isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
-                    {shownGroups.map((group, index) => (
+                    {visibleGroups.map((group, index) => (
                         <React.Fragment key={group.title}>
                             {index > 0 && !isCollapsedView && <Divider sx={{borderColor: '#e6e8ed'}} />}
                             <MenuList

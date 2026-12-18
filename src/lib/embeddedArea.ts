@@ -14,14 +14,12 @@
 // Routes that render directly in the assessment shell (not embedded).
 const ASSESSMENT_OWNED = [
     /^\/projects\/[^/]+\/overview\/?$/,
-    /^\/projects\/[^/]+\/settings\/?$/,
     /^\/projects\/[^/]+\/logs\/?$/,
     // Assessment front-steps (plus the evidence map): direct, no embedded nav.
     /^\/projects\/[^/]+\/qualification\/?$/,
     /^\/projects\/[^/]+\/control-objectives(\/.*)?$/,
     /^\/projects\/[^/]+\/risks\/?$/,
     /^\/projects\/[^/]+\/catalogue\/?$/,
-    /^\/projects\/[^/]+\/plugins\/?$/,
     /^\/projects\/[^/]+\/checklists(\/.*)?$/,
     /^\/projects\/[^/]+\/evidence\/?$/,
     /^\/projects\/[^/]+\/evidence-map\/?$/,

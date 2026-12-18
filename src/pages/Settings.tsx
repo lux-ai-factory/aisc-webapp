@@ -8,12 +8,15 @@ import {
     IconButton,
     MenuItem,
     Stack,
+    Tab,
+    Tabs,
     TextField,
     Tooltip,
     Typography
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { API_VERSION_PREFIX } from "../config";
 import { useProject } from "../context/ProjectContext";
 import AISystemSettings from '../components/AISystemSettings';
@@ -450,35 +453,113 @@ function ProjectConfigsSection() {
      return <Box sx={{ mt: 6 }}><Typography component="h2" variant="h4" gutterBottom>Configuration data</Typography><Typography variant="body1" color="text.secondary">Values declared by plugins are managed here and resolved when evaluations run.</Typography>{section('Secrets', 'secrets', <KeyIcon />, () => setSettingDialog({ open: true, initialCategory: 'secrets' }))}{section('Variables', 'variables', <TuneIcon />, () => setSettingDialog({ open: true, initialCategory: 'variables' }))}<SettingDialog open={settingDialog.open} setting={settingDialog.setting} initialCategory={settingDialog.setting?.category === 'secrets' ? 'secrets' : settingDialog.initialCategory ?? 'variables'} onClose={() => setSettingDialog({ open: false })} onSaved={upsert} /></Box>;
 }
 
+const SETTINGS_TABS = [
+    { key: 'project', label: 'Project' },
+    { key: 'components', label: 'AI system' },
+    { key: 'connections', label: 'Connections' },
+    { key: 'assistant-models', label: 'Assistant models' },
+    { key: 'configuration', label: 'Configuration' },
+    { key: 'members', label: 'Members' },
+    { key: 'view-interface', label: 'Interface' },
+    { key: 'delete-project', label: 'Danger' },
+] as const;
+
+type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
+
 export default function SettingsPage() {
     const { projectUUID } = useProject();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const hash = location.hash.replace(/^#/, '');
+    const active =
+        SETTINGS_TABS.find((tab) => tab.key === hash) ?? SETTINGS_TABS[0];
+
+    const selectTab = (key: string) => {
+        const tab = SETTINGS_TABS.find((t) => t.key === key);
+        if (!tab) return;
+        navigate(
+            { pathname: location.pathname, search: location.search, hash: `#${tab.key}` },
+            { replace: true },
+        );
+    };
+
+    const panelFor = (key: SettingsTabKey) => {
+        switch (key) {
+            case 'project':
+                return (
+                    <Box id="project">
+                        <ProjectDetailsSection />
+                    </Box>
+                );
+            case 'components':
+                return (
+                    <Box id="components">
+                        <AISystemSettings />
+                    </Box>
+                );
+            case 'connections':
+                return (
+                    <Box id="connections">
+                        <AdaptersSection />
+                        {projectUUID && <AllowedHostsSection projectPid={projectUUID} />}
+                    </Box>
+                );
+            case 'assistant-models':
+                return (
+                    <Box id="assistant-models">
+                        <AssistantModelsSection />
+                    </Box>
+                );
+            case 'configuration':
+                return (
+                    <Box id="configuration">
+                        <ProjectConfigsSection />
+                    </Box>
+                );
+            case 'members':
+                return <MembersSection />;
+            case 'view-interface':
+                return <ViewInterfaceSection />;
+            case 'delete-project':
+                return projectUUID ? <DeleteProjectSection /> : null;
+            default:
+                return null;
+        }
+    };
+
     return (
         <Box sx={{ width: 1 }}>
             <Typography component="h2" variant="h4" gutterBottom>
                 Project settings
             </Typography>
-
-            <ProjectDetailsSection />
-
-            <ViewInterfaceSection />
-
-            <AISystemSettings />
-
-            <Box id="components">
-                <AdaptersSection />
+            <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
+                <Tabs
+                    value={active.key}
+                    onChange={(_, value) => selectTab(String(value))}
+                    variant="scrollable"
+                    scrollButtons="auto"
+                    allowScrollButtonsMobile
+                    aria-label="Settings sections"
+                >
+                    {SETTINGS_TABS.map((tab) => (
+                        <Tab
+                            key={tab.key}
+                            value={tab.key}
+                            label={tab.label}
+                            id={`settings-tab-${tab.key}`}
+                            aria-controls={`settings-panel-${tab.key}`}
+                        />
+                    ))}
+                </Tabs>
             </Box>
-
-            <Box id="assistant-models">
-                <AssistantModelsSection />
+            <Box
+                role="tabpanel"
+                id={`settings-panel-${active.key}`}
+                aria-labelledby={`settings-tab-${active.key}`}
+                data-testid={`settings-panel-${active.key}`}
+            >
+                {panelFor(active.key)}
             </Box>
-
-            <ProjectConfigsSection />
-
-            {projectUUID && <AllowedHostsSection projectPid={projectUUID} />}
-
-            <MembersSection />
-
-            {projectUUID && <DeleteProjectSection />}
         </Box>
     );
 }

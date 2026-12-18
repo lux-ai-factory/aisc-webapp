@@ -169,7 +169,7 @@ describe('EvidenceHub — assessment AI Assessment Sandbox hub', () => {
         ]);
         expect(boxes.map((b) => b.getAttribute('href'))).toEqual([
             '/projects/demo/checklists',
-            '/projects/demo/sandbox',
+            '/projects/demo/evaluations-overview',
             '/projects/demo/dashboard',
             '/projects/demo/report',
         ]);

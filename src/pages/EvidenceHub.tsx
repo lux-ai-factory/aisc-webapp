@@ -60,6 +60,7 @@ const EvidenceHub = () => {
             body: 'Execute the installed tests on the system and its components.',
             assessmentBody:
                 'Open the classic assessment workspace to configure and run the installed tests.',
+            assessmentTo: 'evaluations-overview',
             to: 'sandbox',
         },
         {
@@ -122,7 +123,7 @@ const EvidenceHub = () => {
                         columns.map((c) => (
                             <Link
                                 key={c.key}
-                                to={`${base}/${c.to}`}
+                                to={`${base}/${c.assessmentTo ?? c.to}`}
                                 className="assessment-step assessment-evidence-box"
                                 data-testid={`evidence-box-${c.key}`}
                             >

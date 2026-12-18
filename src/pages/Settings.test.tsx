@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 //
-// Settings (the app-profile route reachable from the sidebar Settings entry) includes the Members
-// section. The heavy child sections are stubbed; the Members section runs against a fetch stub.
+// Settings tabs + hash deep links. The heavy child sections are stubbed where
+// noted; MembersSection runs against a fetch stub. Classic and guided share
+// this page (tabs work in both).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import SettingsPage from './Settings';
 
@@ -39,6 +40,11 @@ vi.mock('../components/AdaptersSection', () => ({ default: () => null }));
 vi.mock('../components/AssistantModelsSection', () => ({ default: () => null }));
 vi.mock('../components/AllowedHostsSection', () => ({ default: () => null }));
 vi.mock('../components/ViewInterfaceSection', () => ({ default: () => null }));
+
+function LocationProbe() {
+    const location = useLocation();
+    return <span data-testid="location-hash">{location.hash}</span>;
+}
 
 let container: HTMLElement;
 let root: Root;
@@ -81,21 +87,117 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-describe('SettingsPage', () => {
-    it('renders the Members section (reachable from the app sidebar Settings entry)', async () => {
-        await act(async () => {
-            root.render(
-                <MemoryRouter>
-                    <SettingsPage />
-                </MemoryRouter>,
-            );
-        });
-        await act(async () => {});
-        await act(async () => {});
+async function renderAt(path = '/projects/demo/settings') {
+    await act(async () => {
+        root.render(
+            <MemoryRouter key={path} initialEntries={[path]}>
+                <LocationProbe />
+                <SettingsPage />
+            </MemoryRouter>,
+        );
+    });
+    await act(async () => {});
+    await act(async () => {});
+}
 
+function tabLabels(): string[] {
+    return Array.from(document.querySelectorAll('[role="tab"]')).map(
+        (t) => (t.textContent ?? '').trim(),
+    );
+}
+
+function selectedTab(): string {
+    const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+    return (tab?.textContent ?? '').trim();
+}
+
+function tabButton(label: string): HTMLElement {
+    const tab = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+        (t) => (t.textContent ?? '').trim() === label,
+    );
+    if (!tab) throw new Error(`tab not found: ${label}`);
+    return tab;
+}
+
+async function click(el: HTMLElement) {
+    await act(async () => {
+        el.click();
+    });
+    await act(async () => {});
+    await act(async () => {});
+}
+
+describe('SettingsPage — tabs + hash deep links', () => {
+    it('renders tabs for every settings type and a deep link selects Members', async () => {
+        await renderAt('/projects/demo/settings#members');
+        expect(document.querySelector('[role="tablist"]')).toBeTruthy();
+        expect(tabLabels()).toEqual([
+            'Project',
+            'AI system',
+            'Connections',
+            'Assistant models',
+            'Configuration',
+            'Members',
+            'Interface',
+            'Danger',
+        ]);
+        expect(document.querySelectorAll('.MuiToggleButton-root').length).toBe(0);
+        expect(selectedTab()).toBe('Members');
+        expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe(
+            '#members',
+        );
         expect(document.querySelector('#members')).toBeTruthy();
         expect(document.querySelector('#members')?.textContent).toContain('Members');
         expect(document.querySelector('#members')?.textContent).toContain('owner@aisc.local');
+        expect(document.querySelector('#components')).toBeNull();
         expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(true);
+    });
+
+    it('defaults to Project and clicking Members updates the hash + mounts Members', async () => {
+        await renderAt('/projects/demo/settings');
+        expect(selectedTab()).toBe('Project');
+        expect(document.querySelector('[data-testid="settings-panel-project"]')).toBeTruthy();
+        expect(document.querySelector('#project')).toBeTruthy();
+        expect(document.querySelector('#members')).toBeNull();
+        expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(false);
+
+        await click(tabButton('Members'));
+        expect(selectedTab()).toBe('Members');
+        expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe(
+            '#members',
+        );
+        expect(document.querySelector('#members')).toBeTruthy();
+        expect(document.querySelector('#members')?.textContent).toContain('owner@aisc.local');
+        expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(true);
+    });
+
+    it('deep links select the matching tab/panel for components, assistant models and danger', async () => {
+        await renderAt('/projects/demo/settings#components');
+        expect(selectedTab()).toBe('AI system');
+        expect(document.querySelector('#components')).toBeTruthy();
+        expect(document.querySelector('#members')).toBeNull();
+        expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(false);
+
+        await renderAt('/projects/demo/settings#assistant-models');
+        expect(selectedTab()).toBe('Assistant models');
+        expect(document.querySelector('#assistant-models')).toBeTruthy();
+        expect(document.querySelector('#components')).toBeNull();
+
+        await renderAt('/projects/demo/settings#delete-project');
+        expect(selectedTab()).toBe('Danger');
+        expect(document.querySelector('#delete-project')).toBeTruthy();
+        expect(document.querySelector('#delete-project')?.textContent).toContain('Delete project');
+
+        await renderAt('/projects/demo/settings#view-interface');
+        expect(selectedTab()).toBe('Interface');
+        expect(
+            document.querySelector('[data-testid="settings-panel-view-interface"]'),
+        ).toBeTruthy();
+    });
+
+    it('an unknown hash falls back to the Project tab', async () => {
+        await renderAt('/projects/demo/settings#not-a-tab');
+        expect(selectedTab()).toBe('Project');
+        expect(document.querySelector('[data-testid="settings-panel-project"]')).toBeTruthy();
     });
 });

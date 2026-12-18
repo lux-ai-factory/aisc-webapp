@@ -269,6 +269,74 @@ describe('AssessmentShell — guided flow breadcrumb / parent bar', () => {
         expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('Run tests');
     });
 
+    it('Run tests overview + classic plugin evaluation routes map under Step 4 / Run tests', async () => {
+        await render('/projects/demo/evaluations-overview');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/evidence');
+        expect(backLink()?.textContent).toContain('AI Assessment Sandbox');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            {
+                text: 'Step 4 · AI Assessment Sandbox',
+                href: '/projects/demo/evidence',
+                current: false,
+            },
+            { text: 'Run tests', href: null, current: true },
+        ]);
+
+        await renderFresh('/projects/demo/plugins/evaluation');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/evaluations-overview');
+        expect(backLink()?.textContent).toContain('Run tests');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            {
+                text: 'Step 4 · AI Assessment Sandbox',
+                href: '/projects/demo/evidence',
+                current: false,
+            },
+            {
+                text: 'Run tests',
+                href: '/projects/demo/evaluations-overview',
+                current: false,
+            },
+            { text: 'Start Evaluations', href: null, current: true },
+        ]);
+
+        await renderFresh('/projects/demo/plugins/evaluations');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/evaluations-overview');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            {
+                text: 'Step 4 · AI Assessment Sandbox',
+                href: '/projects/demo/evidence',
+                current: false,
+            },
+            {
+                text: 'Run tests',
+                href: '/projects/demo/evaluations-overview',
+                current: false,
+            },
+            { text: 'Evaluations', href: null, current: true },
+        ]);
+
+        await renderFresh('/projects/demo/plugins/evaluations/tasks');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/plugins/evaluations');
+        expect(backLink()?.textContent).toContain('Evaluations');
+        expect(crumbItems()[crumbItems().length - 1]).toEqual({
+            text: 'Tasks',
+            href: null,
+            current: true,
+        });
+
+        await renderFresh('/projects/demo/plugins/agentdojo');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/plugins');
+        expect(backLink()?.textContent).toContain('Plugins');
+        expect(crumbItems()[crumbItems().length - 1]).toEqual({
+            text: 'Agentdojo',
+            href: null,
+            current: true,
+        });
+    });
+
     it('Checklist detail route: back to Answer checklists with linked step 4 trail', async () => {
         await render('/projects/demo/checklists/cl1');
         expect(backLink()?.getAttribute('href')).toBe('/projects/demo/checklists');

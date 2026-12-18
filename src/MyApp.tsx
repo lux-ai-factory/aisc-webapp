@@ -6,6 +6,7 @@ import StartEvaluation from './pages/StartEvaluation';
 import SettingsPage from './pages/Settings';
 import GlobalHome from './pages/GlobalHome';
 import ProjectHome from './pages/ProjectHome';
+import EvaluationsOverviewPage from './pages/EvaluationsOverviewPage';
 import React, { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useProject } from './context/ProjectContext';
@@ -106,16 +107,11 @@ export default function PermanentDrawerLeft() {
         { id: 1, name: 'Home', path: '/', element: <GlobalHome /> },
         { id: 2, name: 'Project', path: '/projects/:project_name', element: <ProjectContextWrapper><Navigate to="overview" replace /></ProjectContextWrapper> },
         { id: 11, name: 'Overview', path: '/projects/:project_name/overview', element: <ProjectContextWrapper><ProjectHome /></ProjectContextWrapper> },
+        { id: 35, name: 'Evaluations overview', path: '/projects/:project_name/evaluations-overview', element: <ProjectContextWrapper><EvaluationsOverviewPage /></ProjectContextWrapper> },
         { id: 3, name: 'Start evaluation', path: '/projects/:project_name/start-eval', element: <ProjectContextWrapper><StartEvaluation /></ProjectContextWrapper> },
-        {
-            id: 4, name: 'Settings', path: '/projects/:project_name/settings', element: (
-                <ProjectContextWrapper>
-                    <AssessmentPage><SettingsPage /></AssessmentPage>
-                </ProjectContextWrapper>
-            )
-        },
+        { id: 4, name: 'Settings', path: '/projects/:project_name/settings', element: <ProjectContextWrapper><SettingsPage /></ProjectContextWrapper> },
         { id: 32, name: 'Catalogue', path: '/projects/:project_name/catalogue', element: <ProjectContextWrapper><AssessmentPage><CataloguePage /></AssessmentPage></ProjectContextWrapper> },
-        { id: 5, name: 'Plugins', path: '/projects/:project_name/plugins', element: <ProjectContextWrapper><AssessmentPage><Plugins /></AssessmentPage></ProjectContextWrapper> },
+        { id: 5, name: 'Plugins', path: '/projects/:project_name/plugins', element: <ProjectContextWrapper><Plugins /></ProjectContextWrapper> },
         { id: 6, name: 'Plugin Config', path: '/projects/:project_name/plugins/:plugin_name', element: <ProjectContextWrapper><PluginConfig /></ProjectContextWrapper> },
         { id: 7, name: 'Plugin Start Evaluation', path: '/projects/:project_name/plugins/evaluation', element: <ProjectContextWrapper><PluginStartEvaluation /></ProjectContextWrapper> },
         { id: 8, name: 'Plugin Evaluations', path: '/projects/:project_name/plugins/evaluations', element: <ProjectContextWrapper><PluginEvaluations /></ProjectContextWrapper> },
