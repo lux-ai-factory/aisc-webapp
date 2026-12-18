@@ -297,6 +297,15 @@ const buttonWithText = (text: string) =>
     buttons().find((b) => (b.textContent ?? '').trim().includes(text));
 const buttonIn = (el: ParentNode, text: string) =>
     Array.from(el.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim().includes(text));
+function fieldSelect(scope: ParentNode, label: string): HTMLSelectElement {
+    const field = Array.from(scope.querySelectorAll('label.guided-report-field')).find(
+        (l) => (l.querySelector('span')?.textContent ?? '').trim() === label,
+    );
+    if (!field) throw new Error(`field not found: ${label}`);
+    const select = field.querySelector('select');
+    if (!select) throw new Error(`select not found in field: ${label}`);
+    return select;
+}
 
 async function click(el: Element | undefined | null) {
     expect(el, 'element to click').toBeTruthy();
@@ -531,13 +540,13 @@ describe('GuidedReportPage', () => {
         );
         await click(generateBtn);
         await flush(5);
-        const putIndex = calls.findIndex((c) => c.method === 'PUT' && c.url.includes('/report-settings'));
+        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
         const genIndex = calls.findIndex((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
-        expect(putIndex).toBeGreaterThan(-1);
-        expect(genIndex).toBeGreaterThan(putIndex);
+        expect(genIndex).toBeGreaterThan(-1);
         expect(calls[genIndex]!.body).toMatchObject({
             format: 'pdf',
             layout_id: 'builtin-summary',
+            look_id: '',
             version_pid: 'v1',
         });
         expect(document.body.textContent ?? '').toContain('2026-Q3');
@@ -554,5 +563,82 @@ describe('GuidedReportPage', () => {
         await flush(3);
         expect(window.open).toHaveBeenCalled();
         expect(calls.filter((c) => c.url.endsWith('/reports/r1/pdf')).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('shows a Look dropdown instead of the inline look form, follows/resets with layout, and posts platform or selected look', async () => {
+        await renderPage();
+        const row = document.querySelector('[data-testid="layout-L1"]')!;
+        await click(buttonIn(row, 'Open'));
+        await flush(4);
+        await click(buttonWithText('Generate report'));
+        await flush(3);
+
+        const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog).toBeTruthy();
+        const dialogText = dialog.textContent ?? '';
+        expect(dialogText).toContain('Period & look');
+        expect(dialogText).toContain('Platform look');
+        expect(dialogText).toContain('Brand look');
+        expect(dialogText).not.toContain('Customisation');
+        expect(dialogText).not.toContain('Format and sections');
+        expect(dialogText).not.toContain('Report title');
+        expect(dialogText).not.toContain('Primary colour');
+        expect(dialogText).not.toContain('Show document id');
+
+        const layoutSelect = fieldSelect(dialog, 'Layout');
+        const lookSelect = fieldSelect(dialog, 'Look');
+        expect(Array.from(lookSelect.options).map((o) => [o.value, o.textContent])).toEqual([
+            ['', 'Platform look'],
+            ['lk1', 'Brand look'],
+        ]);
+        // Opening from layout L1 defaults the modal look to L1's look_id.
+        expect(layoutSelect.value).toBe('L1');
+        expect(lookSelect.value).toBe('lk1');
+
+        // Changing layout resets the look to that layout's look (built-in has none).
+        setInputValue(layoutSelect, 'builtin-summary');
+        await flush(2);
+        expect(fieldSelect(dialog, 'Layout').value).toBe('builtin-summary');
+        expect(fieldSelect(dialog, 'Look').value).toBe('');
+        setInputValue(fieldSelect(dialog, 'Layout'), 'L1');
+        await flush(2);
+        expect(fieldSelect(dialog, 'Look').value).toBe('lk1');
+
+        // Explicit Platform look sends look_id: "" and does not PUT settings.
+        setInputValue(fieldSelect(dialog, 'Look'), '');
+        await flush(2);
+        const generateBtn = Array.from(dialog.querySelectorAll('button')).find(
+            (b) => (b.textContent ?? '').trim() === 'Generate',
+        );
+        await click(generateBtn);
+        await flush(5);
+        let gens = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
+        expect(gens.length).toBe(1);
+        expect(gens[0]!.body).toMatchObject({ layout_id: 'L1', look_id: '' });
+        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
+
+        // Reopen: default follows L1's look; switch to built-in then choose a look.
+        await click(buttonWithText('Generate report'));
+        await flush(3);
+        const dialog2 = document.querySelector('[role="dialog"]') as HTMLElement;
+        expect(fieldSelect(dialog2, 'Layout').value).toBe('L1');
+        expect(fieldSelect(dialog2, 'Look').value).toBe('lk1');
+        setInputValue(fieldSelect(dialog2, 'Layout'), 'builtin-summary');
+        await flush(2);
+        expect(fieldSelect(dialog2, 'Look').value).toBe('');
+        setInputValue(fieldSelect(dialog2, 'Look'), 'lk1');
+        await flush(2);
+        const generateBtn2 = Array.from(dialog2.querySelectorAll('button')).find(
+            (b) => (b.textContent ?? '').trim() === 'Generate',
+        );
+        await click(generateBtn2);
+        await flush(5);
+        gens = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
+        expect(gens.length).toBe(2);
+        expect(gens[1]!.body).toMatchObject({
+            layout_id: 'builtin-summary',
+            look_id: 'lk1',
+        });
+        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
     });
 });

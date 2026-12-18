@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import AppDialog from '../../../components/AppDialog';
-import ReportSettings, {
+import {
     DEFAULT_LOGO_LIMIT,
     FONT_CHOICES,
     MARKING_CHOICES,
-    type ReportSettingsDraft,
 } from '../../../components/ReportSettings';
 import { useProject } from '../../../context/ProjectContext';
 import {
@@ -31,7 +30,6 @@ import {
     listSystemVersions,
     openReportDocument,
     previewReportLayout,
-    setReportSettings,
     updateReportLayout,
     updateReportLook,
     type BlockType,
@@ -42,7 +40,7 @@ import {
     type ReportLayout,
     type ReportLook,
     type ReportLookPayload,
-    type ReportSettingsPayload,
+    type ReportSettings,
 } from '../../../lib/report';
 import type { SystemVersion } from '../../../lib/qualification';
 import { listAllRuns, type SandboxRun } from '../../../lib/sandbox';
@@ -74,27 +72,17 @@ const newInstanceId = (): string =>
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-function defaultSettings(settings: Awaited<ReturnType<typeof getReportSettings>>): ReportSettingsDraft {
+interface GenerateDefaults {
+    default_format: 'pdf' | 'docx' | 'html';
+    default_sections: string[];
+}
+
+function defaultSettings(settings: ReportSettings | null): GenerateDefaults {
     const fmt = settings?.default_format;
     return {
         default_format: fmt === 'docx' || fmt === 'html' ? fmt : 'pdf',
         default_sections: cleanSections(settings?.default_sections ?? []),
-        report_title: settings?.report_title ?? '',
-        subtitle: settings?.subtitle ?? '',
-        primary_color: settings?.primary_color ?? '#000fdf',
-        accent_color: settings?.accent_color ?? '#ff007e',
-        font: settings?.font ?? 'inter',
-        font_size_pt: settings?.font_size_pt ?? 11,
-        header_text: settings?.header_text ?? '',
-        footer_text: settings?.footer_text ?? '',
-        marking: settings?.marking ?? 'none',
-        show_document_id: settings?.show_document_id ?? false,
-        logo: settings?.logo ?? null,
     };
-}
-
-function settingsPayload(draft: ReportSettingsDraft): ReportSettingsPayload {
-    return { ...draft };
 }
 
 function layoutToDraft(layout: ReportLayout): DraftLayout {
@@ -352,7 +340,7 @@ export default function GuidedReportPage() {
 
     const [runs, setRuns] = useState<SandboxRun[]>([]);
     const [reports, setReports] = useState<PastReport[]>([]);
-    const [settings, setSettings] = useState<ReportSettingsDraft | null>(null);
+    const [settings, setSettings] = useState<GenerateDefaults | null>(null);
     const [layouts, setLayouts] = useState<ReportLayout[]>([]);
     const [looks, setLooks] = useState<ReportLook[]>([]);
     const [groups, setGroups] = useState<BlockTypeGroup[]>([]);
@@ -378,6 +366,7 @@ export default function GuidedReportPage() {
     const [generating, setGenerating] = useState(false);
     const [generateOpen, setGenerateOpen] = useState(false);
     const [generateLayoutId, setGenerateLayoutId] = useState('');
+    const [generateLookId, setGenerateLookId] = useState('');
 
     const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
     const [confirmBusy, setConfirmBusy] = useState(false);
@@ -464,6 +453,7 @@ export default function GuidedReportPage() {
         setPeriod('');
         setPicked([]);
         setGenerateLayoutId('');
+        setGenerateLookId('');
         setNotice(null);
         setError(null);
         void refreshAll();
@@ -560,7 +550,10 @@ export default function GuidedReportPage() {
     };
 
     const openGenerate = () => {
-        setGenerateLayoutId(draft?.id || layouts[0]?.id || '');
+        const layoutId = draft?.id || layouts[0]?.id || '';
+        const selected = layouts.find((l) => l.id === layoutId) ?? layouts[0];
+        setGenerateLayoutId(selected?.id ?? layoutId);
+        setGenerateLookId(selected?.look_id ?? '');
         setGenerateOpen(true);
     };
 
@@ -837,15 +830,15 @@ export default function GuidedReportPage() {
         setGenerating(true);
         setError(null);
         try {
-            const saved = await setReportSettings(pid, settingsPayload(settings));
-            const format = saved?.default_format || settings.default_format;
-            const sections = cleanSections(saved?.default_sections ?? settings.default_sections);
+            const format = settings.default_format;
+            const sections = cleanSections(settings.default_sections);
             await generateReport(pid, {
                 period,
                 format,
                 evaluation_pids: picked,
                 sections,
                 layout_id: generateLayoutId || layouts[0]?.id || undefined,
+                look_id: generateLookId,
                 version_pid: versionPid || undefined,
             });
             await refreshReports();
@@ -1870,7 +1863,12 @@ export default function GuidedReportPage() {
                                 <span>Layout</span>
                                 <select
                                     value={generateLayoutId || layouts[0]?.id || ''}
-                                    onChange={(e) => setGenerateLayoutId(e.target.value)}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value;
+                                        setGenerateLayoutId(nextId);
+                                        const nextLayout = layouts.find((l) => l.id === nextId);
+                                        setGenerateLookId(nextLayout?.look_id ?? '');
+                                    }}
                                 >
                                     {orderedLayouts.map((layout) => (
                                         <option key={layout.id} value={layout.id}>
@@ -1924,20 +1922,35 @@ export default function GuidedReportPage() {
                         </div>
                     </section>
                     <section className="guided-report-generate-section">
-                        <h3>Period &amp; report settings</h3>
-                        <label className="guided-report-field">
-                            <span>Period</span>
-                            <input
-                                value={period}
-                                placeholder="2026-Q3"
-                                onChange={(e) => setPeriod(e.target.value)}
-                            />
-                        </label>
-                        {settings === null ? (
-                            <p className="guided-report-hint">Loading settings…</p>
-                        ) : (
-                            <ReportSettings value={settings} onChange={setSettings} />
-                        )}
+                        <h3>Period &amp; look</h3>
+                        <div className="guided-report-field-row">
+                            <label className="guided-report-field">
+                                <span>Period</span>
+                                <input
+                                    value={period}
+                                    placeholder="2026-Q3"
+                                    onChange={(e) => setPeriod(e.target.value)}
+                                />
+                            </label>
+                            <label className="guided-report-field">
+                                <span>Look</span>
+                                <select
+                                    value={generateLookId}
+                                    onChange={(e) => setGenerateLookId(e.target.value)}
+                                >
+                                    <option value="">Platform look</option>
+                                    {looks.map((look) => (
+                                        <option key={look.id} value={look.id}>
+                                            {look.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+                        <p className="guided-report-hint">
+                            The chosen look applies to the generated report. Manage looks in the
+                            Report looks tab.
+                        </p>
                     </section>
                 </div>
             </AppDialog>

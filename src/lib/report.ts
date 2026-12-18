@@ -335,6 +335,7 @@ export function generateReport(
         evaluation_pids: string[];
         sections: string[];
         layout_id?: string;
+        look_id?: string;
         version_pid?: string;
         other_versions?: boolean;
         compare_to?: string;
