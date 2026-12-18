@@ -209,3 +209,73 @@
     padding: 0;
   }
 }
+
+/* ---- guided flow breadcrumb / parent bar (inside the guided shell only) ---- */
+.assessment-crumbs-bar {
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(8px);
+}
+.assessment-crumbs {
+  max-width: 1632px;
+  margin: 0 auto;
+  padding: 9px 38.4px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.assessment-crumb-back {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.assessment-crumb-back:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.assessment-crumb-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.assessment-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.assessment-crumb-item + .assessment-crumb-item::before {
+  content: "/";
+  color: var(--faint);
+}
+.assessment-crumb-link {
+  color: var(--primary);
+  text-decoration: none;
+}
+.assessment-crumb-link:hover {
+  text-decoration: underline;
+}
+.assessment-crumb-current {
+  color: var(--text);
+  font-weight: 500;
+}
+@media (max-width: 820px) {
+  .assessment-crumbs {
+    padding: 9px 18px;
+  }
+}

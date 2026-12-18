@@ -45,12 +45,14 @@ beforeAll(async () => {
 
 let container: HTMLElement;
 let root: Root;
+let hasRendered = false;
 
 beforeEach(() => {
     h.auth = { authenticated: true, username: 'alice', roles: ['admin'] };
     h.project = { projectName: 'demo' };
     vi.stubEnv('VITE_KEYCLOAK_URL', 'http://localhost:8081');
     vi.stubEnv('VITE_KEYCLOAK_REALM', 'aisc');
+    hasRendered = false;
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -64,6 +66,7 @@ afterEach(async () => {
 });
 
 async function render(path = '/projects/demo/overview') {
+    hasRendered = true;
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={[path]}>
@@ -130,5 +133,164 @@ describe('AssessmentShell', () => {
         await render('/');
         expect(document.querySelector('.assessment-back')).toBeNull();
         expect(document.querySelector('.assessment-manage')).toBeTruthy();
+    });
+});
+
+
+function crumbNav(): HTMLElement | null {
+    return document.querySelector('nav[aria-label="Breadcrumb"]');
+}
+
+function backLink(): HTMLAnchorElement | null {
+    return crumbNav()?.querySelector('.assessment-crumb-back') as HTMLAnchorElement | null;
+}
+
+function crumbItems(): { text: string; href: string | null; current: boolean }[] {
+    return Array.from(crumbNav()?.querySelectorAll('.assessment-crumb-item') ?? []).map((li) => {
+        const link = li.querySelector('a');
+        const current = li.querySelector('[aria-current="page"]');
+        return {
+            text: (li.textContent ?? '').trim(),
+            href: link?.getAttribute('href') ?? null,
+            current: Boolean(current),
+        };
+    });
+}
+
+async function renderFresh(path: string) {
+    if (hasRendered) {
+        await act(async () => root.unmount());
+        container.innerHTML = '';
+        root = createRoot(container);
+    }
+    await render(path);
+}
+
+describe('AssessmentShell — guided flow breadcrumb / parent bar', () => {
+    it('shows no breadcrumb on the overview landing or home, while the topbar Projects back stays', async () => {
+        await render('/projects/demo/overview');
+        expect(crumbNav()).toBeNull();
+        expect(document.querySelector('.assessment-back')).toBeTruthy();
+        expect(document.querySelector('.assessment-back')?.textContent).toContain('Projects');
+        await renderFresh('/');
+        expect(crumbNav()).toBeNull();
+        expect(document.querySelector('.assessment-back')).toBeNull();
+    });
+
+    it('Qualification: overview parent/back + step 1 trail with aria-current', async () => {
+        await render('/projects/demo/qualification');
+        expect(crumbNav()).toBeTruthy();
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/overview');
+        expect(backLink()?.textContent).toContain('Project overview');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            { text: 'Step 1 · Qualify the AI system', href: null, current: true },
+        ]);
+        expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(
+            'Step 1 · Qualify the AI system',
+        );
+        expect(document.querySelector('.assessment-back')).toBeTruthy();
+    });
+
+    it('Control objectives root + subpages: parent/back and linked step 2 trail', async () => {
+        await render('/projects/demo/control-objectives');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/overview');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            { text: 'Step 2 · Control objectives', href: null, current: true },
+        ]);
+
+        for (const [path, label] of [
+            ['/projects/demo/control-objectives/catalogue', 'Objective catalogue'],
+            ['/projects/demo/control-objectives/sets', 'Custom objective sets'],
+            ['/projects/demo/control-objectives/profiles', 'Objective profiles'],
+        ] as const) {
+            await renderFresh(path);
+            expect(backLink()?.getAttribute('href')).toBe('/projects/demo/control-objectives');
+            expect(backLink()?.textContent).toContain('Control objectives');
+            expect(crumbItems()).toEqual([
+                { text: 'Project overview', href: '/projects/demo/overview', current: false },
+                {
+                    text: 'Step 2 · Control objectives',
+                    href: '/projects/demo/control-objectives',
+                    current: false,
+                },
+                { text: label, href: null, current: true },
+            ]);
+            expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(label);
+        }
+    });
+
+    it('Step 4 hub: overview parent/back + step 4 current', async () => {
+        await render('/projects/demo/evidence');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/overview');
+        expect(backLink()?.textContent).toContain('Project overview');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            { text: 'Step 4 · AI Assessment Sandbox', href: null, current: true },
+        ]);
+    });
+
+    it('Step 4 children: back to AI Assessment Sandbox + linked overview/step 4 trail', async () => {
+        for (const [path, label] of [
+            ['/projects/demo/checklists', 'Answer checklists'],
+            ['/projects/demo/evidence-map', 'Evidence map'],
+            ['/projects/demo/sandbox', 'Run tests'],
+            ['/projects/demo/dashboard', 'Results'],
+            ['/projects/demo/report', 'Report'],
+        ] as const) {
+            await renderFresh(path);
+            expect(backLink()?.getAttribute('href'), path).toBe('/projects/demo/evidence');
+            expect(backLink()?.textContent, path).toContain('AI Assessment Sandbox');
+            expect(crumbItems(), path).toEqual([
+                { text: 'Project overview', href: '/projects/demo/overview', current: false },
+                {
+                    text: 'Step 4 · AI Assessment Sandbox',
+                    href: '/projects/demo/evidence',
+                    current: false,
+                },
+                { text: label, href: null, current: true },
+            ]);
+            expect(document.querySelector('[aria-current="page"]')?.textContent, path).toBe(label);
+        }
+    });
+
+    it('shows the breadcrumb above the embedded classic view on runner routes like sandbox', async () => {
+        await render('/projects/demo/sandbox');
+        const nav = crumbNav();
+        const main = document.querySelector('.assessment-main');
+        expect(nav).toBeTruthy();
+        expect(main).toBeTruthy();
+        // The bar is rendered before main in document order, above the embedded area.
+        expect(nav!.compareDocumentPosition(main!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(document.querySelector('.assessment-embed')).toBeTruthy();
+        expect(document.querySelector('.leftbar-embedded')).toBeTruthy();
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/evidence');
+        expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('Run tests');
+    });
+
+    it('other in-project guided pages link back to the overview with sensible labels + fallback', async () => {
+        for (const [path, label] of [
+            ['/projects/demo/settings', 'Settings'],
+            ['/projects/demo/logs', 'Activity log'],
+            ['/projects/demo/risks', 'Risk register'],
+            ['/projects/demo/catalogue', 'Catalogue'],
+            ['/projects/demo/plugins', 'Plugins'],
+            ['/projects/demo/tasks', 'Background tasks'],
+        ] as const) {
+            await renderFresh(path);
+            expect(backLink()?.getAttribute('href'), path).toBe('/projects/demo/overview');
+            expect(backLink()?.textContent, path).toContain('Project overview');
+            expect(crumbItems(), path).toEqual([
+                { text: 'Project overview', href: '/projects/demo/overview', current: false },
+                { text: label, href: null, current: true },
+            ]);
+        }
+        await renderFresh('/projects/demo/some-unknown-page');
+        expect(backLink()?.getAttribute('href')).toBe('/projects/demo/overview');
+        expect(crumbItems()).toEqual([
+            { text: 'Project overview', href: '/projects/demo/overview', current: false },
+            { text: 'Some unknown page', href: null, current: true },
+        ]);
     });
 });

@@ -30,6 +30,132 @@ function Chevron() {
     );
 }
 
+type Crumb = { label: string; to?: string };
+type GuidedNav = { parent: { label: string; to: string }; crumbs: Crumb[] };
+
+const OVERVIEW_LABEL = 'Project overview';
+const STEP1_LABEL = 'Step 1 · Qualify the AI system';
+const STEP2_LABEL = 'Step 2 · Control objectives';
+const STEP4_LABEL = 'Step 4 · AI Assessment Sandbox';
+
+const CONTROL_SUBPAGES: Record<string, string> = {
+    '/control-objectives/catalogue': 'Objective catalogue',
+    '/control-objectives/sets': 'Custom objective sets',
+    '/control-objectives/profiles': 'Objective profiles',
+};
+
+const STEP4_CHILDREN: Record<string, string> = {
+    '/checklists': 'Answer checklists',
+    '/evidence-map': 'Evidence map',
+    '/sandbox': 'Run tests',
+    '/dashboard': 'Results',
+    '/report': 'Report',
+};
+
+const KNOWN_PAGES: Record<string, string> = {
+    '/settings': 'Settings',
+    '/logs': 'Activity log',
+    '/tasks': 'Background tasks',
+    '/risks': 'Risk register',
+    '/catalogue': 'Catalogue',
+    '/plugins': 'Plugins',
+    '/start-eval': 'Start evaluation',
+    '/plugins/evaluation': 'Plugin evaluation',
+    '/plugins/evaluations': 'Plugin evaluations',
+    '/plugins/evaluations/tasks': 'Plugin evaluation tasks',
+};
+
+function humanizeSegment(segment: string): string {
+    let decoded = segment;
+    try {
+        decoded = decodeURIComponent(segment);
+    } catch {
+        /* keep the raw segment */
+    }
+    if (
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded)
+    ) {
+        return 'Details';
+    }
+    const words = decoded.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!words) return '';
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * The guided flow's project-internal breadcrumb + immediate parent link.
+ * Returns null on the guided landing itself (the flow root) and outside a project.
+ */
+function guidedNavigation(pathname: string, base: string): GuidedNav | null {
+    const path = pathname.replace(/\/+$/, '') || '/';
+    const root = base.replace(/\/+$/, '');
+    if (path === root || path === `${root}/overview`) return null;
+    if (!path.startsWith(`${root}/`)) return null;
+    const rel = path.slice(root.length);
+
+    const overview: Crumb = { label: OVERVIEW_LABEL, to: `${root}/overview` };
+    const step2: Crumb = { label: STEP2_LABEL, to: `${root}/control-objectives` };
+    const step4: Crumb = { label: STEP4_LABEL, to: `${root}/evidence` };
+    const parent = (label: string, to: string) => ({ parent: { label, to }, crumbs: [] as Crumb[] });
+
+    if (rel === '/qualification') {
+        return { ...parent(OVERVIEW_LABEL, overview.to!), crumbs: [overview, { label: STEP1_LABEL }] };
+    }
+    if (rel === '/control-objectives') {
+        return { ...parent(OVERVIEW_LABEL, overview.to!), crumbs: [overview, { label: STEP2_LABEL }] };
+    }
+    if (CONTROL_SUBPAGES[rel]) {
+        return {
+            parent: { label: 'Control objectives', to: `${root}/control-objectives` },
+            crumbs: [overview, step2, { label: CONTROL_SUBPAGES[rel] }],
+        };
+    }
+    if (rel.startsWith('/control-objectives/')) {
+        const label = humanizeSegment(rel.split('/').filter(Boolean).pop() ?? '') || 'Control objectives';
+        return {
+            parent: { label: 'Control objectives', to: `${root}/control-objectives` },
+            crumbs: [overview, step2, { label }],
+        };
+    }
+    if (rel === '/evidence') {
+        return { ...parent(OVERVIEW_LABEL, overview.to!), crumbs: [overview, { label: STEP4_LABEL }] };
+    }
+    if (STEP4_CHILDREN[rel]) {
+        return {
+            parent: { label: 'AI Assessment Sandbox', to: `${root}/evidence` },
+            crumbs: [overview, step4, { label: STEP4_CHILDREN[rel] }],
+        };
+    }
+    if (KNOWN_PAGES[rel]) {
+        return {
+            parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
+            crumbs: [overview, { label: KNOWN_PAGES[rel] }],
+        };
+    }
+    if (rel.startsWith('/plugins/evaluations/')) {
+        return {
+            parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
+            crumbs: [overview, { label: 'Plugin evaluation' }],
+        };
+    }
+    if (rel.startsWith('/plugins/')) {
+        const label =
+            humanizeSegment(rel.slice('/plugins/'.length).split('/')[0] ?? '') || 'Plugin';
+        return {
+            parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
+            crumbs: [overview, { label }],
+        };
+    }
+
+    // Any other in-project guided page still gets a way back to the overview.
+    const segments = rel.split('/').filter(Boolean);
+    const label = humanizeSegment(segments[segments.length - 1] ?? '') || 'Project';
+    return {
+        parent: { label: OVERVIEW_LABEL, to: `${root}/overview` },
+        crumbs: [overview, { label }],
+    };
+}
+
 export default function AssessmentShell({ children }: { children: React.ReactNode }) {
     const location = useLocation();
     const navigate = useNavigate();
@@ -40,6 +166,7 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
     const inProject = Boolean(projectName) && !isRoot;
     const embeddedArea = isEmbeddedArea(location.pathname);
     const base = projectName ? `/projects/${projectName}` : null;
+    const crumbs = inProject && base ? guidedNavigation(location.pathname, base) : null;
 
     // Same admin gate the standard shell uses (realm role `admin`, or auth disabled).
     const isAdmin = roles.includes('admin') || !AUTH_ENABLED;
@@ -176,6 +303,48 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                     </details>
                 )}
             </header>
+
+            {crumbs && (
+                <div className="assessment-crumbs-bar">
+                    <nav className="assessment-crumbs" aria-label="Breadcrumb">
+                        <Link
+                            className="assessment-crumb-back"
+                            to={crumbs.parent.to}
+                            onClick={closeMenu}
+                        >
+                            &larr; {crumbs.parent.label}
+                        </Link>
+                        <ol className="assessment-crumb-list">
+                            {crumbs.crumbs.map((crumb, index) => {
+                                const current = index === crumbs.crumbs.length - 1;
+                                return (
+                                    <li
+                                        key={`${crumb.label}-${index}`}
+                                        className="assessment-crumb-item"
+                                    >
+                                        {current || !crumb.to ? (
+                                            <span
+                                                className="assessment-crumb-current"
+                                                aria-current={current ? 'page' : undefined}
+                                            >
+                                                {crumb.label}
+                                            </span>
+                                        ) : (
+                                            <Link
+                                                className="assessment-crumb-link"
+                                                to={crumb.to}
+                                                onClick={closeMenu}
+                                            >
+                                                {crumb.label}
+                                            </Link>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                    </nav>
+                </div>
+            )}
 
             <main className={`assessment-main${embeddedArea ? ' assessment-main--embedded' : ''}`}>
                 {embeddedArea ? (
