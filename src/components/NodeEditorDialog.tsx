@@ -7,6 +7,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AppDialog from './AppDialog';
 import type { Json } from '../lib/qualification';
+import { useUiMode } from '../context/UiModeContext';
 
 /** One view node editable in place, by its local id. */
 export interface EditorNode {
@@ -106,6 +107,7 @@ export default function NodeEditorDialog({
     onCancel: () => void;
     onSave: (change: Record<string, Json>) => void;
 }) {
+    const { assessmentShell } = useUiMode();
     const [label, setLabel] = useState(node.label);
     const [term, setTerm] = useState('');
     const [note, setNote] = useState(node.reviewNote ?? '');
@@ -162,48 +164,71 @@ export default function NodeEditorDialog({
                     fullWidth
                     multiline
                     minRows={3}
-                    label="Source text (Full text)"
+                    label={assessmentShell ? 'Source text (Full text)' : 'Full text'}
                     value={node.fullText}
                     InputProps={{ readOnly: true }}
                 />
             )}
             <TextField
                 fullWidth
-                label="Name"
+                label={assessmentShell ? 'Name' : 'Label'}
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={busy}
                 sx={{ mt: node.fullText ? 1.5 : 0 }}
             />
-            <TextField
-                select
-                fullWidth
-                label="Vocabulary term"
-                value={term}
-                onChange={(e) => setTerm(e.target.value)}
-                disabled={busy}
-                helperText={
-                    node.vair
-                        ? `Currently: ${node.vair}`
-                        : terms.length > 0
-                          ? 'Currently: no term'
-                          : `Currently: no term · ${node.cls ?? 'node'} defines no vocabulary terms`
-                }
-                sx={{ mt: 1.5 }}
-            >
-                <MenuItem value="">Keep as is</MenuItem>
-                {terms.map((t) => (
-                    <MenuItem key={t} value={t}>
-                        {t}
-                    </MenuItem>
-                ))}
-                {node.vair && <MenuItem value="__REMOVE__">None (remove term)</MenuItem>}
-            </TextField>
+            {assessmentShell ? (
+                <TextField
+                    select
+                    fullWidth
+                    label="Vocabulary term"
+                    value={term}
+                    onChange={(e) => setTerm(e.target.value)}
+                    disabled={busy}
+                    helperText={
+                        node.vair
+                            ? `Currently: ${node.vair}`
+                            : terms.length > 0
+                              ? 'Currently: no term'
+                              : `Currently: no term · ${node.cls ?? 'node'} defines no vocabulary terms`
+                    }
+                    sx={{ mt: 1.5 }}
+                >
+                    <MenuItem value="">Keep as is</MenuItem>
+                    {terms.map((t) => (
+                        <MenuItem key={t} value={t}>
+                            {t}
+                        </MenuItem>
+                    ))}
+                    {node.vair && <MenuItem value="__REMOVE__">None (remove term)</MenuItem>}
+                </TextField>
+            ) : (
+                terms.length > 0 && (
+                    <TextField
+                        select
+                        fullWidth
+                        label="VAIR term"
+                        value={term}
+                        onChange={(e) => setTerm(e.target.value)}
+                        disabled={busy}
+                        helperText={node.vair ? `Currently: ${node.vair}` : 'Currently: no term'}
+                        sx={{ mt: 1.5 }}
+                    >
+                        <MenuItem value="">Keep as is</MenuItem>
+                        {terms.map((t) => (
+                            <MenuItem key={t} value={t}>
+                                {t}
+                            </MenuItem>
+                        ))}
+                        {node.vair && <MenuItem value="__REMOVE__">Remove type</MenuItem>}
+                    </TextField>
+                )
+            )}
             <TextField
                 fullWidth
                 multiline
                 minRows={2}
-                label="Why (recorded on the card)"
+                label={assessmentShell ? 'Why (recorded on the card)' : 'Review note (optional)'}
                 helperText={
                     node.reviewNote
                         ? 'The saved note is shown; edit it to save a new one.'

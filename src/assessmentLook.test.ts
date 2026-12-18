@@ -32,6 +32,19 @@ describe('assessment-look CSS', () => {
         expect(css).toContain('html[data-ui-profile="assessment"] .MuiDialog-paper');
     });
 
+    it('keeps the launcher document/root styles and stacking scoped away from the app profile', () => {
+        expect(css).toMatch(
+            /html\[data-ui-profile="assessment"\] body \{[^}]*position: relative;[^}]*min-height: 100vh;/s,
+        );
+        expect(css).toContain('html[data-ui-profile="assessment"] body::after');
+        expect(css).toContain('html[data-ui-profile="assessment"] #root');
+        expect(css).not.toContain('\nbody {\n  position: relative;');
+        expect(css).not.toMatch(/^body::after\s*\{/m);
+        expect(css).not.toMatch(/^#root\s*\{/m);
+        // Classic .brand-steps keeps its original wrapping behaviour at narrow widths.
+        expect(css).not.toMatch(/@media \(max-width: 820px\) \{\s*\.brand-steps/s);
+    });
+
     it('uses the launcher typography sizes', () => {
         // buttons: mono 14px, .1em
         expect(css).toMatch(/\.assessment-shell \.MuiButton-root \{[^}]*font-size: 14px;[^}]*letter-spacing: 0\.1em;/s);
