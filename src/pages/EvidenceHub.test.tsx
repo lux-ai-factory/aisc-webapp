@@ -95,7 +95,7 @@ async function renderPage() {
 }
 
 async function renderAssessmentPage() {
-    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
+    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     await act(async () => {
         root.render(
             <MemoryRouter initialEntries={['/projects/demo/evidence']}>

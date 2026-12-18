@@ -1,110 +1,164 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+    UI_MODE_KEY,
     UI_PROFILE_KEY,
-    applyUiModeAttributes,
+    assessmentModeForMode,
     assessmentModeKey,
-    complianceFlow,
-    defaultAssessmentMode,
-    defaultUiProfile,
-    persistAssessmentMode,
-    persistUiProfile,
     assessmentShell,
-    readStoredAssessmentMode,
-    readStoredUiProfile,
-    resolveAssessmentMode,
-    resolveUiProfile,
+    applyUiModeAttributes,
+    complianceFlow,
+    defaultUiMode,
+    isUiMode,
+    persistUiMode,
+    readStoredUiMode,
+    resolveUiMode,
+    uiProfileForMode,
 } from './presentation';
 
-describe('presentation defaults', () => {
-    afterEach(() => {
-        vi.unstubAllEnvs();
-        window.localStorage.clear();
-    });
+beforeEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllEnvs();
+});
 
-    it('defaults to app / runner when the env placeholders are unreplaced', () => {
+afterEach(() => {
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+    document.documentElement.removeAttribute('data-ui-profile');
+    document.documentElement.removeAttribute('data-assessment-mode');
+    document.documentElement.removeAttribute('data-ui-mode');
+});
+
+describe('single mode defaults', () => {
+    it('defaults to classic when placeholders are unreplaced or unset', () => {
         vi.stubEnv('VITE_UI_PROFILE', 'APP_UI_PROFILE');
         vi.stubEnv('VITE_ASSESSMENT_MODE', 'APP_ASSESSMENT_MODE');
-        expect(defaultUiProfile()).toBe('app');
-        expect(defaultAssessmentMode()).toBe('runner');
+        expect(defaultUiMode()).toBe('classic');
+        expect(resolveUiMode()).toBe('classic');
     });
 
-    it('honours the injected runtime env values', () => {
-        vi.stubEnv('VITE_UI_PROFILE', 'assessment');
-        vi.stubEnv('VITE_ASSESSMENT_MODE', 'compliance');
-        expect(defaultUiProfile()).toBe('assessment');
-        expect(defaultAssessmentMode()).toBe('compliance');
+    it('treats a guided env signal from either old variable as guided', () => {
+        for (const [profile, workflow] of [
+            ['assessment', ''],
+            ['pilot', ''],
+            ['guided', ''],
+            ['', 'compliance'],
+            ['', 'guided'],
+        ]) {
+            vi.stubEnv('VITE_UI_PROFILE', profile);
+            vi.stubEnv('VITE_ASSESSMENT_MODE', workflow);
+            expect(defaultUiMode(), `${profile}/${workflow}`).toBe('guided');
+        }
     });
 
-    it('treats an unknown value as the safe default', () => {
-        vi.stubEnv('VITE_UI_PROFILE', 'something');
-        vi.stubEnv('VITE_ASSESSMENT_MODE', '');
-        expect(defaultUiProfile()).toBe('app');
-        expect(defaultAssessmentMode()).toBe('runner');
+    it('keeps classic when env says app/runner', () => {
+        vi.stubEnv('VITE_UI_PROFILE', 'app');
+        vi.stubEnv('VITE_ASSESSMENT_MODE', 'runner');
+        expect(defaultUiMode()).toBe('classic');
     });
 });
 
-describe('presentation persistence', () => {
-    beforeEach(() => {
+describe('single mode persistence', () => {
+    it('stores and resolves the single per-user preference', () => {
+        expect(readStoredUiMode()).toBeNull();
+        persistUiMode('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
+        expect(readStoredUiMode()).toBe('guided');
+        expect(resolveUiMode('any-project')).toBe('guided');
+        persistUiMode('classic');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('classic');
+        expect(resolveUiMode('any-project')).toBe('classic');
+    });
+
+    it('ignores corrupted values in the new key', () => {
+        window.localStorage.setItem(UI_MODE_KEY, 'nonsense');
+        expect(readStoredUiMode()).toBeNull();
+        expect(resolveUiMode()).toBe('classic');
+    });
+
+    it('accepts legacy vocabulary stored in the new key', () => {
+        window.localStorage.setItem(UI_MODE_KEY, 'assessment');
+        expect(readStoredUiMode()).toBe('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
+        expect(isUiMode('classic')).toBe(true);
+        expect(isUiMode('guided')).toBe(true);
+        expect(isUiMode('assessment')).toBe(false);
+    });
+});
+
+describe('legacy two-toggle migration', () => {
+    it('migrates legacy guided look keys (assessment/pilot) to guided', () => {
+        window.localStorage.setItem(UI_PROFILE_KEY, 'assessment');
+        expect(resolveUiMode('p1')).toBe('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
+        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBeNull();
+
         window.localStorage.clear();
-        vi.unstubAllEnvs();
-    });
-
-    it('persists and resolves the per-user look', () => {
-        expect(readStoredUiProfile()).toBeNull();
-        persistUiProfile('assessment');
-        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('assessment');
-        expect(readStoredUiProfile()).toBe('assessment');
-        expect(resolveUiProfile()).toBe('assessment');
-    });
-
-    it('falls back to the default when nothing is stored', () => {
-        vi.stubEnv('VITE_UI_PROFILE', 'assessment');
-        expect(resolveUiProfile()).toBe('assessment');
-    });
-
-    it('keys the workflow per project and falls back to a project-less key', () => {
-        expect(assessmentModeKey('p1')).toBe('aisc.assessmentMode.v1.p1');
-        expect(assessmentModeKey(null)).toBe('aisc.assessmentMode.v1');
-
-        persistAssessmentMode('compliance', 'p1');
-        expect(readStoredAssessmentMode('p1')).toBe('compliance');
-        // a different project is unaffected
-        expect(readStoredAssessmentMode('p2')).toBeNull();
-        expect(resolveAssessmentMode('p2')).toBe('runner');
-        expect(resolveAssessmentMode('p1')).toBe('compliance');
-    });
-
-    it('ignores a corrupted stored value', () => {
-        window.localStorage.setItem(UI_PROFILE_KEY, 'nonsense');
-        expect(readStoredUiProfile()).toBeNull();
-        expect(resolveUiProfile()).toBe('app');
-    });
-
-    it('migrates a legacy stored look value (pilot/current) to app/assessment', () => {
         window.localStorage.setItem(UI_PROFILE_KEY, 'pilot');
-        expect(readStoredUiProfile()).toBe('assessment');
-        // it also rewrites the stored value in the current vocabulary
-        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('assessment');
-
-        window.localStorage.setItem(UI_PROFILE_KEY, 'current');
-        expect(readStoredUiProfile()).toBe('app');
-        expect(window.localStorage.getItem(UI_PROFILE_KEY)).toBe('app');
+        expect(resolveUiMode()).toBe('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
     });
 
-    it('exposes the derived booleans', () => {
-        expect(assessmentShell('assessment')).toBe(true);
-        expect(assessmentShell('app')).toBe(false);
-        expect(complianceFlow('compliance')).toBe(true);
-        expect(complianceFlow('runner')).toBe(false);
+    it('migrates a legacy per-project compliance workflow key to guided', () => {
+        window.localStorage.setItem(assessmentModeKey('p1'), 'compliance');
+        // Another project has no legacy signal yet: default classic, nothing migrated.
+        expect(resolveUiMode('p2')).toBe('classic');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBeNull();
+        // The project with the legacy key migrates once.
+        expect(resolveUiMode('p1')).toBe('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
+        expect(window.localStorage.getItem(assessmentModeKey('p1'))).toBeNull();
     });
 
-    it('mirrors the values onto <html>', () => {
-        applyUiModeAttributes('assessment', 'compliance');
+    it('checks the project-less legacy workflow key too', () => {
+        window.localStorage.setItem(assessmentModeKey(null), 'compliance');
+        expect(resolveUiMode('p9')).toBe('guided');
+        expect(window.localStorage.getItem(assessmentModeKey(null))).toBeNull();
+    });
+
+    it('guided wins when the two legacy toggles disagree', () => {
+        window.localStorage.setItem(UI_PROFILE_KEY, 'app');
+        window.localStorage.setItem(assessmentModeKey('p1'), 'compliance');
+        expect(resolveUiMode('p1')).toBe('guided');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('guided');
+    });
+
+    it('migrates legacy classic values to classic', () => {
+        window.localStorage.setItem(UI_PROFILE_KEY, 'app');
+        window.localStorage.setItem(assessmentModeKey('p1'), 'runner');
+        expect(resolveUiMode('p1')).toBe('classic');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('classic');
+    });
+
+    it('the stored single preference beats legacy keys', () => {
+        window.localStorage.setItem(UI_MODE_KEY, 'classic');
+        window.localStorage.setItem(UI_PROFILE_KEY, 'assessment');
+        window.localStorage.setItem(assessmentModeKey('p1'), 'compliance');
+        expect(resolveUiMode('p1')).toBe('classic');
+        expect(window.localStorage.getItem(UI_MODE_KEY)).toBe('classic');
+    });
+});
+
+describe('derived presentation/workflow values and html mirroring', () => {
+    it('derives both values from the one mode (never mixed)', () => {
+        expect(uiProfileForMode('guided')).toBe('assessment');
+        expect(assessmentModeForMode('guided')).toBe('compliance');
+        expect(uiProfileForMode('classic')).toBe('app');
+        expect(assessmentModeForMode('classic')).toBe('runner');
+        expect(assessmentShell(uiProfileForMode('guided'))).toBe(true);
+        expect(complianceFlow(assessmentModeForMode('guided'))).toBe(true);
+        expect(assessmentShell(uiProfileForMode('classic'))).toBe(false);
+        expect(complianceFlow(assessmentModeForMode('classic'))).toBe(false);
+    });
+
+    it('mirrors both attributes and the single mode onto <html>', () => {
+        applyUiModeAttributes('assessment', 'compliance', 'guided');
         expect(document.documentElement.getAttribute('data-ui-profile')).toBe('assessment');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('compliance');
-        applyUiModeAttributes('app', 'runner');
+        expect(document.documentElement.getAttribute('data-ui-mode')).toBe('guided');
+        applyUiModeAttributes('app', 'runner', 'classic');
         expect(document.documentElement.getAttribute('data-ui-profile')).toBe('app');
         expect(document.documentElement.getAttribute('data-assessment-mode')).toBe('runner');
+        expect(document.documentElement.getAttribute('data-ui-mode')).toBe('classic');
     });
 });

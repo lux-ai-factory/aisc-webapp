@@ -27,13 +27,13 @@ vi.mock('../context/ProjectContext', () => ({
 
 vi.mock('../context/UiModeContext', () => ({
     useUiMode: () => ({
+        mode: 'guided',
         uiProfile: 'assessment',
         assessmentMode: 'compliance',
         assessmentShell: true,
         complianceFlow: true,
         projectId: 'p1',
-        setUiProfile: () => {},
-        setAssessmentMode: () => {},
+        setMode: () => {},
     }),
 }));
 

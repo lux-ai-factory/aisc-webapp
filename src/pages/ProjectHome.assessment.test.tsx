@@ -28,8 +28,7 @@ let root: Root;
 beforeEach(() => {
     window.localStorage.clear();
     // assessment profile + compliance mode (the numbered plan)
-    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
-    window.localStorage.setItem('aisc.assessmentMode.v1.p1', 'compliance');
+    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string) => {

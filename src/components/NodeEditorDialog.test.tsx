@@ -14,13 +14,13 @@ const ui = vi.hoisted(() => ({ assessmentShell: false }));
 
 vi.mock('../context/UiModeContext', () => ({
     useUiMode: () => ({
+        mode: ui.assessmentShell ? 'guided' : 'classic',
         uiProfile: ui.assessmentShell ? 'assessment' : 'app',
         assessmentMode: ui.assessmentShell ? 'compliance' : 'runner',
         assessmentShell: ui.assessmentShell,
         complianceFlow: ui.assessmentShell,
         projectId: 'p1',
-        setUiProfile: () => {},
-        setAssessmentMode: () => {},
+        setMode: () => {},
     }),
 }));
 

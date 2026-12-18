@@ -1,28 +1,36 @@
 /**
- * Presentation and workflow profiles for the webapp.
+ * Presentation and workflow mode for the webapp: one **Classic / Guided** toggle.
  *
- * Two knobs, both read once at boot and then overridable in-app:
+ * - `classic` — the standard webapp look (`uiProfile = 'app'`) and runner workflow
+ *   (`assessmentMode = 'runner'`): classic shell/LeftBar and classic pages.
+ * - `guided` — the assessment/pilot look (`uiProfile = 'assessment'`) and compliance
+ *   workflow (`assessmentMode = 'compliance'`): AssessmentShell, landing 4-step plan,
+ *   the step 2 control-objectives pages, step 4 hub and embedded classic runner views.
  *
- * - `uiProfile` (`app` | `assessment`) — presentation only (shell/nav/theme). Per-user.
- *   `app` is the standard shell (left navigation); `assessment` is the guided landing/compliance look.
- * - `assessmentMode` (`runner` | `compliance`) — workflow only. Per-project.
+ * The derived `uiProfile` / `assessmentMode` values keep existing `assessmentShell` /
+ * `complianceFlow` consumers working; there is never a mixed state.
  *
- * Deployment defaults come from the runtime `APP_UI_PROFILE` / `APP_ASSESSMENT_MODE` environment
- * variables through the existing nginx `env.sh` injection: `.env` maps `VITE_*` to an `APP_*`
- * placeholder, Vite bakes the placeholder into the bundle, and the container entrypoint replaces it.
- * An unset (or unreplaced) placeholder falls back to the safe default below.
+ * Deployment defaults come from the runtime `VITE_UI_PROFILE` / `VITE_ASSESSMENT_MODE`
+ * env vars (the `.env` files map them to `APP_*` placeholders replaced by nginx
+ * `env.sh`). Either a guided look signal or a guided workflow signal makes the default
+ * `guided`; otherwise `classic`. Unset/unreplaced placeholders fall back to `classic`.
  *
- * Overrides are client-side only (localStorage): no backend call, no new model/table/API. Legacy
- * stored look values (`current` / `pilot`) are migrated to `app` / `assessment` on read.
+ * The preference is per-user client-side only (`localStorage`). Legacy separate
+ * `aisc.uiProfile.v1` / `aisc.assessmentMode.v1[.<pid>]` choices are migrated once on
+ * boot into `aisc.uiMode.v1`.
  */
 
+export type UiMode = 'classic' | 'guided';
 export type UiProfile = 'app' | 'assessment';
 export type AssessmentMode = 'runner' | 'compliance';
 
-/** Per-user look preference. Versioned so a future shape can migrate. */
+/** Per-user single mode preference. Versioned so a future shape can migrate. */
+export const UI_MODE_KEY = 'aisc.uiMode.v1';
+
+/** Legacy per-user look key, read only for migration into `UI_MODE_KEY`. */
 export const UI_PROFILE_KEY = 'aisc.uiProfile.v1';
 
-/** Per-project workflow preference. Falls back to a project-less key when no project is selected. */
+/** Legacy per-project workflow key, read only for migration into `UI_MODE_KEY`. */
 export const assessmentModeKey = (projectId?: string | null): string =>
     `aisc.assessmentMode.v1${projectId ? `.${projectId}` : ''}`;
 
@@ -35,15 +43,20 @@ function envValue(name: string): string {
     }
 }
 
-/** Deployment default look. `assessment` only when explicitly injected; otherwise `app`. */
-export function defaultUiProfile(): UiProfile {
-    const raw = envValue('VITE_UI_PROFILE');
-    return raw === 'assessment' || raw === 'pilot' ? 'assessment' : 'app';
-}
-
-/** Deployment default workflow. `compliance` only when explicitly injected; otherwise `runner`. */
-export function defaultAssessmentMode(): AssessmentMode {
-    return envValue('VITE_ASSESSMENT_MODE') === 'compliance' ? 'compliance' : 'runner';
+/** Deployment default mode: guided when either env signal says guided, else classic. */
+export function defaultUiMode(): UiMode {
+    const profile = envValue('VITE_UI_PROFILE');
+    const workflow = envValue('VITE_ASSESSMENT_MODE');
+    if (
+        profile === 'assessment' ||
+        profile === 'pilot' ||
+        profile === 'guided' ||
+        workflow === 'compliance' ||
+        workflow === 'guided'
+    ) {
+        return 'guided';
+    }
+    return 'classic';
 }
 
 function readLocal(key: string): string | null {
@@ -62,62 +75,96 @@ function writeLocal(key: string, value: string): void {
     }
 }
 
-/** Map a stored/deployed look value, including the legacy `current`/`pilot`, to the current pair. */
-function normalizeUiProfile(value: unknown): UiProfile | null {
-    if (value === 'app' || value === 'current') return 'app';
-    if (value === 'assessment' || value === 'pilot') return 'assessment';
+function removeLocal(key: string): void {
+    try {
+        window.localStorage.removeItem(key);
+    } catch {
+        /* ignore storage errors */
+    }
+}
+
+/** Map a stored/deployed value to the single mode, accepting legacy vocabulary. */
+function normalizeUiMode(value: unknown): UiMode | null {
+    if (value === 'classic') return 'classic';
+    if (value === 'guided') return 'guided';
+    // Legacy/compatibility values from the two-toggle era.
+    if (value === 'app' || value === 'current' || value === 'runner') return 'classic';
+    if (value === 'assessment' || value === 'pilot' || value === 'compliance') return 'guided';
     return null;
 }
 
-export function isUiProfile(value: unknown): value is UiProfile {
-    return value === 'app' || value === 'assessment';
+export function isUiMode(value: unknown): value is UiMode {
+    return value === 'classic' || value === 'guided';
 }
 
-export function isAssessmentMode(value: unknown): value is AssessmentMode {
-    return value === 'runner' || value === 'compliance';
+export function readStoredUiMode(): UiMode | null {
+    const raw = readLocal(UI_MODE_KEY);
+    const mode = normalizeUiMode(raw);
+    if (mode && raw !== mode) writeLocal(UI_MODE_KEY, mode);
+    return mode;
 }
 
-export function readStoredUiProfile(): UiProfile | null {
-    const raw = readLocal(UI_PROFILE_KEY);
-    const profile = normalizeUiProfile(raw);
-    // Carry a legacy choice forward by rewriting it in the current vocabulary.
-    if (profile && raw !== profile) writeLocal(UI_PROFILE_KEY, profile);
-    return profile;
+/**
+ * Derive a mode from the legacy two-toggle keys for the current project (and the
+ * project-less fallback). Guided wins when either legacy signal was guided.
+ */
+function legacyStoredUiMode(projectId?: string | null): UiMode | null {
+    const signals: UiMode[] = [];
+    const profile = normalizeUiMode(readLocal(UI_PROFILE_KEY));
+    if (profile) signals.push(profile);
+    const workflowKeys = [assessmentModeKey(projectId), assessmentModeKey(null)];
+    for (const key of workflowKeys) {
+        const workflow = normalizeUiMode(readLocal(key));
+        if (workflow) signals.push(workflow);
+    }
+    if (signals.includes('guided')) return 'guided';
+    if (signals.length > 0) return 'classic';
+    return null;
 }
 
-export function readStoredAssessmentMode(projectId?: string | null): AssessmentMode | null {
-    const value = readLocal(assessmentModeKey(projectId));
-    return isAssessmentMode(value) ? value : null;
+/** The effective mode: stored single preference, else migrated legacy choice, else default. */
+export function resolveUiMode(projectId?: string | null): UiMode {
+    const stored = readStoredUiMode();
+    if (stored) return stored;
+    const migrated = legacyStoredUiMode(projectId);
+    if (migrated) {
+        writeLocal(UI_MODE_KEY, migrated);
+        // Carry the legacy choice forward and clean up the old keys.
+        removeLocal(UI_PROFILE_KEY);
+        removeLocal(assessmentModeKey(projectId));
+        removeLocal(assessmentModeKey(null));
+        return migrated;
+    }
+    return defaultUiMode();
 }
 
-/** The effective look: the stored per-user override, else the deployment default. */
-export function resolveUiProfile(): UiProfile {
-    return readStoredUiProfile() ?? defaultUiProfile();
+export function persistUiMode(mode: UiMode): void {
+    writeLocal(UI_MODE_KEY, mode);
 }
 
-/** The effective workflow: the stored per-project override, else the deployment default. */
-export function resolveAssessmentMode(projectId?: string | null): AssessmentMode {
-    return readStoredAssessmentMode(projectId) ?? defaultAssessmentMode();
-}
+/** Derive the look from the single mode (guided = assessment look, classic = app look). */
+export const uiProfileForMode = (mode: UiMode): UiProfile =>
+    mode === 'guided' ? 'assessment' : 'app';
 
-export function persistUiProfile(profile: UiProfile): void {
-    writeLocal(UI_PROFILE_KEY, profile);
-}
-
-export function persistAssessmentMode(mode: AssessmentMode, projectId?: string | null): void {
-    writeLocal(assessmentModeKey(projectId), mode);
-}
+/** Derive the workflow from the single mode (guided = compliance, classic = runner). */
+export const assessmentModeForMode = (mode: UiMode): AssessmentMode =>
+    mode === 'guided' ? 'compliance' : 'runner';
 
 export const assessmentShell = (profile: UiProfile): boolean => profile === 'assessment';
 
 export const complianceFlow = (mode: AssessmentMode): boolean => mode === 'compliance';
 
-/** Mirror the profiles onto <html> so CSS-only differences need no re-mount. */
-export function applyUiModeAttributes(profile: UiProfile, mode: AssessmentMode): void {
+/** Mirror the derived profile/workflow (and the single mode) onto <html>. */
+export function applyUiModeAttributes(
+    profile: UiProfile,
+    workflow: AssessmentMode,
+    mode?: UiMode,
+): void {
     try {
         const root = document.documentElement;
         root.setAttribute('data-ui-profile', profile);
-        root.setAttribute('data-assessment-mode', mode);
+        root.setAttribute('data-assessment-mode', workflow);
+        if (mode) root.setAttribute('data-ui-mode', mode);
     } catch {
         /* no document (e.g. tests without jsdom); nothing to mirror */
     }

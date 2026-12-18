@@ -1,12 +1,13 @@
 /**
- * UiModeProvider — the live source of the two presentation/workflow profiles.
+ * UiModeProvider — the live source of the single Classic / Guided mode.
  *
- * Reads the effective `uiProfile` / `assessmentMode` once at boot (stored override, else the
- * deployment default), exposes setters that update React state immediately (so the shell re-renders
- * live, with no page reload and no route change), persists overrides client-side, and mirrors the
- * values onto <html> for CSS-only use.
- *
- * Must sit inside `ProjectProvider`: `assessmentMode` is keyed per project.
+ * Reads the effective mode once at boot (stored preference, else migrated legacy
+ * preference, else deployment default), exposes `setMode` which persists and updates
+ * React state immediately (live switch with no reload and no route change), and derives
+ * `uiProfile` / `assessmentMode` so existing `assessmentShell` / `complianceFlow`
+ * consumers keep working. Guided always means assessment look + compliance flow;
+ * Classic always means app look + runner flow. The derived values are mirrored onto
+ * <html> for CSS-only use.
  */
 import {
     createContext,
@@ -19,82 +20,83 @@ import {
 import { useProject } from "./ProjectContext";
 import {
     applyUiModeAttributes,
-    complianceFlow,
-    persistAssessmentMode,
-    persistUiProfile,
+    assessmentModeForMode,
     assessmentShell,
-    resolveAssessmentMode,
-    resolveUiProfile,
+    complianceFlow,
+    persistUiMode,
+    readStoredUiMode,
+    resolveUiMode,
+    uiProfileForMode,
     type AssessmentMode,
+    type UiMode,
     type UiProfile,
 } from "../lib/presentation";
 
 type UiModeContextType = {
+    /** The single Classic / Guided mode. */
+    mode: UiMode;
+    /** Derived presentation profile (`app` | `assessment`). */
     uiProfile: UiProfile;
+    /** Derived workflow (`runner` | `compliance`). */
     assessmentMode: AssessmentMode;
     /** True when the assessment (guided) look is selected; the shell swap. */
     assessmentShell: boolean;
-    /** True when the compliance workflow (a superset of runner) is selected. */
+    /** True when the compliance workflow is selected. */
     complianceFlow: boolean;
-    /** The project the assessmentMode is (or would be) stored under, if any. */
+    /** The project the mode is currently viewed under, if any. */
     projectId: string | null;
-    setUiProfile: (profile: UiProfile) => void;
-    setAssessmentMode: (mode: AssessmentMode) => void;
+    setMode: (mode: UiMode) => void;
 };
 
 const UiModeContext = createContext<UiModeContextType | undefined>(undefined);
 
 /** The value used when no provider is present (e.g. a component rendered standalone in a test). */
 const FALLBACK_UI_MODE: UiModeContextType = {
+    mode: 'classic',
     uiProfile: 'app',
     assessmentMode: 'runner',
     assessmentShell: false,
     complianceFlow: false,
     projectId: null,
-    setUiProfile: () => {},
-    setAssessmentMode: () => {},
+    setMode: () => {},
 };
 
 export function UiModeProvider({ children }: { children: ReactNode }) {
     const { projectUUID } = useProject();
-    const [uiProfile, setUiProfileState] = useState<UiProfile>(() => resolveUiProfile());
-    const [assessmentMode, setAssessmentModeState] = useState<AssessmentMode>(() =>
-        resolveAssessmentMode(projectUUID),
-    );
+    const [mode, setModeState] = useState<UiMode>(() => resolveUiMode(projectUUID));
 
-    // Re-resolve the workflow when the selected project changes (the override is per project).
+    // Project changes only matter while no single preference has been stored yet:
+    // a legacy per-project `aisc.assessmentMode.v1.<pid>` choice is migrated when
+    // that project first becomes current. Once `aisc.uiMode.v1` exists, the single
+    // per-user mode stays put across projects.
     useEffect(() => {
-        setAssessmentModeState(resolveAssessmentMode(projectUUID));
+        if (readStoredUiMode() !== null) return;
+        setModeState(resolveUiMode(projectUUID));
     }, [projectUUID]);
 
-    // Mirror the live values onto <html> for CSS-only differences.
+    const uiProfile = uiProfileForMode(mode);
+    const assessmentMode = assessmentModeForMode(mode);
+
+    // Mirror the live derived values onto <html> for CSS-only differences.
     useEffect(() => {
-        applyUiModeAttributes(uiProfile, assessmentMode);
-    }, [uiProfile, assessmentMode]);
+        applyUiModeAttributes(uiProfile, assessmentMode, mode);
+    }, [uiProfile, assessmentMode, mode]);
 
-    const setUiProfile = useCallback((profile: UiProfile) => {
-        persistUiProfile(profile);
-        setUiProfileState(profile);
+    const setMode = useCallback((next: UiMode) => {
+        persistUiMode(next);
+        setModeState(next);
     }, []);
-
-    const setAssessmentMode = useCallback(
-        (mode: AssessmentMode) => {
-            persistAssessmentMode(mode, projectUUID);
-            setAssessmentModeState(mode);
-        },
-        [projectUUID],
-    );
 
     return (
         <UiModeContext.Provider
             value={{
+                mode,
                 uiProfile,
                 assessmentMode,
                 assessmentShell: assessmentShell(uiProfile),
                 complianceFlow: complianceFlow(assessmentMode),
                 projectId: projectUUID,
-                setUiProfile,
-                setAssessmentMode,
+                setMode,
             }}
         >
             {children}

@@ -30,7 +30,7 @@ let root: Root;
 
 beforeEach(() => {
     window.localStorage.clear();
-    window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
+    window.localStorage.setItem('aisc.uiMode.v1', 'guided');
     vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({

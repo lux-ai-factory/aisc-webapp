@@ -51,7 +51,7 @@ async function render() {
 
 describe('AssessmentPage', () => {
     it('wraps its children in .assessment-page under uiProfile=assessment', async () => {
-        window.localStorage.setItem('aisc.uiProfile.v1', 'assessment');
+        window.localStorage.setItem('aisc.uiMode.v1', 'guided');
         await render();
         const wrapper = document.querySelector('.assessment-page');
         expect(wrapper).toBeTruthy();
