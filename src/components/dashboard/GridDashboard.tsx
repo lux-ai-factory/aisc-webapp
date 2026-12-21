@@ -22,6 +22,7 @@ import Addchart from '@mui/icons-material/Addchart';
 import CommentRounded from '@mui/icons-material/CommentRounded';
 import DeleteSweepRounded from '@mui/icons-material/DeleteSweepRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import AppDialog from '../AppDialog';
 import './GridDashboard.css';
 import { Responsive, noCompactor, useContainerWidth, type ResponsiveLayouts } from 'react-grid-layout';
@@ -777,12 +778,20 @@ function GridWidgetBody({
         : widget.title || (widget.plugin ? `${displayName(widget.plugin)} · ${widget.chartType}` : 'Chart');
 
     return (
+        <>
         <Paper variant="outlined" className="grid-widget">
             <Box className="widget-drag-handle grid-widget-header">
                 <DragIndicatorRounded fontSize="small" />
                 <Typography variant="subtitle2" className="grid-widget-header-title">
                     {title}
                 </Typography>
+                {!(widget.kind === 'text' && editingText) && (
+                    <Tooltip title="View full screen">
+                        <IconButton size="small" onClick={() => setFullscreen(true)} onMouseDown={(e) => e.stopPropagation()} aria-label="View widget full screen">
+                            <FullscreenRounded fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                )}
                 {widget.kind === 'text' && editingText ? (
                     <>
                         <Tooltip title="Save comment">
@@ -859,5 +868,24 @@ function GridWidgetBody({
                 </Accordion>
             )}
         </Paper>
+
+        <AppDialog
+            open={fullscreen}
+            onClose={() => setFullscreen(false)}
+            maxWidth="lg"
+            fullWidth
+            restoreFocus
+            title={title}
+            actions={
+                <Button variant="outlined" onClick={() => setFullscreen(false)}>
+                    Close
+                </Button>
+            }
+        >
+            <Box className="widget-fullscreen-body">
+                {renderContent(fitCharts ? 480 : undefined)}
+            </Box>
+        </AppDialog>
+        </>
     );
 }

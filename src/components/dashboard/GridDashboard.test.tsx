@@ -404,6 +404,120 @@ describe('GridDashboard', () => {
             expect(saved.layouts[bp]).toHaveLength(2);
         }
     });
+
+    it('shows a comment full screen from the widget header', async () => {
+        await renderDashboard();
+        const add = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Add comment'))!;
+        await act(async () => { add.click(); });
+        await act(async () => {});
+        await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Edit comment"]')!.click(); });
+        await act(async () => {});
+        const textarea = document.body.querySelector('textarea') as HTMLTextAreaElement;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
+        await act(async () => {
+            setter.call(textarea, 'my note');
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Save comment"]')!.click(); });
+        await act(async () => { await new Promise((r) => setTimeout(r, 550)); });
+
+        await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="View widget full screen"]')!.click(); });
+        await act(async () => {});
+        expect(document.body.querySelector('[role="dialog"]')).toBeTruthy();
+        const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog.textContent ?? '').toContain('Comment');
+        expect(dialog.textContent ?? '').toContain('my note');
+        const close = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            b.textContent?.trim() === 'Close',
+        )!;
+        await act(async () => { close.click(); });
+        await act(async () => {});
+    });
+
+    it('opens the full-screen dialog for a chart widget', async () => {
+        localStorage.setItem('dashboard_grid_p1', JSON.stringify({
+            widgets: [{ key: 'w-x', kind: 'chart', plugin: 'quality', chartType: 'line' }],
+            layouts: { lg: [{ i: 'w-x', x: 0, y: 0, w: 6, h: 4 }] },
+        }));
+        await renderDashboard();
+        const fs = document.body.querySelector('[aria-label="View widget full screen"]') as HTMLButtonElement;
+        expect(fs).toBeTruthy();
+        await act(async () => { fs.click(); });
+        await act(async () => {});
+        expect(document.body.querySelector('[role="dialog"]')).toBeTruthy();
+    });
+
+    it('expands a chart full screen from its measurements', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+                if (url.endsWith('/dashboard') && init?.method === 'PUT') {
+                    const { revision, ...state } = JSON.parse(String(init.body));
+                    return saveDashboard(url.split('/projects/')[1].split('/')[0], state, revision)
+                        .then((saved) => ({ ok: true, json: async () => saved }));
+                }
+                if (url.includes('evaluations?status=Done')) {
+                    return Promise.resolve({ ok: true, json: async () => doneEvals });
+                }
+                if (url.includes('/result')) {
+                    return Promise.resolve({
+                        ok: true,
+                        json: async () => ({
+                            measurements: [
+                                { name: 'acc', score: 0.5, time: 't', created_at: 't', dimensions: { fold: 'a' } },
+                                { name: 'acc', score: 0.9, time: 't2', created_at: 't2', dimensions: { fold: 'b' } },
+                            ],
+                            metric_visualizations: [],
+                        }),
+                    });
+                }
+                throw new Error(`unexpected fetch: ${url}`);
+            }),
+        );
+        localStorage.setItem('dashboard_grid_p1', JSON.stringify({
+            widgets: [{ key: 'w-x', kind: 'chart', plugin: 'quality', chartType: 'line' }],
+            layouts: { lg: [{ i: 'w-x', x: 0, y: 0, w: 6, h: 4 }] },
+        }));
+        await renderDashboard();
+        const fs = document.body.querySelector('[aria-label="View widget full screen"]') as HTMLButtonElement;
+        await act(async () => { fs.click(); });
+        await act(async () => {});
+        const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog).toBeTruthy();
+        expect((dialog.textContent ?? '').replace(/\s+/g, ' ')).toContain('Quality · line');
+        // the widget's measurement data must reach the chart branch, not the
+        // "no measurements" alert (rows load after the dashboard mounts)
+        let dialogText = '';
+        for (let i = 0; i < 40; i++) {
+            dialogText = (dialog.textContent ?? '').replace(/\s+/g, ' ');
+            if (!dialogText.includes('No measurements')) break;
+            await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+        }
+        expect(dialogText).not.toContain('No measurements');
+    });
+
+    it('returns focus to the full-screen opener when the dialog closes', async () => {
+        await renderDashboard();
+        const add = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Add comment'))!;
+        await act(async () => { add.click(); });
+        await act(async () => {});
+        const fs = document.body.querySelector('[aria-label="View widget full screen"]') as HTMLButtonElement;
+        await act(async () => { fs.focus(); });
+        await act(async () => { fs.click(); });
+        await act(async () => {});
+        const close = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            b.textContent?.trim() === 'Close')!;
+        await act(async () => { close.click(); });
+        // MUI returns focus to the opener after the dialog's exit transition
+        let restored = false;
+        for (let i = 0; i < 40; i++) {
+            if (document.activeElement === fs) { restored = true; break; }
+            await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+        }
+        expect(restored).toBe(true);
+    });
 });
 
 
