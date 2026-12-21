@@ -394,16 +394,12 @@ function ProjectConfigsSection() {
     const renderSetting = (setting: ProjectConfig) => (
         <AppCard
             active
-            header={
-                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
-                    <Typography variant="subtitle1" fontWeight={600} sx={{ flexGrow: 1, minWidth: 0 }}>
-                        {setting.name}
-                    </Typography>
-                    <Box sx={{ display: 'flex', gap: 0, flexShrink: 0 }}>
-                        <IconButton size="small" onClick={() => setSettingDialog({ open: true, setting })}><EditIcon fontSize="small" /></IconButton>
-                        <IconButton size="small" color="error" onClick={() => remove(setting)}><DeleteIcon fontSize="small" /></IconButton>
-                    </Box>
-                </Box>
+            title={setting.name}
+            actions={
+                <>
+                    <IconButton size="small" onClick={() => setSettingDialog({ open: true, setting })}><EditIcon fontSize="small" /></IconButton>
+                    <IconButton size="small" color="error" onClick={() => remove(setting)}><DeleteIcon fontSize="small" /></IconButton>
+                </>
             }
             footer={
                 <>
