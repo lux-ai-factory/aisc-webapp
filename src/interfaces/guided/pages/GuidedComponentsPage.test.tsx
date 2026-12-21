@@ -179,6 +179,7 @@ let calls: {
 let seq: number;
 let failUpload: boolean;
 let failDerive: boolean;
+let failClone: boolean;
 
 function jsonBody(init?: RequestInit): Record<string, unknown> {
     return init?.body && typeof init.body === 'string'
@@ -315,6 +316,27 @@ function installFetch() {
                 comp.format = dot >= 0 ? file.name.slice(dot + 1).toLowerCase() : '';
                 return ok({ file_name: file.name, file_size: file.size });
             }
+            const cloneMatch = url.match(/\/components\/([^/]+)\/clone-llm$/);
+            if (cloneMatch && method === 'POST') {
+                const source =
+                    systemComponents.find((c) => c.pid === cloneMatch[1]) ??
+                    endpoints.find((c) => c.pid === cloneMatch[1]);
+                if (!source) return ok({ detail: 'no such component' }, 404);
+                if (failClone) return ok({ detail: 'clone exploded' }, 500);
+                const cloned: Comp = {
+                    ...source,
+                    pid: `comp-${++seq}`,
+                    name: body.name ? String(body.name) : source.name,
+                    component_type: 'endpoint',
+                    adapter: 'openai',
+                    protocol: 'openai-chat',
+                    preset: source.preset || 'llm',
+                    has_secret: Boolean(source.has_secret),
+                    secret_key: source.has_secret ? `component:${seq}:key` : '',
+                };
+                endpoints = [...endpoints, cloned];
+                return ok(cloned);
+            }
             if (url.includes('/components/') && method === 'PATCH') {
                 const componentPid = url.split('/components/')[1];
                 const comp =
@@ -367,6 +389,7 @@ beforeEach(() => {
     seq = 0;
     failUpload = false;
     failDerive = false;
+    failClone = false;
     calls = [];
     links = [
         {
@@ -1199,6 +1222,7 @@ describe('GuidedComponentsPage', () => {
         await click(buttonIn(cfgSection(), 'Use existing component'));
         let d = dialog('Use existing component');
         expect(d.querySelector('[data-testid="project-use-existing-dialog"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="assessed-use-existing-comp-existing"]')).toBeTruthy();
         const currentCfgRow = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
         const toolRow = d.querySelector('[data-testid="project-use-existing-ep-tool"]') as HTMLElement;
         expect(currentCfgRow).toBeTruthy();
@@ -1261,23 +1285,114 @@ describe('GuidedComponentsPage', () => {
         expect((buttonIn(row, 'Current configurator') as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it('shows the use-existing empty state only when no project-level LLM endpoints exist at all', async () => {
+    it('lists an assessed system LLM connection as copyable when no project-level endpoints exist', async () => {
+        endpoints = [];
+        configs = [];
+        await renderPage();
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Use existing component'));
+        let d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
+        const row = d.querySelector('[data-testid="assessed-use-existing-comp-existing"]') as HTMLElement;
+        expect(row).toBeTruthy();
+        expect(row.textContent).toContain('Assessed');
+        expect(buttonIn(row, 'Copy & use as configurator')).toBeTruthy();
+        expect(d.querySelector('[data-testid="assessed-use-existing-hint"]')?.textContent ?? '').toContain(
+            'copying creates a separate project-level LLM',
+        );
+        await click(buttonIn(d, 'Cancel'));
+
+        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
+        await click(buttonIn(toolSection, 'Use existing component'));
+        d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
+        const toolRow = d.querySelector('[data-testid="assessed-use-existing-comp-existing"]') as HTMLElement;
+        expect(toolRow).toBeTruthy();
+        expect(buttonIn(toolRow, 'Copy & use as test tool')).toBeTruthy();
+    });
+
+    it('copies an assessed system LLM into a project-level configurator LLM and sets ai_assistant', async () => {
         endpoints = [];
         configs = [];
         await renderPage();
         const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
         await click(buttonIn(cfgSection, 'Use existing component'));
         const d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')?.textContent ?? '').toContain(
-            'No existing project-level LLM components yet',
+        const row = d.querySelector('[data-testid="assessed-use-existing-comp-existing"]') as HTMLElement;
+        await act(async () => { buttonIn(row, 'Copy & use as configurator').click(); });
+        await flush(14);
+
+        const cloneCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/components/comp-existing/clone-llm'));
+        expect(cloneCall).toBeTruthy();
+        expect(cloneCall!.body).toEqual({ scope: 'configurator' });
+        const cloned = endpoints[endpoints.length - 1];
+        expect(cloned.component_type).toBe('endpoint');
+        expect(cloned.pid).not.toBe('comp-existing');
+        const configCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/project/settings/p1'));
+        expect(configCreate).toBeTruthy();
+        expect(configCreate!.body).toMatchObject({
+            category: 'variables',
+            key: 'ai_assistant',
+            json_value: { type: 'string', value: cloned.pid },
+        });
+        expect(cfgSection.querySelector(`[data-testid="configurator-${cloned.pid}"]`)).toBeTruthy();
+        // Assessed source stays system-attached and in the system list.
+        expect(systemComponents.some((c) => c.pid === 'comp-existing')).toBe(true);
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
+    });
+
+    it('copies an assessed system LLM into a test tool without touching ai_assistant config', async () => {
+        endpoints = [];
+        configs = [];
+        await renderPage();
+        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
+        await click(buttonIn(toolSection, 'Use existing component'));
+        const d = dialog('Use existing component');
+        const row = d.querySelector('[data-testid="assessed-use-existing-comp-existing"]') as HTMLElement;
+        await act(async () => { buttonIn(row, 'Copy & use as test tool').click(); });
+        await flush(14);
+
+        const cloneCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/components/comp-existing/clone-llm'));
+        expect(cloneCall).toBeTruthy();
+        expect(cloneCall!.body).toEqual({ scope: 'test_tool' });
+        const cloned = endpoints[endpoints.length - 1];
+        expect(toolSection.querySelector(`[data-testid="test-tool-${cloned.pid}"]`)).toBeTruthy();
+        expect(calls.some((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET')).toBe(false);
+    });
+
+    it('surfaces an error when copying an assessed LLM fails', async () => {
+        endpoints = [];
+        configs = [];
+        failClone = true;
+        await renderPage();
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Use existing component'));
+        const d = dialog('Use existing component');
+        const row = d.querySelector('[data-testid="assessed-use-existing-comp-existing"]') as HTMLElement;
+        await act(async () => { buttonIn(row, 'Copy & use as configurator').click(); });
+        await flush(10);
+        expect(d.querySelector('.guided-components-error[role="alert"]')?.textContent ?? '').toContain(
+            'clone exploded',
         );
-        // Assessed system LLM connections are separate — explain why they are not offered.
-        expect(d.querySelector('[data-testid="project-use-existing-system-hint"]')).toBeTruthy();
+        expect(calls.some((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET')).toBe(false);
+        expect(cfgSection.querySelector('[data-testid="configurator-empty"]')).toBeTruthy();
+    });
+
+    it('shows the use-existing empty state only when neither project-level nor assessed LLMs exist', async () => {
+        endpoints = [];
+        configs = [];
+        systemComponents = [];
+        await renderPage();
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Use existing component'));
+        const d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')?.textContent ?? '').toContain(
+            'No existing project-level or assessed LLM components yet',
+        );
         await click(buttonIn(d, 'Cancel'));
         const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
         await click(buttonIn(toolSection, 'Use existing component'));
         const d2 = dialog('Use existing component');
         expect(d2.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
     });
-
 });

@@ -7,6 +7,7 @@ import ComponentEditorDialog, {
 } from '../../../components/ComponentEditorDialog';
 import { useProject } from '../../../context/ProjectContext';
 import {
+    cloneLlmComponent,
     createProjectConfig,
     deleteComponent,
     getAdapters,
@@ -373,6 +374,29 @@ export default function GuidedComponentsPage() {
         } catch (e) {
             setUseExistingError(
                 e instanceof Error ? e.message : 'could not update the project endpoints',
+            );
+        } finally {
+            setMovingExisting(false);
+        }
+    };
+
+    const copyAssessedEndpoint = async (component: AIComponent) => {
+        if (!pid || !useExistingScope) return;
+        setMovingExisting(true);
+        setUseExistingError(null);
+        try {
+            const cloned = await cloneLlmComponent(component.pid, { scope: useExistingScope });
+            if (useExistingScope === 'configurator') {
+                await writeConfigurator(cloned.pid);
+                setNotice(`Copied “${component.name}” into a configurator LLM.`);
+            } else {
+                setNotice(`Copied “${component.name}” into a test tool LLM.`);
+            }
+            setUseExistingScope(null);
+            await load({ silent: true });
+        } catch (e) {
+            setUseExistingError(
+                e instanceof Error ? e.message : 'could not copy the assessed component',
             );
         } finally {
             setMovingExisting(false);
@@ -864,74 +888,121 @@ export default function GuidedComponentsPage() {
                             {useExistingError}
                         </p>
                     )}
-                    {useExistingCandidates.length === 0 ? (
+                    {useExistingCandidates.length === 0 && systemLlmEndpoints.length === 0 ? (
+                        <p
+                            className="guided-components-hint"
+                            data-testid="project-use-existing-empty"
+                        >
+                            No existing project-level or assessed LLM components yet — add one
+                            first.
+                        </p>
+                    ) : (
                         <>
-                            <p
-                                className="guided-components-hint"
-                                data-testid="project-use-existing-empty"
-                            >
-                                No existing project-level LLM components yet — add one first.
-                            </p>
+                            {useExistingCandidates.length > 0 && (
+                                <div>
+                                    <h4 className="guided-components-subhead">
+                                        Project-level components
+                                    </h4>
+                                    <div className="guided-components-list">
+                                        {useExistingCandidates.map((c) => {
+                                            const isCurrentConfigurator = c.pid === configuratorPid;
+                                            let label: string;
+                                            let disabled: boolean;
+                                            if (useExistingScope === 'configurator') {
+                                                if (isCurrentConfigurator) {
+                                                    label = 'Current configurator';
+                                                    disabled = true;
+                                                } else {
+                                                    label = movingExisting ? 'Updating…' : 'Use as configurator';
+                                                    disabled = movingExisting;
+                                                }
+                                            } else if (isCurrentConfigurator) {
+                                                label = movingExisting ? 'Updating…' : 'Move to test tools';
+                                                disabled = movingExisting;
+                                            } else {
+                                                label = 'Already a test tool';
+                                                disabled = true;
+                                            }
+                                            return (
+                                                <article
+                                                    key={c.pid}
+                                                    className="guided-components-row"
+                                                    data-testid={`project-use-existing-${c.pid}`}
+                                                >
+                                                    <div className="guided-components-row-main">
+                                                        <div className="guided-components-row-title">
+                                                            <strong>{c.name}</strong>
+                                                            <span className="guided-components-meta">
+                                                                {c.component_type}
+                                                            </span>
+                                                        </div>
+                                                        <p className="guided-components-connection-text">
+                                                            {summary(c)}
+                                                        </p>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="guided-components-btn guided-components-btn--primary"
+                                                        disabled={disabled}
+                                                        onClick={() => void moveExistingEndpoint(c)}
+                                                    >
+                                                        {label}
+                                                    </button>
+                                                </article>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
                             {systemLlmEndpoints.length > 0 && (
-                                <p
-                                    className="guided-components-hint"
-                                    data-testid="project-use-existing-system-hint"
-                                >
-                                    Assessed system connections are separate; add a project-level
-                                    configurator or test tool LLM first.
-                                </p>
+                                <div>
+                                    <h4 className="guided-components-subhead">
+                                        Assessed connections (copy to use)
+                                    </h4>
+                                    <p
+                                        className="guided-components-hint"
+                                        data-testid="assessed-use-existing-hint"
+                                    >
+                                        Assessed connections are linked to AI card targets; copying
+                                        creates a separate project-level LLM so the assessed link
+                                        stays intact.
+                                    </p>
+                                    <div className="guided-components-list">
+                                        {systemLlmEndpoints.map((c) => (
+                                            <article
+                                                key={c.pid}
+                                                className="guided-components-row"
+                                                data-testid={`assessed-use-existing-${c.pid}`}
+                                            >
+                                                <div className="guided-components-row-main">
+                                                    <div className="guided-components-row-title">
+                                                        <strong>{c.name}</strong>
+                                                        <span className="guided-components-badge guided-components-badge--assessed">
+                                                            Assessed
+                                                        </span>
+                                                    </div>
+                                                    <p className="guided-components-connection-text">
+                                                        {summary(c)}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="guided-components-btn guided-components-btn--primary"
+                                                    disabled={movingExisting}
+                                                    onClick={() => void copyAssessedEndpoint(c)}
+                                                >
+                                                    {movingExisting
+                                                        ? 'Copying…'
+                                                        : useExistingScope === 'configurator'
+                                                          ? 'Copy & use as configurator'
+                                                          : 'Copy & use as test tool'}
+                                                </button>
+                                            </article>
+                                        ))}
+                                    </div>
+                                </div>
                             )}
                         </>
-                    ) : (
-                        <div className="guided-components-list">
-                            {useExistingCandidates.map((c) => {
-                                const isCurrentConfigurator = c.pid === configuratorPid;
-                                let label: string;
-                                let disabled: boolean;
-                                if (useExistingScope === 'configurator') {
-                                    if (isCurrentConfigurator) {
-                                        label = 'Current configurator';
-                                        disabled = true;
-                                    } else {
-                                        label = movingExisting ? 'Updating…' : 'Use as configurator';
-                                        disabled = movingExisting;
-                                    }
-                                } else if (isCurrentConfigurator) {
-                                    label = movingExisting ? 'Updating…' : 'Move to test tools';
-                                    disabled = movingExisting;
-                                } else {
-                                    label = 'Already a test tool';
-                                    disabled = true;
-                                }
-                                return (
-                                    <article
-                                        key={c.pid}
-                                        className="guided-components-row"
-                                        data-testid={`project-use-existing-${c.pid}`}
-                                    >
-                                        <div className="guided-components-row-main">
-                                            <div className="guided-components-row-title">
-                                                <strong>{c.name}</strong>
-                                                <span className="guided-components-meta">
-                                                    {c.component_type}
-                                                </span>
-                                            </div>
-                                            <p className="guided-components-connection-text">
-                                                {summary(c)}
-                                            </p>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="guided-components-btn guided-components-btn--primary"
-                                            disabled={disabled}
-                                            onClick={() => void moveExistingEndpoint(c)}
-                                        >
-                                            {label}
-                                        </button>
-                                    </article>
-                                );
-                            })}
-                        </div>
                     )}
                 </div>
             </AppDialog>

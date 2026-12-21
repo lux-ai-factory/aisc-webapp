@@ -465,6 +465,22 @@ export const uploadComponentFile = async (
     return (await res.json().catch(() => ({}))) as { file_name?: string; file_size?: number };
 };
 
+export const cloneLlmComponent = async (
+    componentPid: string,
+    data: { scope: 'configurator' | 'test_tool'; name?: string },
+): Promise<AIComponent> => {
+    const res = await fetch(`${API_URL}/components/${componentPid}/clone-llm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(body?.detail ?? 'Could not copy the LLM component');
+    }
+    return await res.json();
+};
+
 export const deleteComponent = async (componentPid: string): Promise<void> => {
     const res = await fetch(`${API_URL}/components/${componentPid}`, { method: 'DELETE' });
     if (!res.ok) throw new Error('Could not delete the component');
