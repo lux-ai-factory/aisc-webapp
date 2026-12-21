@@ -12,6 +12,8 @@ type AppDialogProps = Omit<DialogProps, "title"> & {
     title?: ReactNode;
     actions?: ReactNode;
     actionsSx?: DialogActionsProps["sx"];
+    /** return focus to the opener when the dialog closes (default: no) */
+    restoreFocus?: boolean;
 };
 
 /**
@@ -22,6 +24,7 @@ export default function AppDialog({
     title,
     actions,
     actionsSx,
+    restoreFocus = false,
     children,
     slotProps,
     ...dialogProps
@@ -29,7 +32,7 @@ export default function AppDialog({
     return (
         <Dialog
             {...dialogProps}
-            disableRestoreFocus
+            disableRestoreFocus={!restoreFocus}
             slotProps={{
                 ...slotProps,
                 paper: { className: "dialog-paper-blue" },
