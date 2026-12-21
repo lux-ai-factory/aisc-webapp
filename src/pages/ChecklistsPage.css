@@ -1,0 +1,14 @@
+/* Checklists answer form (side drawer): readiness + answer stacked, each
+ * labelled, so a question reads as a small form instead of a cramped row. */
+.checklist-answer-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.checklist-score-field {
+    min-width: 200px;
+    max-width: 300px;
+    align-self: flex-start;
+}

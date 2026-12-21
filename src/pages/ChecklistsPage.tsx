@@ -18,6 +18,7 @@ import AppCard from '../components/AppCard';
 import SideDrawer from '../components/SideDrawer';
 import { useCatalogue, useInstalledChecklists } from '../lib/cache';
 import '../styles/common.css';
+import './ChecklistsPage.css';
 import {
     ChecklistDetail,
     ChecklistQuestion,
@@ -461,52 +462,37 @@ export default function ChecklistsPage() {
                                             <Typography variant="caption" color="text.secondary">
                                                 {[q.article, q.category].filter(Boolean).join(' · ')}
                                             </Typography>
-                                            <Box
-                                                sx={{
-                                                    display: 'flex',
-                                                    alignItems: 'flex-start',
-                                                    gap: 1,
-                                                    mt: 0.5,
-                                                    flexWrap: 'wrap',
-                                                }}
-                                            >
-                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                    <Typography
-                                                        variant="caption"
-                                                        color="text.secondary"
-                                                        sx={{ minWidth: 80 }}
-                                                    >
-                                                        Readiness
-                                                    </Typography>
-                                                    <TextField
-                                                        select
-                                                        size="small"
-                                                        value={String(scoresDraft[String(q.order)] ?? '')}
-                                                        onChange={(e) =>
-                                                            setScoresDraft((prev) => ({
-                                                                ...prev,
-                                                                [String(q.order)]:
-                                                                    e.target.value === ''
-                                                                        ? null
-                                                                        : Number(e.target.value),
-                                                            }))
-                                                        }
-                                                        inputProps={{ 'aria-label': `Score ${q.order}` }}
-                                                        sx={{ minWidth: 200 }}
-                                                    >
-                                                        <MenuItem value="">No score</MenuItem>
-                                                        {[1, 2, 3, 4, 5].map((n) => (
-                                                            <MenuItem key={n} value={n}>
-                                                                {n} — {SCORE_LABELS[n]}
-                                                            </MenuItem>
-                                                        ))}
-                                                    </TextField>
-                                                </Box>
+                                            <Box className="checklist-answer-fields">
+                                                <TextField
+                                                    select
+                                                    size="small"
+                                                    label="Readiness"
+                                                    value={String(scoresDraft[String(q.order)] ?? '')}
+                                                    onChange={(e) =>
+                                                        setScoresDraft((prev) => ({
+                                                            ...prev,
+                                                            [String(q.order)]:
+                                                                e.target.value === ''
+                                                                    ? null
+                                                                    : Number(e.target.value),
+                                                        }))
+                                                    }
+                                                    inputProps={{ 'aria-label': `Score ${q.order}` }}
+                                                    className="checklist-score-field"
+                                                >
+                                                    <MenuItem value="">No score</MenuItem>
+                                                    {[1, 2, 3, 4, 5].map((n) => (
+                                                        <MenuItem key={n} value={n}>
+                                                            {n} — {SCORE_LABELS[n]}
+                                                        </MenuItem>
+                                                    ))}
+                                                </TextField>
                                                 <TextField
                                                     multiline
-                                                    minRows={1}
+                                                    minRows={3}
                                                     size="small"
                                                     fullWidth
+                                                    label="Answer"
                                                     value={answersDraft[String(q.order)] ?? ''}
                                                     onChange={(e) =>
                                                         setAnswersDraft((prev) => ({
@@ -515,7 +501,7 @@ export default function ChecklistsPage() {
                                                         }))
                                                     }
                                                     inputProps={{ 'aria-label': `Question ${q.order}` }}
-                                                    sx={{ flex: 1, minWidth: 220 }}
+                                                    className="checklist-answer-field"
                                                 />
                                             </Box>
                                         </Box>
