@@ -200,56 +200,52 @@ function Plugins() {
                             <AppCard
                                 active
                                 onClick={() => setConfigPluginName(plugin.name)}
-                                header={
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                        <PluginIcon pid={plugin.pid} />
-                                        <Typography variant="subtitle1" fontWeight={600} sx={{ minWidth: 0 }}>
-                                            {plugin.display_name ?? plugin.name ?? 'Unknown'}
-                                        </Typography>
-                                        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0 }}>
-                                            {(() => {
-                                                const key = `${plugin.package_name ?? plugin.name}::${plugin.version}`;
-                                                const pending = refreshing === key;
-                                                return (
-                                                    <Tooltip title="Update plugin">
-                                                        <span>
-                                                            <IconButton
-                                                                size="small"
-                                                                aria-label={`Update ${plugin.display_name ?? plugin.name ?? 'plugin'}`}
-                                                                disabled={refreshing !== null}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    void updatePlugin(
-                                                                        plugin.package_name ?? plugin.name,
-                                                                        plugin.version ?? '',
-                                                                    );
-                                                                }}
-                                                            >
-                                                                {pending ? (
-                                                                    <CircularProgress size={15} />
-                                                                ) : (
-                                                                    <Icon fontSize="small">refresh</Icon>
-                                                                )}
-                                                            </IconButton>
-                                                        </span>
-                                                    </Tooltip>
-                                                );
-                                            })()}
-                                            <Tooltip title="Remove plugin">
-                                                <IconButton
-                                                    size="small"
-                                                    color="error"
-                                                    aria-label={`Remove ${plugin.display_name ?? plugin.name ?? 'plugin'}`}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        void uninstallPlugin(plugin.pid);
-                                                    }}
-                                                >
-                                                    <Icon fontSize="small">delete</Icon>
-                                                </IconButton>
-                                            </Tooltip>
-                                        </Box>
-                                    </Box>
+                                icon={<PluginIcon pid={plugin.pid} />}
+                                title={plugin.display_name ?? plugin.name ?? 'Unknown'}
+                                actions={
+                                    <>
+                                        {(() => {
+                                            const key = `${plugin.package_name ?? plugin.name}::${plugin.version}`;
+                                            const pending = refreshing === key;
+                                            return (
+                                                <Tooltip title="Update plugin">
+                                                    <span>
+                                                        <IconButton
+                                                            size="small"
+                                                            aria-label={`Update ${plugin.display_name ?? plugin.name ?? 'plugin'}`}
+                                                            disabled={refreshing !== null}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                void updatePlugin(
+                                                                    plugin.package_name ?? plugin.name,
+                                                                    plugin.version ?? '',
+                                                                );
+                                                            }}
+                                                        >
+                                                            {pending ? (
+                                                                <CircularProgress size={15} />
+                                                            ) : (
+                                                                <Icon fontSize="small">refresh</Icon>
+                                                            )}
+                                                        </IconButton>
+                                                    </span>
+                                                </Tooltip>
+                                            );
+                                        })()}
+                                        <Tooltip title="Remove plugin">
+                                            <IconButton
+                                                size="small"
+                                                color="error"
+                                                aria-label={`Remove ${plugin.display_name ?? plugin.name ?? 'plugin'}`}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    void uninstallPlugin(plugin.pid);
+                                                }}
+                                            >
+                                                <Icon fontSize="small">delete</Icon>
+                                            </IconButton>
+                                        </Tooltip>
+                                    </>
                                 }
                                 footer={
                                     <>
