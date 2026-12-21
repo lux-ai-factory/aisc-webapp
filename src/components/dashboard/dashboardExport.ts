@@ -174,7 +174,7 @@ interface PositionedLegendItem {
 }
 
 /** Wrap words, breaking oversized tokens without dropping any characters. */
-function wrapLegendLabel(ctx: CanvasRenderingContext2D, label: string, maxWidth: number): string[] {
+export function wrapLegendLabel(ctx: CanvasRenderingContext2D, label: string, maxWidth: number): string[] {
     const lines: string[] = [];
     let line = '';
     for (const word of label.split(/\s+/)) {

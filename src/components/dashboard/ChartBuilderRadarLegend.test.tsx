@@ -12,11 +12,15 @@ vi.mock('../plugin/MeasurementsScatterChart', () => ({ default: () => null }));
 vi.mock('../plugin/MeasurementsKDEChart', () => ({ default: () => null }));
 vi.mock('../plugin/MeasurementsBarsChart', () => ({ default: () => null }));
 vi.mock('../plugin/MeasurementsPieChart', () => ({ default: () => null }));
-vi.mock('@mui/x-charts', () => ({ RadarAxis: () => null }));
 // Keep the real radar series builder; only replace MUI's drawing surface.
-vi.mock('@mui/x-charts/RadarChart', () => ({
-    RadarChart: ({ series, children }: { series: Array<{ label?: string }>; children: ReactNode }) =>
-        <div data-radar-labels={JSON.stringify(series.map((item) => item.label))}>{children}</div>,
+vi.mock('@mui/x-charts', () => ({
+    useDrawingArea: () => ({ left: 0, width: 0, right: 0, top: 0, height: 0, bottom: 0 }),
+    useSvgRef: () => ({ current: null }),
+    useRadarAxis: () => ({ labels: [{ x: 0, y: 0, value: 0.6000000000000001 }] }),
+    RadarChart: ({ series, children }: { series: Array<{ label?: string; data: number[] }>; children: ReactNode }) =>
+        <svg data-radar-labels={JSON.stringify(series.map((item) => item.label))} data-score={series[0].data[0]}>
+            {children}
+        </svg>,
 }));
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +29,7 @@ const first = `feature_ablation - ${run}`;
 const second = `integrated_gradients - ${run}`;
 const data: Measurement[] = ['a', 'b'].flatMap((fold) => ['feature_ablation', 'integrated_gradients']
     .flatMap((method) => ['Complexity', 'Fidelity'].map((name) => ({
-        name, score: 0.7, time: '', created_at: '', dimensions: { method, fold, __eval: run },
+        name, score: 0.71234, time: '', created_at: '', dimensions: { method, fold, __eval: run },
     }))));
 let root: Root;
 let container: HTMLElement;
@@ -53,8 +57,11 @@ function plotLabels() {
         JSON.parse(plot.getAttribute('data-radar-labels')!) as string[]);
 }
 
-it('shows one editor label per actual radar group, without metric prefixes', async () => {
+it('previews radar group labels and rounds only the axis ticks', async () => {
     await renderBuilder();
+    const radar = document.querySelector('[data-radar-labels]')!;
+    expect(radar.getAttribute('data-score')).toBe('0.71234');
+    expect(radar.querySelector('text')?.textContent).toBe('0.6');
     expect(editorFields().map((input) => input.labels![0].textContent)).toEqual([first, second]);
     expect(plotLabels()).toEqual([[first, second]]);
     const labels = Array.from(document.querySelectorAll('label')).map((label) => label.textContent);
