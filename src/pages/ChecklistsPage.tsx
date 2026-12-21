@@ -285,29 +285,27 @@ export default function ChecklistsPage() {
                                 <AppCard
                                     active
                                     onClick={() => void answerChecklist(cl)}
-                                    header={
-                                        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }} onClick={(e) => e.stopPropagation()}>
-                                            <Typography variant="subtitle1" fontWeight={600} sx={{ flexGrow: 1, minWidth: 0 }}>
-                                                {cl.template?.title ?? 'Checklist'}
-                                            </Typography>
-                                            <Box sx={{ display: 'flex', gap: 0, flexShrink: 0 }}>
-                                                <Tooltip title="View checklist">
-                                                    <IconButton size="small" aria-label={`View ${cl.template?.title ?? 'checklist'}`} onClick={() => void openDetail(cl)}>
-                                                        <Icon fontSize="small">visibility</Icon>
-                                                    </IconButton>
-                                                </Tooltip>
-                                                {cl.template && (
+                                    title={cl.template?.title ?? 'Checklist'}
+                                    actions={
+                                        <>
+                                            <Tooltip title="View checklist">
+                                                <IconButton size="small" aria-label={`View ${cl.template?.title ?? 'checklist'}`} onClick={(e) => { e.stopPropagation(); void openDetail(cl); }}>
+                                                    <Icon fontSize="small">visibility</Icon>
+                                                </IconButton>
+                                            </Tooltip>
+                                            {cl.template && (
                                                 <Tooltip title="Update checklist">
                                                     <span>
                                                         <IconButton
                                                             size="small"
                                                             aria-label={`Update ${cl.template?.title ?? 'checklist'}`}
                                                             disabled={busy !== null}
-                                                            onClick={() =>
-                                                                run(`update-${cl.pid}`, async () =>
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                void run(`update-${cl.pid}`, async () =>
                                                                     reinstallChecklist(pid, cl.template!.catalogue_id),
-                                                                )
-                                                            }
+                                                                );
+                                                            }}
                                                         >
                                                             <Icon fontSize="small">refresh</Icon>
                                                         </IconButton>
@@ -321,7 +319,8 @@ export default function ChecklistsPage() {
                                                         aria-label={`Remove ${cl.template?.title ?? 'checklist'}`}
                                                         color="error"
                                                         disabled={busy !== null}
-                                                        onClick={() => {
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
                                                             if (detail?.pid === cl.pid) setDetail(null);
                                                             void run(`remove-${cl.pid}`, async () => {
                                                                 await uninstallChecklist(pid, cl.pid);
@@ -333,8 +332,7 @@ export default function ChecklistsPage() {
                                                     </IconButton>
                                                 </span>
                                             </Tooltip>
-                                        </Box>
-                                    </Box>
+                                        </>
                                     }
                                     footer={
                                     <>

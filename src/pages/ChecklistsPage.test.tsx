@@ -790,4 +790,106 @@ describe('ChecklistsPage', () => {
         expect(payload).toEqual([{ question_order: 1, answer: '', score: null }]);
     });
 
+    it('opens the answer drawer when the card title text is clicked', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockImplementation((url: string) => {
+                if (url.endsWith('/projects/p1/controls')) {
+                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
+                }
+                if (url.endsWith('/catalogue')) {
+                    return Promise.resolve({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ plugins: [], controls: [] }),
+                    });
+                }
+                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
+                    return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+                }
+                if (url.endsWith('/projects/p1/controls/cl1')) {
+                    return Promise.resolve({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({
+                            pid: 'cl1',
+                            template: installed[0].template,
+                            question_count: 1,
+                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
+                        }),
+                    });
+                }
+                throw new Error(`unexpected fetch: ${url}`);
+            }),
+        );
+        await renderPage();
+        const card = Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
+            (el.textContent ?? '').includes('Risk Management'),
+        )!;
+        const title = Array.from(card.querySelectorAll('*')).find(
+            (el) => el.textContent === 'Risk Management',
+        ) as HTMLElement;
+        expect(title).toBeTruthy();
+        await act(async () => {
+            title.click();
+        });
+        for (let i = 0; i < 40; i++) {
+            if (document.querySelector('[aria-label="Question 1"]')) break;
+            await act(async () => {
+                await new Promise((r) => setTimeout(r, 10));
+            });
+        }
+        expect(document.querySelector('[aria-label="Question 1"]')).toBeTruthy();
+    });
+
+    it('opens the detail view (not the answer form) when View is clicked', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockImplementation((url: string) => {
+                if (url.endsWith('/projects/p1/controls')) {
+                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
+                }
+                if (url.endsWith('/catalogue')) {
+                    return Promise.resolve({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ plugins: [], controls: [] }),
+                    });
+                }
+                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
+                    return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+                }
+                if (url.endsWith('/projects/p1/controls/cl1')) {
+                    return Promise.resolve({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({
+                            pid: 'cl1',
+                            template: installed[0].template,
+                            question_count: 1,
+                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
+                        }),
+                    });
+                }
+                throw new Error(`unexpected fetch: ${url}`);
+            }),
+        );
+        await renderPage();
+        const viewBtn = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            (b.getAttribute('aria-label') ?? '').startsWith('View '),
+        )!;
+        await act(async () => {
+            viewBtn.click();
+        });
+        // view mode shows the submissions list; the answer form must NOT appear
+        for (let i = 0; i < 40; i++) {
+            if ((document.body.textContent ?? '').includes('No submissions yet')) break;
+            await act(async () => {
+                await new Promise((r) => setTimeout(r, 10));
+            });
+        }
+        expect(document.body.textContent).toContain('No submissions yet');
+        expect(document.querySelector('[aria-label="Question 1"]')).toBeFalsy();
+    });
+
 });
