@@ -5,6 +5,7 @@ import {
     normalise,
     filterCatalogue,
     allTags,
+    catalogueTags,
     Catalogue,
 } from './catalogue';
 
@@ -96,5 +97,26 @@ describe('allTags', () => {
         expect(tags).toContain('Data Governance');
         // dedup: AIES appears once, sorted case-insensitively-ish
         expect(tags.filter((t) => normalise(t) === normalise('AESIA'))).toHaveLength(1);
+    });
+});
+
+describe('catalogueTags', () => {
+    it('keeps control/checklist tags out of the plugins view', () => {
+        const tags = catalogueTags('plugins', cat.plugins, cat.controls);
+        expect(tags).toContain('red-team');
+        expect(tags).not.toContain('Data Governance');
+        expect(tags).not.toContain('ai-act');
+    });
+
+    it('keeps plugin tags out of the controls view', () => {
+        const tags = catalogueTags('controls', cat.plugins, cat.controls);
+        expect(tags).toContain('Data Governance');
+        expect(tags).not.toContain('red-team');
+    });
+
+    it('unions both kinds for "all"', () => {
+        const tags = catalogueTags('all', cat.plugins, cat.controls);
+        expect(tags).toContain('red-team');
+        expect(tags).toContain('Data Governance');
     });
 });

@@ -63,12 +63,26 @@ export function fuzzyScore(query: string, haystack: string): number {
     return 0;
 }
 
-/** Every distinct tag across a set of catalogue items, sorted. */
+type CatalogueKind = 'plugins' | 'controls' | 'all';
+
+/** Every distinct tag across a set of catalogue items, sorted — the union of
+ *  both kinds. */
 export function allTags(plugins: CataloguePlugin[], controls: CatalogueControl[]): string[] {
+    return catalogueTags('all', plugins, controls);
+}
+
+/** Every distinct tag for one catalogue view: only plugins' tags when viewing
+ *  plugins, only controls' tags when viewing controls, both for "all". Keeps
+ *  checklist/control tags out of the plugins filters (and vice versa). */
+export function catalogueTags(
+    kind: CatalogueKind,
+    plugins: CataloguePlugin[],
+    controls: CatalogueControl[],
+): string[] {
     const seen = new Set<string>();
     const push = (t?: string[]) => t?.forEach((x) => x && seen.add(x));
-    plugins.forEach((p) => push(p.tags?.length ? p.tags : [p.source]));
-    controls.forEach((c) => push(c.tags?.length ? c.tags : [c.control_topic, c.source]));
+    if (kind !== 'plugins') controls.forEach((c) => push(c.tags?.length ? c.tags : [c.control_topic, c.source]));
+    if (kind !== 'controls') plugins.forEach((p) => push(p.tags?.length ? p.tags : [p.source]));
     return Array.from(seen).sort();
 }
 

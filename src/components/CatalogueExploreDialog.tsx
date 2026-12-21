@@ -25,7 +25,7 @@ import NewChecklistDialog from './NewChecklistDialog';
 import '../styles/common.css';
 import {
     filterCatalogue,
-    allTags,
+    catalogueTags,
     Catalogue,
     CatalogueControl,
     CataloguePlugin,
@@ -206,7 +206,14 @@ export default function CatalogueExploreDialog({
         [catalogue, query, selectedTags, kind],
     );
 
-    const tags = useMemo(() => allTags(catalogue.plugins, catalogue.controls), [catalogue]);
+    const tags = useMemo(
+        () => catalogueTags(
+            kind === 'control' ? 'controls' : kind === 'plugin' ? 'plugins' : 'all',
+            catalogue.plugins,
+            catalogue.controls,
+        ),
+        [catalogue, kind],
+    );
 
     const toggleTag = (tag: string) =>
         setSelectedTags((prev) =>
