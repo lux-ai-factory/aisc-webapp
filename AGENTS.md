@@ -42,6 +42,42 @@ For developers/agents vibe-coding a feature, decide **which side owns the change
 2. Is this new state/action/validation/permission? → backend contract first (model/migration/API/permission/audit), then typed webapp client helper + interface view/editor.
 3. Never do both halves as a shortcut around the API; keep UI-only preferences client-side; verify with tests/build.
 
+## Verification and iteration cost (read before running checks)
+
+Measured on this repo (2026-12): **full `npx vitest run` is 75 files / 520 tests ≈ 114 s**
+(`transform ~18 s`, `import ~136 s CPU`, `tests ~103 s`, `environment ~78 s`), while a **targeted run
+of 2 files / 72 tests is ≈ 25 s**. `npx tsc -b` is ≈ 31 s; `npm run build` (`tsc -b` + Vite) is ≈ 51 s.
+A **Docker `aisc-webapp` rebuild used to take ~159 s** because `Dockerfile` does `COPY . .` with no
+`.dockerignore` (it copied `node_modules/`, `dist/`, `e2e/`). `.dockerignore` now keeps the build context
+small (context load ~3 s); a local end-to-end rebuild after adding it measured ~148 s, dominated by
+`npm run build` (~56 s) and image export/unpack (~30 s). Container recreate is ~4 s.
+
+- **Iteration loop:** run targeted tests only, e.g. `npx vitest run src/path/to/Changed.test.tsx` (or
+  the small touched-area suite). Avoid `npx vitest run` after every small edit while iterating. Run
+  `npx tsc -b` only when types changed or before the checkpoint; use `npx tsc --noEmit` only if you need
+  a quick single-project check.
+- **Commit / live-verify checkpoint:** run the targeted tests plus any new/updated tests; then
+  `npx tsc -b` and `npm run build` **once**. Run the full `npx vitest run` **once before final merge/PR**,
+  or when a core/route/interface contract changed — not per tweak.
+- **Known unrelated baseline failures:** `src/lib/catalogue.surface.test.ts` and the reference-model test
+  in `src/components/plugin/PluginEvaluationForm.test.tsx` fail independently of feature work. Do not
+  chase/re-run the full suite repeatedly for them; rely on targeted/new tests as the signal and note the
+  baseline in the final status.
+- **Docker / live checks:** `.dockerignore` keeps `node_modules`, `dist`, `e2e`, coverage/test artifacts,
+  `.git` and `.vscode` out of the build context while keeping `.env*` build placeholders (context load
+  ~3 s vs copying everything). Full image rebuild still includes `npm run build` (~56 s) and image
+  export/unpack (~30 s), so it takes ~2–2.5 min locally — batch small UI tweaks into one `aisc-webapp`
+  rebuild + Playwright pass; only rebuild/recreate when live verification is needed (`docker compose
+  --env-file env.development -f docker-compose-infra.development.yml -f docker-compose.development.yml
+  build aisc-webapp`, then `up -d --no-deps --force-recreate aisc-webapp`, recreate ~4 s).
+- **Playwright:** reuse the existing Keycloak login/session pattern; verify the changed surface, not the
+  whole app; clean up temporary components/config/link/SQL state and leave the stack healthy.
+- **Keep tests cheap:** if a heavy test file slows targeted runs, add focused unit tests in/matching the
+  changed module instead of slow integration-style coverage where a unit test proves the behavior.
+
+See the root [`AGENTS.md`](../../AGENTS.md) and [`docs/DEVELOPER_GUIDE.md`](../../docs/DEVELOPER_GUIDE.md)
+for the shared verification tiers.
+
 ## How to add a new interface (with a coding agent)
 
 1. Inspect existing interfaces first — `src/interfaces/guided/` is the richest example (shell + page overrides + extra routes/nav + embedded runner routes + `pageScope`).
