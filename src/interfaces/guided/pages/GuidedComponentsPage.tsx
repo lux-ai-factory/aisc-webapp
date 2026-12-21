@@ -7,14 +7,12 @@ import ComponentEditorDialog, {
 } from '../../../components/ComponentEditorDialog';
 import { useProject } from '../../../context/ProjectContext';
 import {
-    createComponent,
     createProjectConfig,
     deleteComponent,
     getAdapters,
     getAISystem,
     getProjectConfigs,
     getProjectEndpoints,
-    updateComponent,
     updateProjectConfig,
     type AdapterOption,
 } from '../../../api/api';
@@ -48,19 +46,6 @@ const ADAPTER_LABELS: Record<string, string> = {
 
 type ConnectionScope = 'configurator' | 'test_tool';
 
-interface LlmForm {
-    mode: 'create' | 'edit';
-    scope: ConnectionScope;
-    title: string;
-    componentPid?: string;
-    name: string;
-    url: string;
-    model: string;
-    secret: string;
-    configJson: string;
-    hasSecret?: boolean;
-}
-
 interface AssessedEditorState {
     mode: 'create' | 'edit';
     key: string;
@@ -68,6 +53,14 @@ interface AssessedEditorState {
     title: string;
     name?: string;
     shortcut?: ComponentKind;
+    component?: AIComponent;
+}
+
+interface ProjectEndpointEditorState {
+    scope: ConnectionScope;
+    mode: 'create' | 'edit';
+    key: string;
+    title: string;
     component?: AIComponent;
 }
 
@@ -83,12 +76,6 @@ function isLlmComponent(c: AIComponent): boolean {
         c.adapter === LLM_ADAPTER &&
         c.protocol === LLM_PROTOCOL
     );
-}
-
-function configWithoutModel(c: AIComponent): string {
-    const config = { ...(c.adapter_config ?? {}) } as Record<string, unknown>;
-    delete config.model;
-    return JSON.stringify(config);
 }
 
 function defaultShortcutForCard(link: CardComponentLink): ComponentKind {
@@ -112,13 +99,14 @@ export default function GuidedComponentsPage() {
     const [configs, setConfigs] = useState<ProjectConfig[]>([]);
     const [adapters, setAdapters] = useState<AdapterOption[]>(FALLBACK_ADAPTERS);
     const [refreshToken, setRefreshToken] = useState(0);
-    const [llmForm, setLlmForm] = useState<LlmForm | null>(null);
-    const [formError, setFormError] = useState<string | null>(null);
-    const [saving, setSaving] = useState(false);
     const [assessedEditor, setAssessedEditor] = useState<AssessedEditorState | null>(null);
+    const [endpointEditor, setEndpointEditor] = useState<ProjectEndpointEditorState | null>(null);
     const [linkExistingTarget, setLinkExistingTarget] = useState<CardComponentLink | null>(null);
     const [linkingExisting, setLinkingExisting] = useState(false);
     const [linkExistingError, setLinkExistingError] = useState<string | null>(null);
+    const [useExistingScope, setUseExistingScope] = useState<ConnectionScope | null>(null);
+    const [movingExisting, setMovingExisting] = useState(false);
+    const [useExistingError, setUseExistingError] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
     const [deleting, setDeleting] = useState(false);
 
@@ -188,8 +176,15 @@ export default function GuidedComponentsPage() {
         () => new Set(links.map((l) => l.engine_component_pid).filter(Boolean)),
         [links],
     );
-    const otherSystemComponents = systemComponents.filter((c) => !linkedPids.has(c.pid));
-    const unlinkedSystemComponents = otherSystemComponents;
+    const unlinkedSystemComponents = systemComponents.filter((c) => !linkedPids.has(c.pid));
+    const useExistingCandidates =
+        useExistingScope === 'configurator'
+            ? testTools
+            : useExistingScope === 'test_tool'
+              ? configurator
+                  ? [configurator]
+                  : []
+              : [];
 
     const adapterLabel = (id: string | undefined) => {
         const found = adapterList.find((a) => a.id === id);
@@ -311,6 +306,84 @@ export default function GuidedComponentsPage() {
         await load({ silent: true });
     };
 
+    const openCreateProjectEndpoint = (scope: ConnectionScope) => {
+        setError(null);
+        setEndpointEditor({
+            scope,
+            mode: 'create',
+            key: `create:${scope}`,
+            title: scope === 'configurator' ? 'Add configurator LLM' : 'Add test tool LLM',
+        });
+    };
+
+    const openEditProjectEndpoint = (component: AIComponent, scope: ConnectionScope) => {
+        setError(null);
+        setEndpointEditor({
+            scope,
+            mode: 'edit',
+            key: `edit:${component.pid}:${scope}`,
+            title: `Edit ${scope === 'configurator' ? 'configurator LLM' : 'test tool LLM'}`,
+            component,
+        });
+    };
+
+    const handleProjectEndpointSaved = async (
+        component: AIComponent,
+        info: ComponentEditorInfo,
+        editor: ProjectEndpointEditorState | null,
+    ) => {
+        if (!pid || !editor) return;
+        try {
+            if (editor.scope === 'configurator' && info.mode === 'create') {
+                await writeConfigurator(component.pid);
+                setNotice('Configurator LLM added.');
+            } else if (editor.scope === 'configurator') {
+                setNotice('Connection updated.');
+            } else {
+                setNotice(info.mode === 'create' ? 'Test tool LLM added.' : 'Connection updated.');
+            }
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'could not save the connection');
+        }
+        setEndpointEditor(null);
+        await load({ silent: true });
+    };
+
+    const handleProjectEndpointError = async (component: AIComponent) => {
+        setError(`Could not finish saving “${component.name}”.`);
+        setEndpointEditor(null);
+        await load({ silent: true });
+    };
+
+    const openUseExisting = (scope: ConnectionScope) => {
+        setUseExistingError(null);
+        setError(null);
+        setUseExistingScope(scope);
+    };
+
+    const moveExistingEndpoint = async (component: AIComponent) => {
+        if (!pid || !useExistingScope) return;
+        setMovingExisting(true);
+        setUseExistingError(null);
+        try {
+            if (useExistingScope === 'configurator') {
+                await writeConfigurator(component.pid);
+                setNotice(`${component.name} is now the configurator LLM.`);
+            } else {
+                await writeConfigurator('');
+                setNotice(`${component.name} moved to test tools.`);
+            }
+            setUseExistingScope(null);
+            await load({ silent: true });
+        } catch (e) {
+            setUseExistingError(
+                e instanceof Error ? e.message : 'could not update the project endpoints',
+            );
+        } finally {
+            setMovingExisting(false);
+        }
+    };
+
     const linkExisting = async (component: AIComponent) => {
         if (!pid || !qualification || !linkExistingTarget) return;
         setLinkingExisting(true);
@@ -331,108 +404,6 @@ export default function GuidedComponentsPage() {
             );
         } finally {
             setLinkingExisting(false);
-        }
-    };
-
-    const openEditConnection = (component: AIComponent, scope: ConnectionScope) => {
-        setFormError(null);
-        const model =
-            typeof component.adapter_config?.model === 'string'
-                ? component.adapter_config.model
-                : '';
-        setLlmForm({
-            mode: 'edit',
-            scope,
-            title: `Edit ${scope === 'configurator' ? 'configurator LLM' : 'test tool LLM'}`,
-            componentPid: component.pid,
-            name: component.name,
-            url: component.url ?? '',
-            model,
-            secret: '',
-            configJson: configWithoutModel(component),
-            hasSecret: Boolean(component.has_secret),
-        });
-    };
-
-    const openCreateLlm = (scope: ConnectionScope) => {
-        setFormError(null);
-        setLlmForm({
-            mode: 'create',
-            scope,
-            title: scope === 'configurator' ? 'Add configurator LLM' : 'Add test tool LLM',
-            name: '',
-            url: '',
-            model: '',
-            secret: '',
-            configJson: '{}',
-        });
-    };
-
-    const updateLlmForm = (patch: Partial<LlmForm>) => {
-        setLlmForm((prev) => (prev ? { ...prev, ...patch } : prev));
-    };
-
-    const submitLlm = async () => {
-        if (!llmForm || !pid) return;
-        const name = llmForm.name.trim();
-        const url = llmForm.url.trim();
-        if (!name || !url) {
-            setFormError('Name and base URL are required.');
-            return;
-        }
-        let config: Record<string, unknown> = {};
-        try {
-            const parsed = llmForm.configJson.trim()
-                ? JSON.parse(llmForm.configJson)
-                : {};
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                throw new Error('not an object');
-            }
-            config = parsed as Record<string, unknown>;
-        } catch {
-            setFormError('Adapter config must be a JSON object.');
-            return;
-        }
-        if (llmForm.model.trim()) config.model = llmForm.model.trim();
-        else delete config.model;
-        const payload: Record<string, unknown> = {
-            name,
-            component_type: 'endpoint',
-            source: 'url',
-            source_config: { url },
-            url,
-            protocol: LLM_PROTOCOL,
-            adapter: LLM_ADAPTER,
-            adapter_config: config,
-            preset: 'llm',
-        };
-        if (llmForm.mode === 'create') payload.scope = llmForm.scope;
-        if (llmForm.secret) payload.secret = llmForm.secret;
-
-        setSaving(true);
-        setFormError(null);
-        setError(null);
-        try {
-            if (llmForm.mode === 'create') {
-                const created = await createComponent(pid, payload);
-                if (llmForm.scope === 'configurator') {
-                    await writeConfigurator(created.pid);
-                }
-                setNotice(
-                    llmForm.scope === 'configurator'
-                        ? 'Configurator LLM added.'
-                        : 'Test tool LLM added.',
-                );
-            } else {
-                await updateComponent(llmForm.componentPid!, payload);
-                setNotice('Connection updated.');
-            }
-            setLlmForm(null);
-            await load({ silent: true });
-        } catch (e) {
-            setFormError(e instanceof Error ? e.message : 'could not save the connection');
-        } finally {
-            setSaving(false);
         }
     };
 
@@ -489,14 +460,6 @@ export default function GuidedComponentsPage() {
             </div>
         );
     }
-
-    const llmSubmitLabel = llmForm
-        ? llmForm.mode === 'edit'
-            ? 'Save changes'
-            : llmForm.scope === 'configurator'
-              ? 'Add configurator LLM'
-              : 'Add test tool LLM'
-        : 'Save';
 
     return (
         <div className="guided-components-page" data-testid="guided-components-page">
@@ -652,25 +615,6 @@ export default function GuidedComponentsPage() {
                     </div>
                 )}
 
-                {otherSystemComponents.length > 0 && (
-                    <div className="guided-components-other" data-testid="other-system-components">
-                        <h4>Other system components</h4>
-                        <p className="guided-components-hint">
-                            System components not referenced by the AI card (edit or remove them in
-                            the advanced component editor below).
-                        </p>
-                        <ul>
-                            {otherSystemComponents.map((c) => (
-                                <li key={c.pid}>
-                                    <strong>{c.name}</strong>
-                                    <span className="guided-components-meta">
-                                        {c.component_type}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
             </section>
 
             <section className="guided-components-section" data-testid="guided-components-configurator">
@@ -678,17 +622,27 @@ export default function GuidedComponentsPage() {
                     <div>
                         <h3>Configurator</h3>
                         <p>
-                            LLM connection used by the configurator itself for its AI calls (risk
-                            mapper, card agent). Only OpenAI-compatible LLM endpoints qualify.
+                            The AI assistant model used by the configurator itself for its AI
+                            calls (risk mapper, card agent) — formerly the Assistant models tab.
+                            Only OpenAI-compatible LLM endpoints qualify.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        className="guided-components-btn guided-components-btn--primary"
-                        onClick={() => openCreateLlm('configurator')}
-                    >
-                        Add configurator LLM
-                    </button>
+                    <div className="guided-components-row-actions">
+                        <button
+                            type="button"
+                            className="guided-components-btn guided-components-btn--ghost"
+                            onClick={() => openUseExisting('configurator')}
+                        >
+                            Use existing component
+                        </button>
+                        <button
+                            type="button"
+                            className="guided-components-btn guided-components-btn--primary"
+                            onClick={() => openCreateProjectEndpoint('configurator')}
+                        >
+                            Add configurator LLM
+                        </button>
+                    </div>
                 </div>
                 {configurator ? (
                     <article
@@ -713,7 +667,7 @@ export default function GuidedComponentsPage() {
                             <button
                                 type="button"
                                 className="guided-components-btn guided-components-btn--ghost"
-                                onClick={() => openEditConnection(configurator, 'configurator')}
+                                onClick={() => openEditProjectEndpoint(configurator, 'configurator')}
                             >
                                 Edit connection
                             </button>
@@ -750,17 +704,26 @@ export default function GuidedComponentsPage() {
                     <div>
                         <h3>Test tools</h3>
                         <p>
-                            LLM connections used by plugins for other purposes, not the system
-                            being assessed. Only OpenAI-compatible LLM endpoints qualify.
+                            LLM helper, judge and tool endpoints plugins can use, not the
+                            system being assessed. Only OpenAI-compatible LLM endpoints qualify.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        className="guided-components-btn guided-components-btn--primary"
-                        onClick={() => openCreateLlm('test_tool')}
-                    >
-                        Add test tool LLM
-                    </button>
+                    <div className="guided-components-row-actions">
+                        <button
+                            type="button"
+                            className="guided-components-btn guided-components-btn--ghost"
+                            onClick={() => openUseExisting('test_tool')}
+                        >
+                            Use existing component
+                        </button>
+                        <button
+                            type="button"
+                            className="guided-components-btn guided-components-btn--primary"
+                            onClick={() => openCreateProjectEndpoint('test_tool')}
+                        >
+                            Add test tool LLM
+                        </button>
+                    </div>
                 </div>
                 {testTools.length === 0 ? (
                     <p className="guided-components-hint" data-testid="test-tools-empty">
@@ -787,7 +750,7 @@ export default function GuidedComponentsPage() {
                                     <button
                                         type="button"
                                         className="guided-components-btn guided-components-btn--ghost"
-                                        onClick={() => openEditConnection(c, 'test_tool')}
+                                        onClick={() => openEditProjectEndpoint(c, 'test_tool')}
                                     >
                                         Edit connection
                                     </button>
@@ -852,6 +815,106 @@ export default function GuidedComponentsPage() {
                     onUploadError={(component) => void handleAssessedUploadError(component)}
                 />
             )}
+
+            {endpointEditor && (
+                <ComponentEditorDialog
+                    open
+                    mode={endpointEditor.mode}
+                    projectPid={pid ?? ''}
+                    components={systemComponents}
+                    editTarget={endpointEditor.component ?? null}
+                    initialName=""
+                    initialShortcut="llm"
+                    allowedShortcuts={['llm']}
+                    scope={endpointEditor.mode === 'create' ? endpointEditor.scope : undefined}
+                    title={endpointEditor.title}
+                    submitLabel={
+                        endpointEditor.scope === 'configurator'
+                            ? 'Add configurator LLM'
+                            : 'Add test tool LLM'
+                    }
+                    saveLabel="Save changes"
+                    onClose={() => setEndpointEditor(null)}
+                    onSaved={(component, info) =>
+                        void handleProjectEndpointSaved(component, info, endpointEditor)
+                    }
+                    onUploadError={(component) => void handleProjectEndpointError(component)}
+                />
+            )}
+
+            <AppDialog
+                open={useExistingScope !== null}
+                onClose={() => {
+                    if (!movingExisting) setUseExistingScope(null);
+                }}
+                maxWidth="sm"
+                fullWidth
+                title="Use existing component"
+                actions={
+                    <>
+                        <button
+                            type="button"
+                            className="guided-components-btn guided-components-btn--ghost"
+                            disabled={movingExisting}
+                            onClick={() => setUseExistingScope(null)}
+                        >
+                            Cancel
+                        </button>
+                    </>
+                }
+            >
+                <div className="guided-components-form" data-testid="project-use-existing-dialog">
+                    {useExistingError && (
+                        <p className="guided-components-error" role="alert">
+                            {useExistingError}
+                        </p>
+                    )}
+                    {useExistingCandidates.length === 0 ? (
+                        <p
+                            className="guided-components-hint"
+                            data-testid="project-use-existing-empty"
+                        >
+                            {useExistingScope === 'configurator'
+                                ? 'No other project-level LLM endpoints are available. Add a test tool LLM first.'
+                                : 'No project-level LLM endpoints are available outside test tools. Add a configurator LLM first.'}
+                        </p>
+                    ) : (
+                        <div className="guided-components-list">
+                            {useExistingCandidates.map((c) => (
+                                <article
+                                    key={c.pid}
+                                    className="guided-components-row"
+                                    data-testid={`project-use-existing-${c.pid}`}
+                                >
+                                    <div className="guided-components-row-main">
+                                        <div className="guided-components-row-title">
+                                            <strong>{c.name}</strong>
+                                            <span className="guided-components-meta">
+                                                {c.component_type}
+                                            </span>
+                                        </div>
+                                        <p className="guided-components-connection-text">
+                                            {summary(c)}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="guided-components-btn guided-components-btn--primary"
+                                        disabled={movingExisting}
+                                        onClick={() => void moveExistingEndpoint(c)}
+                                    >
+                                        {movingExisting
+                                            ? 'Updating…'
+                                            : useExistingScope === 'configurator'
+                                              ? 'Use as configurator'
+                                              : 'Move to test tools'}
+                                    </button>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </AppDialog>
 
             <AppDialog
                 open={linkExistingTarget !== null}
@@ -921,86 +984,6 @@ export default function GuidedComponentsPage() {
                         </div>
                     )}
                 </div>
-            </AppDialog>
-
-            <AppDialog
-                open={llmForm !== null}
-                onClose={() => {
-                    if (!saving) setLlmForm(null);
-                }}
-                maxWidth="sm"
-                fullWidth
-                title={llmForm?.title ?? 'Connection'}
-                actions={
-                    <>
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--ghost"
-                            disabled={saving}
-                            onClick={() => setLlmForm(null)}
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--primary"
-                            disabled={saving}
-                            onClick={() => void submitLlm()}
-                        >
-                            {saving ? 'Saving…' : llmSubmitLabel}
-                        </button>
-                    </>
-                }
-            >
-                {llmForm && (
-                    <div className="guided-components-form">
-                        {formError && (
-                            <p className="guided-components-error" role="alert">
-                                {formError}
-                            </p>
-                        )}
-                        <label className="guided-components-field">
-                            <span>Name</span>
-                            <input
-                                aria-label="Name"
-                                value={llmForm.name}
-                                onChange={(e) => updateLlmForm({ name: e.target.value })}
-                            />
-                        </label>
-                        <label className="guided-components-field">
-                            <span>Base URL</span>
-                            <input
-                                aria-label="Base URL"
-                                value={llmForm.url}
-                                placeholder="https://api.openai.com/v1"
-                                onChange={(e) => updateLlmForm({ url: e.target.value })}
-                            />
-                        </label>
-                        <label className="guided-components-field">
-                            <span>Model</span>
-                            <input
-                                aria-label="Model"
-                                value={llmForm.model}
-                                placeholder="e.g. gpt-4o-mini"
-                                onChange={(e) => updateLlmForm({ model: e.target.value })}
-                            />
-                        </label>
-                        <label className="guided-components-field">
-                            <span>API key</span>
-                            <input
-                                aria-label="API key"
-                                type="password"
-                                value={llmForm.secret}
-                                placeholder={
-                                    llmForm.hasSecret
-                                        ? 'Key set — leave blank to keep'
-                                        : 'Optional'
-                                }
-                                onChange={(e) => updateLlmForm({ secret: e.target.value })}
-                            />
-                        </label>
-                    </div>
-                )}
             </AppDialog>
 
             <AppDialog

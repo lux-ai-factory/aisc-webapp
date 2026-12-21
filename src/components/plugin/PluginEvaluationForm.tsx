@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
+import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getProjectEndpoints, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
 import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Button, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useProject } from "../../context/ProjectContext.tsx";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import AppDialog from "../AppDialog";
 import PluginConfigPage, { PluginConfigHandle } from "../../pages/PluginsConfig";
 import './PluginEvaluationForm.css';
@@ -177,6 +177,34 @@ export default function PluginEvaluationForm({
         enabled: !!projectUUID
     });
 
+    // Project-level endpoints (test tools, judges) are NOT attached to the
+    // assessed system, so they are absent from `project.components`; merge the
+    // endpoint list in so plugin llm/endpoint slots can select them.
+    const { data: projectEndpoints } = useQuery({
+        queryKey: ['projectEndpoints', projectUUID],
+        queryFn: async () => {
+            if (!projectUUID) return [] as AIComponent[];
+            try {
+                const rows = await getProjectEndpoints(projectUUID);
+                return Array.isArray(rows) ? rows : [];
+            } catch {
+                return [] as AIComponent[];
+            }
+        },
+        enabled: !!projectUUID,
+    });
+
+    const mergedComponents = useMemo(() => {
+        const seen = new Set<string>();
+        const out: AIComponent[] = [];
+        for (const c of [...(project?.components ?? []), ...(projectEndpoints ?? [])]) {
+            if (seen.has(c.pid)) continue;
+            seen.add(c.pid);
+            out.push(c);
+        }
+        return out;
+    }, [project?.components, projectEndpoints]);
+
     // The adapter catalogue: what a bespoke endpoint's adapter speaks/serves,
     // so a slot offers it on the compatibility rule rather than the raw protocol.
     const { data: adapters } = useQuery({
@@ -271,7 +299,7 @@ export default function PluginEvaluationForm({
             const entry = template[def.name];
             if (!entry) continue;
             if (selections.some(s => s.name === def.name)) continue;
-            const component = project.components.find(
+            const component = mergedComponents.find(
                 c => c.pid === entry.component_pid && matchesSlot(def, c, adapters ?? []),
             );
             if (!component) continue;
@@ -282,7 +310,7 @@ export default function PluginEvaluationForm({
                 value: entry.value ?? {},
             }, def.name);
         }
-    }, [isActive, inputsTemplate, inputDefinitions, project, adapters, plugin.name, selections, onSelectionChange]);
+    }, [isActive, inputsTemplate, inputDefinitions, project, mergedComponents, adapters, plugin.name, selections, onSelectionChange]);
 
     // Give an `llm` slot with no model a sensible default: the endpoint's
     // configured default model, else its single listed model. A remembered or
@@ -294,7 +322,7 @@ export default function PluginEvaluationForm({
             const sel = selections.find(s => s.name === def.name);
             if (!sel?.pid) continue;
             if (typeof sel.value?.model === 'string' && sel.value.model !== '') continue;
-            const component = project.components.find(c => c.pid === sel.pid);
+            const component = mergedComponents.find(c => c.pid === sel.pid);
             if (!component) continue;
             const models = modelsByComponent[sel.pid];
             if (models === undefined) continue; // still listing the endpoint's models
@@ -302,7 +330,7 @@ export default function PluginEvaluationForm({
             if (!model) continue;
             onSelectionChange({ ...sel, value: { ...(sel.value ?? {}), model } }, def.name);
         }
-    }, [isActive, inputDefinitions, selections, modelsByComponent, project, onSelectionChange]);
+    }, [isActive, inputDefinitions, selections, modelsByComponent, project, mergedComponents, onSelectionChange]);
 
 
     const sortedConfigs = configs
@@ -363,7 +391,7 @@ export default function PluginEvaluationForm({
     // if its adapter converts to that face); a file slot takes its own kind,
     // with an uploaded file. The adapter itself is defaulted server-side.
     const componentOptions = (def: PluginInputDefinition) =>
-        (project?.components ?? []).filter(c => matchesSlot(def, c, adapters ?? []));
+        mergedComponents.filter(c => matchesSlot(def, c, adapters ?? []));
 
     const findLabel = (def: PluginInputDefinition): string => {
         const sel = selections.find(s => s.name === def.name);

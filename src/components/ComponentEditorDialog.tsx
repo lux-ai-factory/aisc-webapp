@@ -1065,6 +1065,8 @@ export interface ComponentEditorDialogProps {
     initialShortcut?: ComponentKind;
     /** Offer the guided-only Model API (OIP) shortcut. */
     enableModelApi?: boolean;
+    /** Restrict the create shortcuts (e.g. `["llm"]` for configurator/test tools). */
+    allowedShortcuts?: ComponentKind[];
     /** Creation scope (assessed attaches to the system; omit for classic default). */
     scope?: "assessed" | "configurator" | "test_tool";
     title?: string;
@@ -1088,6 +1090,7 @@ export default function ComponentEditorDialog({
     initialName,
     initialShortcut,
     enableModelApi = false,
+    allowedShortcuts,
     scope,
     title,
     submitLabel,
@@ -1149,10 +1152,16 @@ export default function ComponentEditorDialog({
     const [editSaving, setEditSaving] = useState(false);
     const editFileInputRef = useRef<HTMLInputElement>(null);
 
-    const allowedShortcuts = enableModelApi
+    const baseShortcuts = enableModelApi
         ? [...COMPONENT_TYPES, MODEL_API_SHORTCUT]
         : COMPONENT_TYPES;
-    const initKey = `${mode}:${editTargetProp?.pid ?? ""}:${initialName ?? ""}:${initialShortcut ?? ""}`;
+    const availableShortcuts = allowedShortcuts && allowedShortcuts.length > 0
+        ? baseShortcuts.filter((t) => allowedShortcuts.includes(t.value))
+        : baseShortcuts;
+    const llmOnlyEdit = Boolean(
+        allowedShortcuts && allowedShortcuts.length === 1 && allowedShortcuts[0] === "llm",
+    );
+    const initKey = `${mode}:${editTargetProp?.pid ?? ""}:${initialName ?? ""}:${initialShortcut ?? ""}:${allowedShortcuts?.join(",") ?? ""}`;
     const lastInitKeyRef = useRef("");
     useEffect(() => {
         if (!open) {
@@ -1163,9 +1172,9 @@ export default function ComponentEditorDialog({
         lastInitKeyRef.current = initKey;
         if (mode === "create") {
             setName(initialName ?? "");
-            const requested = initialShortcut && allowedShortcuts.some((t) => t.value === initialShortcut)
+            const requested = initialShortcut && availableShortcuts.some((t) => t.value === initialShortcut)
                 ? initialShortcut
-                : allowedShortcuts[0].value;
+                : (availableShortcuts[0]?.value ?? "llm");
             setType(requested);
             setFile(undefined);
             setAddEndpoint(EMPTY_ENDPOINT);
@@ -1231,7 +1240,7 @@ export default function ComponentEditorDialog({
             setEditSourceDatasetPid(c.source_dataset_pid ?? "");
             setEditJsonValue((c.json_value as { features?: FeatureDraft[] }) ?? {});
         }
-    }, [open, mode, editTargetProp, initialName, initialShortcut, enableModelApi, initKey, allowedShortcuts, adapters]);
+    }, [open, mode, editTargetProp, initialName, initialShortcut, enableModelApi, allowedShortcuts, initKey, availableShortcuts, adapters]);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
     // The source for the current facet (ADR 0018): a reader consumes **bytes**, a
@@ -1290,7 +1299,13 @@ export default function ComponentEditorDialog({
         ? "No reader fits this format — pick one below" : null;
     // The edit form's facet is fixed by the stored component type (ADR 0016/0019).
     const editFacet: FacetKind = editTarget?.component_type === "endpoint" ? "translator" : "reader";
-    const editCompatibleSources = sourceAdapters.filter((s) => s.yields.includes(FACET_CONSUMES[editFacet]));
+    const editCompatibleSources = sourceAdapters.filter(
+        (s) => s.yields.includes(FACET_CONSUMES[editFacet])
+            && (!llmOnlyEdit || s.id === DEFAULT_ENDPOINT_SOURCE_ID),
+    );
+    const editAdapterOptions = llmOnlyEdit
+        ? adapters.filter((a) => a.id === "openai")
+        : adapters;
     const editCanList = editFacet === "translator"
         && Boolean(editSourceDraft.url.trim() && (editSourceDraft.secret.trim() || editSourceDraft.secretKey || editEndpoint.adapter.trim()));
     const editSourceIssue = sourceIssue(
@@ -1801,7 +1816,7 @@ export default function ComponentEditorDialog({
                         {/* Shortcuts pre-fill both columns (ADR 0016); the type is derived. */}
                         <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}>
                             <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>Start from:</Typography>
-                            {allowedShortcuts.map((t) => (
+                            {availableShortcuts.map((t) => (
                                 <Chip key={t.value} size="small" label={t.label}
                                     variant={type === t.value ? "filled" : "outlined"}
                                     color={type === t.value ? "primary" : "default"}
@@ -2060,7 +2075,7 @@ export default function ComponentEditorDialog({
                                     <EndpointFields
                                         draft={editEndpoint}
                                         onChange={(patch) => setEditEndpoint(prev => ({ ...prev, ...patch }))}
-                                        adapters={adapters}
+                                        adapters={editAdapterOptions}
                                         protocols={protocols}
                                         mode="custom"
                                         section="translator"

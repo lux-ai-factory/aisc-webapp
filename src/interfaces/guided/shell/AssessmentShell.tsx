@@ -319,9 +319,6 @@ export default function AssessmentShell({ children }: { children: React.ReactNod
                                     <Link to={`${base}/settings#components`} onClick={closeMenu}>
                                         Components &amp; connections
                                     </Link>
-                                    <Link to={`${base}/settings#assistant-models`} onClick={closeMenu}>
-                                        Assistant models &amp; keys
-                                    </Link>
                                     <span className="assessment-menu-sep" />
                                     <span className="assessment-menu-group">People</span>
                                     <Link to={`${base}/settings#members`} onClick={closeMenu}>

@@ -464,25 +464,47 @@ const SETTINGS_TABS = [
     { key: 'delete-project', label: 'Danger' },
 ] as const;
 
-type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
+export type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
 
 export default function SettingsPage({
     presentation = 'app',
     componentsView,
+    hiddenTabs,
 }: {
     presentation?: 'app' | 'assessment';
     /** Interface-supplied components view (defaults to the shared AISystemSettings). */
     componentsView?: ReactNode;
+    /** Tabs an interface hides/merges elsewhere (prop-driven; default classic tabs). */
+    hiddenTabs?: SettingsTabKey[];
 } = {}) {
     const { projectUUID } = useProject();
     const location = useLocation();
     const navigate = useNavigate();
     const hash = location.hash.replace(/^#/, '');
+    const visibleTabs = useMemo(
+        () => SETTINGS_TABS.filter((tab) => !(hiddenTabs ?? []).includes(tab.key)),
+        [hiddenTabs],
+    );
+    const tabs = visibleTabs.length > 0 ? visibleTabs : SETTINGS_TABS;
+    const requested = SETTINGS_TABS.find((tab) => tab.key === hash);
+    const requestedHidden = Boolean(requested && !tabs.some((tab) => tab.key === requested.key));
     const active =
-        SETTINGS_TABS.find((tab) => tab.key === hash) ?? SETTINGS_TABS[0];
+        tabs.find((tab) => tab.key === hash) ??
+        (requestedHidden && requested?.key === 'assistant-models'
+            ? tabs.find((tab) => tab.key === 'components')
+            : undefined) ??
+        tabs[0];
+
+    useEffect(() => {
+        if (!requestedHidden) return;
+        navigate(
+            { pathname: location.pathname, search: location.search, hash: `#${active.key}` },
+            { replace: true },
+        );
+    }, [requestedHidden, active.key, location.pathname, location.search, navigate]);
 
     const selectTab = (key: string) => {
-        const tab = SETTINGS_TABS.find((t) => t.key === key);
+        const tab = tabs.find((t) => t.key === key);
         if (!tab) return;
         navigate(
             { pathname: location.pathname, search: location.search, hash: `#${tab.key}` },
@@ -548,7 +570,7 @@ export default function SettingsPage({
                     allowScrollButtonsMobile
                     aria-label="Settings sections"
                 >
-                    {SETTINGS_TABS.map((tab) => (
+                    {tabs.map((tab) => (
                         <Tab
                             key={tab.key}
                             value={tab.key}

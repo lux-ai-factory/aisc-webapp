@@ -84,6 +84,9 @@ function mockFetch() {
         if (url.includes('/components/') && url.includes('/models')) {
             return { ok: true, json: async () => ({ models: listedModels, error: null }) } as Response;
         }
+        if (url.endsWith('/endpoints')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
         if (url.includes('/projects/')) {
             return {
                 ok: true,

@@ -96,6 +96,9 @@ function mockFetch() {
         if (url.includes('/components/') && url.includes('/models')) {
             return { ok: true, json: async () => ({ models: [], error: null }) } as Response;
         }
+        if (url.endsWith('/endpoints')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
         if (url.includes('/projects/')) {
             return {
                 ok: true,
@@ -110,7 +113,7 @@ beforeEach(() => {
     mockFetch();
 });
 
-async function renderForm() {
+async function renderForm(onSelectionChange = vi.fn()) {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -125,7 +128,7 @@ async function renderForm() {
                         isActive
                         selections={[]}
                         onToggle={() => {}}
-                        onSelectionChange={vi.fn()}
+                        onSelectionChange={onSelectionChange}
                     />
                 </ProjectProvider>
             </QueryClientProvider>,
@@ -167,6 +170,9 @@ function mockFetchForDefault(modelResponse: unknown, statusResponse?: unknown) {
         if (url.includes('/evaluation-inputs-template')) return { ok: true, json: async () => ({}) } as Response;
         if (url.includes('/models/status')) return { ok: true, json: async () => statusResponse } as Response;
         if (url.includes('/components/') && url.includes('/models')) return { ok: true, json: async () => modelResponse } as Response;
+        if (url.endsWith('/endpoints')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
         if (url.includes('/projects/')) {
             return { ok: true, json: async () => ({ pid: 'proj-1', name: 'P', plugins: [plugin], components: defaultedComponents }) } as Response;
         }
@@ -315,6 +321,62 @@ it('offers an inline Edit config control next to the Config picker', async () =>
     );
     expect(button).toBeTruthy();
     expect(document.body.textContent ?? '').not.toContain('Plugin Configuration');
+
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('merges project-level test-tool endpoints from /endpoints into llm slot options and selects their pid', async () => {
+    const baseFetch = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const original = baseFetch.getMockImplementation()! as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    const testTool = endpoint({
+        pid: 'ep-test-tool', name: 'Test Tool LLM', protocol: 'openai-chat', adapter: 'openai',
+    });
+    baseFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/projects/proj-1/endpoints')) {
+            return { ok: true, json: async () => [testTool] } as Response;
+        }
+        return original(input, init);
+    });
+    const onSelectionChange = vi.fn();
+    const { root, container } = await renderForm(onSelectionChange);
+
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionNames();
+    expect(names).toContain('Test Tool LLM');
+    expect(names).toContain('OpenAI Endpoint');
+
+    const opt = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((el) => (el.textContent ?? '').trim() === 'Test Tool LLM');
+    expect(opt).toBeTruthy();
+    await act(async () => { opt!.click(); });
+    await act(async () => {});
+    expect(onSelectionChange).toHaveBeenCalledWith(
+        { pid: 'ep-test-tool', name: 'target', input_type: 'llm', value: {} },
+        'target',
+    );
+
+    act(() => root.unmount());
+    container.remove();
+});
+
+it('falls back gracefully when GET /endpoints fails and still offers system components', async () => {
+    const baseFetch = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const original = baseFetch.getMockImplementation()! as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    baseFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/projects/proj-1/endpoints')) {
+            return { ok: false, status: 404, json: async () => ({ detail: 'not found' }) } as Response;
+        }
+        return original(input, init);
+    });
+    const { root, container } = await renderForm();
+
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionNames();
+    expect(names).toContain('Website Endpoint');
+    expect(names).toContain('OpenAI Endpoint');
 
     act(() => root.unmount());
     container.remove();

@@ -54,5 +54,33 @@ describe('GuidedSettingsPage', () => {
         await act(async () => {});
         expect(document.querySelector('[data-testid="guided-components-mock"]')).toBeTruthy();
         expect(document.querySelector('[data-testid="shared-aisystem-mock"]')).toBeNull();
+        const labels = Array.from(document.querySelectorAll('[role="tab"]')).map(
+            (t) => (t.textContent ?? '').trim(),
+        );
+        expect(labels).toEqual([
+            'Project',
+            'AI system',
+            'Connections',
+            'Configuration',
+            'Members',
+            'Interface',
+            'Danger',
+        ]);
+        expect(labels).not.toContain('Assistant models');
+    });
+
+    it('falls back the old assistant-models hash to the guided Components & connections tab', async () => {
+        await act(async () => {
+            root.render(
+                <MemoryRouter initialEntries={['/projects/demo/settings#assistant-models']}>
+                    <GuidedSettingsPage />
+                </MemoryRouter>,
+            );
+        });
+        await act(async () => {});
+        await act(async () => {});
+        expect(document.querySelector('[data-testid="guided-components-mock"]')).toBeTruthy();
+        expect(document.querySelector('#assistant-models')).toBeNull();
+        expect(document.querySelector('#components')).toBeTruthy();
     });
 });

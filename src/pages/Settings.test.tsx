@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
-import SettingsPage from './Settings';
+import SettingsPage, { type SettingsTabKey } from './Settings';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -93,12 +93,16 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderAt(path = '/projects/demo/settings', presentation: 'app' | 'assessment' = 'app') {
+async function renderAt(
+    path = '/projects/demo/settings',
+    presentation: 'app' | 'assessment' = 'app',
+    hiddenTabs?: SettingsTabKey[],
+) {
     await act(async () => {
         root.render(
-            <MemoryRouter key={path} initialEntries={[path]}>
+            <MemoryRouter key={`${path}:${presentation}:${(hiddenTabs ?? []).join(',')}`} initialEntries={[path]}>
                 <LocationProbe />
-                <SettingsPage presentation={presentation} />
+                <SettingsPage presentation={presentation} hiddenTabs={hiddenTabs} />
             </MemoryRouter>,
         );
     });
@@ -230,5 +234,31 @@ describe('SettingsPage — tabs + hash deep links', () => {
         await act(async () => {});
         expect(document.querySelector('[data-testid="custom-components"]')?.textContent).toBe('custom view');
         expect(document.querySelector('[data-testid="ai-settings-prop"]')).toBeNull();
+    });
+
+    it('hides interface-supplied tabs (guided merges Assistant models) and falls back its hash to components', async () => {
+        await renderAt('/projects/demo/settings#components', 'assessment', ['assistant-models']);
+        expect(tabLabels()).toEqual([
+            'Project',
+            'AI system',
+            'Connections',
+            'Configuration',
+            'Members',
+            'Interface',
+            'Danger',
+        ]);
+        expect(selectedTab()).toBe('AI system');
+
+        await renderAt('/projects/demo/settings#assistant-models', 'assessment', ['assistant-models']);
+        expect(selectedTab()).toBe('AI system');
+        expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe('#components');
+        expect(document.querySelector('#assistant-models')).toBeNull();
+        expect(document.querySelector('#components')).toBeTruthy();
+
+        // Classic still shows and deep-links the Assistant models tab.
+        await renderAt('/projects/demo/settings#assistant-models', 'app');
+        expect(tabLabels()).toContain('Assistant models');
+        expect(selectedTab()).toBe('Assistant models');
+        expect(document.querySelector('#assistant-models')).toBeTruthy();
     });
 });

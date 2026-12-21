@@ -73,6 +73,9 @@ beforeEach(() => {
                 }),
             } as Response;
         }
+        if (url.endsWith('/endpoints')) {
+            return { ok: true, json: async () => [] } as Response;
+        }
         if (url.includes('/projects/')) {
             return {
                 ok: true,
@@ -159,6 +162,9 @@ it('offers a reference model (no file) for a model slot', async () => {
                 ok: true,
                 json: async () => ({ DemoPlugin: { model: { component_pid: 'comp-ref', value: {} } } }),
             } as Response;
+        }
+        if (url.endsWith('/endpoints')) {
+            return { ok: true, json: async () => [] } as Response;
         }
         if (url.includes('/projects/')) {
             return {

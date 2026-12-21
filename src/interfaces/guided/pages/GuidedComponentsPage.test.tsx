@@ -465,18 +465,6 @@ async function click(el: Element | null | undefined) {
     await flush();
 }
 
-function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
-    const proto =
-        el instanceof HTMLTextAreaElement
-            ? HTMLTextAreaElement.prototype
-            : el instanceof HTMLSelectElement
-              ? HTMLSelectElement.prototype
-              : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
-    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
-    if (!(el instanceof HTMLSelectElement)) el.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
 function dialog(title?: string): HTMLElement {
     const all = Array.from(document.querySelectorAll('[role="dialog"]')) as HTMLElement[];
     const el = title ? all.find((d) => (d.textContent ?? '').includes(title)) : all[all.length - 1];
@@ -594,6 +582,8 @@ describe('GuidedComponentsPage', () => {
         expect(c2.textContent).toContain('key set');
         expect(buttonIn(c2, 'Edit connection')).toBeTruthy();
         expect(buttonIn(c2, 'Delete')).toBeTruthy();
+        expect(document.querySelector('[data-testid="other-system-components"]')).toBeNull();
+        expect(document.body.textContent ?? '').not.toContain('Other system components');
 
         const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
         expect(cfgSection.querySelector('[data-testid="configurator-ep-config"]')).toBeTruthy();
@@ -1076,28 +1066,38 @@ describe('GuidedComponentsPage', () => {
         expect(cardRow('c-shape').textContent).toContain('Renamed shape');
     });
 
-    it('adds configurator and test-tool LLMs, switches configurator, clears it, and deletes configurator clearing config', async () => {
+    it('adds configurator and test-tool LLMs through the shared LLM-only form, edits, clears and deletes', async () => {
         await renderPage();
         const cfgSection = () => document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
         const toolSection = () => document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
 
-        // Configurator LLM: LLM-only payload, then sets ai_assistant.
+        // Configurator LLM: shared rich form restricted to LLM, then sets ai_assistant.
         await click(buttonIn(cfgSection(), 'Add configurator LLM'));
-        const d = dialog();
-        expect(d.querySelector('select[aria-label="Adapter"]')).toBeNull();
-        setValue(d.querySelector('input[aria-label="Name"]') as HTMLInputElement, 'New configurator');
-        setValue(d.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://newcfg.example/v1');
-        setValue(d.querySelector('input[aria-label="Model"]') as HTMLInputElement, 'cfg-model-2');
-        setValue(d.querySelector('input[aria-label="API key"]') as HTMLInputElement, 'sk-cfg');
+        let d = dialog('Add configurator LLM');
+        expect(d.textContent ?? '').toContain('Start from:');
+        expect(Array.from(d.querySelectorAll('.MuiChip-root')).map((c) => (c.textContent ?? '').trim())).toEqual([
+            'LLM / chat endpoint',
+        ]);
+        expect(buttonIn(d, 'Test')).toBeTruthy();
+        expect(buttonIn(d, 'Refresh models')).toBeTruthy();
+        await act(async () => {
+            setMuiInput(inputByLabel('Name', d), 'New configurator');
+            setMuiInput(inputByLabel('URL', d), 'https://newcfg.example/v1');
+            setMuiInput(inputByLabel('Model', d), 'cfg-model-2');
+            setMuiInput(d.querySelector('input[type="password"]') as HTMLInputElement, 'sk-cfg');
+        });
         await act(async () => {
             buttonIn(d, 'Add configurator LLM').click();
         });
-        await flush(8);
+        await flush(14);
         const cfgCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components'));
         expect(cfgCreate!.body).toMatchObject({
             name: 'New configurator',
             scope: 'configurator',
             component_type: 'endpoint',
+            source: 'url',
+            source_config: { url: 'https://newcfg.example/v1' },
+            url: 'https://newcfg.example/v1',
             adapter: 'openai',
             protocol: 'openai-chat',
             preset: 'llm',
@@ -1111,17 +1111,44 @@ describe('GuidedComponentsPage', () => {
         // previous configurator is now a non-selected project-level LLM -> test tools
         expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
 
-        // Test tool LLM: scope test_tool and does NOT touch ai_assistant config.
+        // Editing configurator uses the shared LLM-only edit form (only openai adapter).
+        await click(buttonIn(cfgSection().querySelector(`[data-testid="configurator-${newCfgPid}"]`)!, 'Edit connection'));
+        d = dialog('Edit configurator LLM');
+        expect(d.textContent ?? '').not.toContain('Start from:');
+        await openCombobox('Adapter', d);
+        const adapterOptions = Array.from(document.querySelectorAll('[role="option"]')).map((el) => (el.textContent ?? '').trim());
+        expect(adapterOptions).toEqual([
+            'default for the protocol',
+            'OpenAI-compatible / LLM (openai)',
+        ]);
+        await chooseOption('OpenAI-compatible / LLM (openai)');
+        await act(async () => {
+            setMuiInput(inputByLabel('Model', d), 'cfg-model-3');
+            buttonIn(d, 'Save changes').click();
+        });
+        await flush(12);
+        const cfgPatch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith(`/components/${newCfgPid}`)).pop();
+        expect(cfgPatch!.body).toMatchObject({ adapter_config: { model: 'cfg-model-3' }, adapter: 'openai', protocol: 'openai-chat' });
+        expect(calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop()!.body).toEqual({
+            json_value: { type: 'string', value: newCfgPid },
+        });
+
+        // Test tool LLM: shared LLM-only form, scope test_tool, does NOT touch ai_assistant config.
         const configCallsBefore = calls.filter((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET').length;
         await click(buttonIn(toolSection(), 'Add test tool LLM'));
-        const d2 = dialog();
-        setValue(d2.querySelector('input[aria-label="Name"]') as HTMLInputElement, 'Judge model');
-        setValue(d2.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://judge.example/v1');
-        setValue(d2.querySelector('input[aria-label="Model"]') as HTMLInputElement, 'judge-1');
+        const d2 = dialog('Add test tool LLM');
+        expect(Array.from(d2.querySelectorAll('.MuiChip-root')).map((c) => (c.textContent ?? '').trim())).toEqual([
+            'LLM / chat endpoint',
+        ]);
+        await act(async () => {
+            setMuiInput(inputByLabel('Name', d2), 'Judge model');
+            setMuiInput(inputByLabel('URL', d2), 'https://judge.example/v1');
+            setMuiInput(inputByLabel('Model', d2), 'judge-1');
+        });
         await act(async () => {
             buttonIn(d2, 'Add test tool LLM').click();
         });
-        await flush(8);
+        await flush(14);
         const toolCreate = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
         expect(toolCreate!.body).toMatchObject({
             name: 'Judge model',
@@ -1156,10 +1183,63 @@ describe('GuidedComponentsPage', () => {
         await act(async () => {
             buttonIn(confirm, 'Delete').click();
         });
-        await flush(8);
+        await flush(10);
         expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/components/ep-tool'))).toBe(true);
         const deleteClear = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
         expect(deleteClear!.body).toEqual({ json_value: { type: 'string', value: '' } });
+    });
+
+    it('moves existing project-level LLM endpoints between configurator and test tools', async () => {
+        await renderPage();
+        const cfgSection = () => document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        const toolSection = () => document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
+
+        // Configurator use-existing offers test tools only.
+        await click(buttonIn(cfgSection(), 'Use existing component'));
+        let d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-dialog"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="project-use-existing-ep-tool"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="project-use-existing-ep-config"]')).toBeNull();
+        await act(async () => {
+            buttonIn(d.querySelector('[data-testid="project-use-existing-ep-tool"]')!, 'Use as configurator').click();
+        });
+        await flush(12);
+        let cfgSet = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
+        expect(cfgSet!.body).toEqual({ json_value: { type: 'string', value: 'ep-tool' } });
+        expect(cfgSection().querySelector('[data-testid="configurator-ep-tool"]')).toBeTruthy();
+        expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
+        expect(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')).toBeNull();
+        expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).length).toBe(0);
+
+        // Test tools use-existing offers the current configurator and moves it back.
+        await click(buttonIn(toolSection(), 'Use existing component'));
+        d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-ep-tool"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="project-use-existing-ep-config"]')).toBeNull();
+        await act(async () => {
+            buttonIn(d.querySelector('[data-testid="project-use-existing-ep-tool"]')!, 'Move to test tools').click();
+        });
+        await flush(12);
+        cfgSet = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
+        expect(cfgSet!.body).toEqual({ json_value: { type: 'string', value: '' } });
+        expect(cfgSection().querySelector('[data-testid="configurator-empty"]')).toBeTruthy();
+        expect(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')).toBeTruthy();
+        expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
+
+        // With no configurator, test-tools use-existing shows the empty state.
+        await click(buttonIn(toolSection(), 'Use existing component'));
+        d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
+    });
+
+    it('shows the configurator use-existing empty state when there are no other project-level LLMs', async () => {
+        endpoints = endpoints.filter((e) => e.pid === 'ep-config');
+        configs[0].json_value = { type: 'string', value: 'ep-config' };
+        await renderPage();
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Use existing component'));
+        const d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
     });
 
 });

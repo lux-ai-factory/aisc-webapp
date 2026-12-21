@@ -107,7 +107,8 @@ describe('AssessmentShell', () => {
         const hrefs = links.map((a) => a.getAttribute('href'));
         expect(hrefs).toContain('/projects/demo/overview');
         expect(hrefs).toContain('/projects/demo/settings#components');
-        expect(hrefs).toContain('/projects/demo/settings#assistant-models');
+        expect(hrefs).not.toContain('/projects/demo/settings#assistant-models');
+        expect(document.body.textContent ?? '').not.toContain('Assistant models & keys');
         expect(hrefs).toContain('/projects/demo/settings#view-interface');
         expect(hrefs).toContain('/projects/demo/settings#members');
         expect(hrefs).toContain('/projects/demo/settings#delete-project');
