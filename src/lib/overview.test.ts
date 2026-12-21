@@ -77,6 +77,23 @@ describe('getOverview', () => {
         });
     });
 
+    it('counts only assessed-role components for sandbox readiness', async () => {
+        stubAll({
+            project: {
+                plugins: [],
+                components: [
+                    { component_type: 'model', roles: ['assessed'] },
+                    { component_type: 'dataset', roles: ['assessed'] },
+                    { component_type: 'endpoint', roles: ['tool'] },
+                    { component_type: 'endpoint', roles: ['assessed', 'tool'] },
+                ],
+            },
+        });
+        const out = await getOverview('p1');
+        expect(out.sandboxReady).toBe(true);
+        expect(out.sandboxDetail).toBe('2 model(s), 1 dataset(s)');
+    });
+
     it('reports missing pieces honestly', async () => {
         stubAll({
             qualifications: [],

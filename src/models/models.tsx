@@ -1,5 +1,43 @@
 export type AIComponentType = 'dataset' | 'model' | 'datashape' | 'endpoint';
 
+/** Core component role slugs (ADR 0024). Roles are multi-valued and orthogonal
+ * to the component's source+facet type. `assessed` = part of the assessed AI
+ * system; `tool` = platform tooling (configurator/assistant, test tools,
+ * judges/generators), valid only on OpenAI-compatible LLM endpoints. */
+export const ROLE_ASSESSED = 'assessed';
+export const ROLE_TOOL = 'tool';
+export const SUGGESTED_COMPONENT_ROLES = ['assessed', 'tool', 'judge', 'generator'] as const;
+export const COMPONENT_ROLE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+const COMPONENT_ROLE_LABELS: Record<string, string> = {
+    assessed: 'Assessed',
+    tool: 'Tool',
+    judge: 'Judge',
+    generator: 'Generator',
+};
+
+/** Human-readable label for a component role slug (unknown slugs are shown as-is). */
+export function componentRoleLabel(role: string): string {
+    return COMPONENT_ROLE_LABELS[role] ?? role;
+}
+
+/** Normalize one custom role slug typed by a user. */
+export function normalizeComponentRole(raw: string): string {
+    return raw.trim().toLowerCase();
+}
+
+/** All roles of a component, treating an older fixture without `roles` as assessed. */
+export function componentRoles(c: Pick<AIComponent, 'roles'> | null | undefined): string[] {
+    if (Array.isArray(c?.roles) && c.roles.length > 0) return c.roles;
+    return c?.roles === undefined ? [ROLE_ASSESSED] : [];
+}
+
+/** Add a role to a component's role list, preserving existing roles. */
+export function withComponentRole(roles: string[] | undefined, role: string): string[] {
+    const current = roles ?? [];
+    return current.includes(role) ? [...current] : [...current, role];
+}
+
 export interface AIComponent {
     pid: string;
     name: string;
@@ -26,6 +64,8 @@ export interface AIComponent {
     secret_key?: string;
     has_secret?: boolean;
     secret_headers?: string[];
+    /** Multi-valued role slugs (ADR 0024): assessed, tool, judge/generator/custom. */
+    roles?: string[];
 }
 
 /** A model/dataset component whose bytes come from a remote URL (ADR 0013) rather
@@ -159,6 +199,9 @@ export interface PluginInputDefinition {
     /** The value types (data) or face protocols (endpoint) the slot accepts
      *  (ADR 0009). Older serialised definitions omit it. */
     accepts?: string[];
+    /** Required component roles (ADR 0024): all must match; empty/omitted means
+     *  any compatible component. Legacy optional for older definitions. */
+    roles?: string[];
 }
 
 export interface PluginInputValue {

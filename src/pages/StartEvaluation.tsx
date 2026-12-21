@@ -16,7 +16,7 @@ interface Dataset {
 }
 
 interface ProjectDetail {
-    components: { pid: string; name: string; data?: string; component_type?: string }[];
+    components: { pid: string; name: string; data?: string; component_type?: string; roles?: string[] }[];
 }
 
 const StartEvaluation: React.FC = () => {
@@ -57,9 +57,11 @@ const StartEvaluation: React.FC = () => {
         const projectDetail = await apiCall(`${API_URL}/projects/${projectPid}`);
         console.log(projectDetail)
         if (projectDetail) {
-            const components = projectDetail.components || [];
-            setModels(components.filter((c: any) => c.component_type !== 'dataset').map((c: any) => ({ pid: c.pid, name: c.name, data: c.data })));
-            setDatasets(components.filter((c: any) => c.component_type === 'dataset').map((c: any) => ({ pid: c.pid, name: c.name })));
+            const components = (projectDetail.components || []).filter(
+                (c) => c.roles === undefined || c.roles.length === 0 || c.roles.includes('assessed'),
+            );
+            setModels(components.filter((c) => c.component_type !== 'dataset').map((c) => ({ pid: c.pid, name: c.name, data: c.data ?? '' })));
+            setDatasets(components.filter((c) => c.component_type === 'dataset').map((c) => ({ pid: c.pid, name: c.name })));
         }
     };
 

@@ -17,11 +17,11 @@ import "../styles/common.css";
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
 const ASSISTANT_KEY = "ai_assistant";
 
-/** The project-level endpoints the AI assistants and judges use (ADR 0009).
+/** The `tool`-role endpoints the AI assistants and judges use (ADR 0024).
  *
- * They are plain endpoint components not attached to the assessed system; one may
- * be named as the AI assistant's model by setting the `ai_assistant` project
- * config to its pid, which `services.ai_assistant.resolve_chat` reads first.
+ * They are endpoint components carrying the `tool` role; one may be named as the
+ * AI assistant's model by setting the `ai_assistant` project config to its pid,
+ * which `services.ai_assistant.resolve_chat` reads first.
  */
 export default function AssistantModelsSection() {
     const { projectUUID } = useProject();
@@ -64,7 +64,7 @@ export default function AssistantModelsSection() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     name: name.trim(),
-                    scope: "test_tool",
+                    roles: ["tool"],
                     preset: "llm",
                     fields,
                     ...(secret ? { secret } : {}),
@@ -124,7 +124,7 @@ export default function AssistantModelsSection() {
                         AI assistant and judge models
                     </Typography>
                     <Typography variant="body1" sx={{ mt: 1 }}>
-                        Project-level endpoints the assistants and judges use. The chosen
+                        Tool-role endpoints the assistants and judges use. The chosen
                         assistant model is used by the risk mapper and the card agent.
                     </Typography>
                 </Box>
@@ -136,7 +136,7 @@ export default function AssistantModelsSection() {
             </Box>
 
             {endpoints.length === 0 ? (
-                <Typography color="text.secondary">No project-level models yet.</Typography>
+                <Typography color="text.secondary">No tool-role models yet.</Typography>
             ) : (
                 <Stack spacing={1}>
                     {endpoints.map((c) => (

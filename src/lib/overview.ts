@@ -11,6 +11,8 @@ export interface OverviewPlugin {
 
 export interface OverviewComponent {
     component_type: string | null;
+    /** Role slugs (ADR 0024); older fixtures without roles count as assessed. */
+    roles?: string[];
 }
 
 export interface OverviewData {
@@ -83,8 +85,14 @@ export async function getOverview(pid: string): Promise<OverviewData> {
     )[0];
 
     const enabledPlugins = project.plugins.filter((p) => p.enabled);
-    const models = project.components.filter((c) => c.component_type !== 'dataset');
-    const datasets = project.components.filter((c) => c.component_type === 'dataset');
+    // project.components now includes all project components (ADR 0024); the
+    // assessed-system readiness counts only assessed-role components (an older
+    // component/fixture without roles counts as assessed).
+    const assessedComponents = project.components.filter(
+        (c) => c.roles === undefined || c.roles.length === 0 || c.roles.includes('assessed'),
+    );
+    const models = assessedComponents.filter((c) => c.component_type !== 'dataset');
+    const datasets = assessedComponents.filter((c) => c.component_type === 'dataset');
     const sandboxReady = models.length > 0 && datasets.length > 0;
 
     return {

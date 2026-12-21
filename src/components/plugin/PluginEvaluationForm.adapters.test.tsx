@@ -326,7 +326,7 @@ it('offers an inline Edit config control next to the Config picker', async () =>
     container.remove();
 });
 
-it('merges project-level test-tool endpoints from /endpoints into llm slot options and selects their pid', async () => {
+it('merges tool-role endpoints from /endpoints into llm slot options and selects their pid', async () => {
     const baseFetch = globalThis.fetch as ReturnType<typeof vi.fn>;
     const original = baseFetch.getMockImplementation()! as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     const testTool = endpoint({

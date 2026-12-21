@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getProjectEndpoints, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
-import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, isReferenceComponent } from "../../models/models.tsx";
+import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, componentRoleLabel, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Button, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
@@ -36,6 +36,11 @@ function endpointFitsSlot(c: AIComponent, accepts: string[], adapters: AdapterOp
 
 
 function matchesSlot(def: PluginInputDefinition, c: AIComponent, adapters: AdapterOption[]): boolean {
+    // Role fit (ADR 0024): every role the slot requires must be present on the
+    // component; empty/omitted required roles match any compatible component.
+    const requiredRoles = def.roles ?? [];
+    const haveRoles = c.roles ?? [];
+    if (requiredRoles.some(role => !haveRoles.includes(role))) return false;
     if (def.input_type === 'llm') {
         // Older serialised slots omit `accepts`; an LLM slot is openai-chat.
         const accepts = def.accepts && def.accepts.length > 0 ? def.accepts : ['openai-chat'];
@@ -177,9 +182,9 @@ export default function PluginEvaluationForm({
         enabled: !!projectUUID
     });
 
-    // Project-level endpoints (test tools, judges) are NOT attached to the
-    // assessed system, so they are absent from `project.components`; merge the
-    // endpoint list in so plugin llm/endpoint slots can select them.
+    // `/projects/{pid}` now returns all project components with their roles
+    // (ADR 0024); merge `/projects/{pid}/endpoints` (tool-role endpoints) as a
+    // harmless fallback for older payloads or a failed project fetch.
     const { data: projectEndpoints } = useQuery({
         queryKey: ['projectEndpoints', projectUUID],
         queryFn: async () => {
@@ -580,10 +585,34 @@ export default function PluginEvaluationForm({
                                         >
                                             {!def.required && <MenuItem value=""><em>None</em></MenuItem>}
                                             {options?.map((item: AIComponent) => (
-                                                <MenuItem key={item.pid} value={item.pid}>{item.name}</MenuItem>
+                                                <MenuItem key={item.pid} value={item.pid}>
+                                                    <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+                                                        <span>{item.name}</span>
+                                                        {(item.roles ?? []).map((role) => (
+                                                            <Chip
+                                                                key={role}
+                                                                size="small"
+                                                                label={componentRoleLabel(role)}
+                                                                variant="outlined"
+                                                                data-testid={`option-role-${item.pid}-${role}`}
+                                                                sx={{ height: 18, fontSize: 10 }}
+                                                            />
+                                                        ))}
+                                                    </Box>
+                                                </MenuItem>
                                             ))}
                                         </Select>
                                     </FormControl>
+                                    {(def.roles?.length ?? 0) > 0 && (
+                                        <Typography
+                                            variant="caption"
+                                            color="text.secondary"
+                                            sx={{ ml: 1 }}
+                                            data-testid={`slot-roles-hint-${def.name}`}
+                                        >
+                                            Needs role{(def.roles?.length ?? 0) === 1 ? '' : 's'}: {def.roles!.map(componentRoleLabel).join(', ')}
+                                        </Typography>
+                                    )}
                                     {!def.required && (
                                         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
                                             (Optional)

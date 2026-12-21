@@ -409,7 +409,7 @@ export const getProjectConfigs = async (projectPid: string): Promise<ProjectConf
     return await res.json();
 };
 
-/** The project's assessed AISystem and its system-attached components. */
+/** The project's assessed AISystem and its `assessed`-role components (ADR 0024). */
 export const getAISystem = async (projectPid: string): Promise<AISystem> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/aisystem`);
     if (!res.ok) throw new Error('Failed to fetch the AI system');
@@ -465,27 +465,13 @@ export const uploadComponentFile = async (
     return (await res.json().catch(() => ({}))) as { file_name?: string; file_size?: number };
 };
 
-export const cloneLlmComponent = async (
-    componentPid: string,
-    data: { scope: 'configurator' | 'test_tool'; name?: string },
-): Promise<AIComponent> => {
-    const res = await fetch(`${API_URL}/components/${componentPid}/clone-llm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-    });
-    if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        throw new Error(body?.detail ?? 'Could not copy the LLM component');
-    }
-    return await res.json();
-};
-
 export const deleteComponent = async (componentPid: string): Promise<void> => {
     const res = await fetch(`${API_URL}/components/${componentPid}`, { method: 'DELETE' });
     if (!res.ok) throw new Error('Could not delete the component');
 };
 
+/** Endpoint components carrying the `tool` role (ADR 0024; configurator, test
+ *  tools, judges/generators). */
 export const getProjectEndpoints = async (projectPid: string): Promise<AIComponent[]> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/endpoints`);
     if (!res.ok) throw new Error('Failed to fetch the project endpoints');

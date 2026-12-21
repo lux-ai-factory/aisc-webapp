@@ -11,7 +11,8 @@ import { PluginInputDefinition } from '../../models/models.tsx';
 
 function tooltipFor(def: PluginInputDefinition): string {
     const accepts = def.accepts && def.accepts.length > 0 ? ` · accepts ${def.accepts.join(', ')}` : '';
-    return `${def.name} · ${def.input_type}${accepts}${def.required ? ' · required' : ' · optional'}`;
+    const roles = def.roles && def.roles.length > 0 ? ` · roles ${def.roles.join(', ')}` : '';
+    return `${def.name} · ${def.input_type}${accepts}${roles}${def.required ? ' · required' : ' · optional'}`;
 }
 
 export default function PluginInputsSummary({ pluginPid }: { pluginPid?: string }) {

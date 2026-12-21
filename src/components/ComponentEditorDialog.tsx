@@ -21,7 +21,10 @@ import {
 } from "../api/api";
 import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
-import { AIComponent, ProjectConfig } from "../models/models";
+import {
+    AIComponent, ProjectConfig, COMPONENT_ROLE_SLUG_RE, SUGGESTED_COMPONENT_ROLES,
+    componentRoleLabel, normalizeComponentRole,
+} from "../models/models";
 import AppDialog from "./AppDialog";
 import "../styles/common.css";
 
@@ -1051,6 +1054,95 @@ function EndpointFields({ draft, onChange, adapters, protocols, mode, secretSet,
 }
 
 
+/** Multi-valued component roles editor (ADR 0024): suggested-role toggles plus
+ *  custom slug input. Roles are orthogonal to the component's source+facet. */
+function ComponentRolesEditor({ value, onChange }: {
+    value: string[];
+    onChange: (next: string[]) => void;
+}) {
+    const [custom, setCustom] = useState("");
+    const [error, setError] = useState<string | null>(null);
+    const toggle = (role: string) => {
+        onChange(value.includes(role) ? value.filter((r) => r !== role) : [...value, role]);
+    };
+    const addCustom = () => {
+        const slug = normalizeComponentRole(custom);
+        if (!slug) {
+            setError("Enter a role slug");
+            return;
+        }
+        if (!COMPONENT_ROLE_SLUG_RE.test(slug)) {
+            setError("Use lowercase letters, digits, _ or - (1–32 chars)");
+            return;
+        }
+        setError(null);
+        if (!value.includes(slug)) onChange([...value, slug]);
+        setCustom("");
+    };
+    const extras = value.filter((role) => !(SUGGESTED_COMPONENT_ROLES as readonly string[]).includes(role));
+    return (
+        <Box data-testid="component-roles-editor">
+            <Typography variant="body2" component="label" sx={{ display: "block", fontWeight: 600 }}>
+                Roles
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.75 }}>
+                Roles define where the component can be used; multiple are allowed.
+                {" "}<b>assessed</b> = part of the assessed system; <b>tool</b> = configurator,
+                test tools, judges and generators. The <b>tool</b> role requires an
+                OpenAI-compatible LLM endpoint.
+            </Typography>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}>
+                {SUGGESTED_COMPONENT_ROLES.map((role) => {
+                    const selected = value.includes(role);
+                    return (
+                        <Chip
+                            key={role}
+                            size="small"
+                            label={componentRoleLabel(role)}
+                            data-testid={`role-toggle-${role}`}
+                            aria-pressed={selected}
+                            variant={selected ? "filled" : "outlined"}
+                            color={selected ? "primary" : "default"}
+                            onClick={() => toggle(role)}
+                        />
+                    );
+                })}
+                {extras.map((role) => (
+                    <Chip
+                        key={role}
+                        size="small"
+                        label={componentRoleLabel(role)}
+                        data-testid={`role-selected-${role}`}
+                        color="primary"
+                        onDelete={() => toggle(role)}
+                    />
+                ))}
+            </Stack>
+            <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
+                <TextField
+                    size="small"
+                    label="Add custom role"
+                    value={custom}
+                    onChange={(e) => { setCustom(e.target.value); setError(null); }}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                            e.preventDefault();
+                            addCustom();
+                        }
+                    }}
+                    error={Boolean(error)}
+                    helperText={error}
+                    placeholder="e.g. generator"
+                    sx={{ maxWidth: 240 }}
+                />
+                <Button variant="outlined" size="small" onClick={addCustom} disabled={!custom.trim()} sx={{ mt: 0.25 }}>
+                    Add role
+                </Button>
+            </Stack>
+        </Box>
+    );
+}
+
 export interface ComponentEditorInfo {
     mode: "create" | "edit";
     uploaded: boolean;
@@ -1071,8 +1163,8 @@ export interface ComponentEditorDialogProps {
     enableModelApi?: boolean;
     /** Restrict the create shortcuts (e.g. `["llm"]` for configurator/test tools). */
     allowedShortcuts?: ComponentKind[];
-    /** Creation scope (assessed attaches to the system; omit for classic default). */
-    scope?: "assessed" | "configurator" | "test_tool";
+    /** Initial role slugs for a new component (ADR 0024; default ["assessed"]). */
+    initialRoles?: string[];
     title?: string;
     submitLabel?: string;
     saveLabel?: string;
@@ -1095,7 +1187,7 @@ export default function ComponentEditorDialog({
     initialShortcut,
     enableModelApi = false,
     allowedShortcuts,
-    scope,
+    initialRoles,
     title,
     submitLabel,
     saveLabel,
@@ -1110,6 +1202,7 @@ export default function ComponentEditorDialog({
 
     // add-dialog state
     const [name, setName] = useState("");
+    const [addRoles, setAddRoles] = useState<string[]>(["assessed"]);
     const [type, setType] = useState<ComponentKind>("dataset");
     const [file, setFile] = useState<File | undefined>();
     const [addEndpoint, setAddEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
@@ -1141,6 +1234,7 @@ export default function ComponentEditorDialog({
     // edit-dialog state
     const editTarget = editTargetProp ?? null;
     const [editName, setEditName] = useState("");
+    const [editRoles, setEditRoles] = useState<string[]>([]);
     const [editFile, setEditFile] = useState<File | undefined>();
     const [editEndpoint, setEditEndpoint] = useState<EndpointDraft>(EMPTY_ENDPOINT);
     const [editDataAdapter, setEditDataAdapter] = useState<AdapterInputDraft>(EMPTY_ADAPTER_INPUT);
@@ -1165,7 +1259,7 @@ export default function ComponentEditorDialog({
     const llmOnlyEdit = Boolean(
         allowedShortcuts && allowedShortcuts.length === 1 && allowedShortcuts[0] === "llm",
     );
-    const initKey = `${mode}:${editTargetProp?.pid ?? ""}:${initialName ?? ""}:${initialShortcut ?? ""}:${allowedShortcuts?.join(",") ?? ""}`;
+    const initKey = `${mode}:${editTargetProp?.pid ?? ""}:${initialName ?? ""}:${initialShortcut ?? ""}:${allowedShortcuts?.join(",") ?? ""}:${(initialRoles ?? []).join(",")}`;
     const lastInitKeyRef = useRef("");
     useEffect(() => {
         if (!open) {
@@ -1176,6 +1270,7 @@ export default function ComponentEditorDialog({
         lastInitKeyRef.current = initKey;
         if (mode === "create") {
             setName(initialName ?? "");
+            setAddRoles(initialRoles !== undefined ? [...initialRoles] : ["assessed"]);
             const requested = initialShortcut && availableShortcuts.some((t) => t.value === initialShortcut)
                 ? initialShortcut
                 : (availableShortcuts[0]?.value ?? "llm");
@@ -1214,6 +1309,7 @@ export default function ComponentEditorDialog({
         } else if (editTargetProp) {
             const c = editTargetProp;
             setEditName(c.name);
+            setEditRoles(Array.isArray(c.roles) ? [...c.roles] : []);
             setEditFile(undefined);
             setEditSecretSet(Boolean(c.has_secret));
             setEditEndpoint({
@@ -1244,7 +1340,7 @@ export default function ComponentEditorDialog({
             setEditSourceDatasetPid(c.source_dataset_pid ?? "");
             setEditJsonValue((c.json_value as { features?: FeatureDraft[] }) ?? {});
         }
-    }, [open, mode, editTargetProp, initialName, initialShortcut, enableModelApi, allowedShortcuts, initKey, availableShortcuts, adapters]);
+    }, [open, mode, editTargetProp, initialName, initialShortcut, initialRoles, enableModelApi, allowedShortcuts, initKey, availableShortcuts, adapters]);
 
     const datasetComponents = components.filter(c => c.component_type === "dataset");
     // The source for the current facet (ADR 0018): a reader consumes **bytes**, a
@@ -1626,7 +1722,7 @@ export default function ComponentEditorDialog({
         if (isData && !addReader) return;
         setSaving(true);
         try {
-            let payload: Record<string, unknown> = { name: name.trim(), ...(scope ? { scope } : {}) };
+            let payload: Record<string, unknown> = { name: name.trim(), roles: addRoles };
             if (isEndpoint) {
                 payload = { ...payload, ...endpointPayload(type, addEndpoint, addSourceDraft, addSourceId) };
             } else {
@@ -1698,7 +1794,7 @@ export default function ComponentEditorDialog({
         if (editSourceIssue?.level === "error") return;
         setEditSaving(true);
         try {
-            let payload: Record<string, unknown> = { name: editName.trim() };
+            let payload: Record<string, unknown> = { name: editName.trim(), roles: editRoles };
             if (editTarget.component_type === "endpoint") {
                 // Editing keeps the component's stored adapter/protocol exactly
                 // (kind "custom" -> the draft's values, no preset override).
@@ -1833,6 +1929,7 @@ export default function ComponentEditorDialog({
             >
                 <Stack spacing={2}>
                         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+                        <ComponentRolesEditor value={addRoles} onChange={setAddRoles} />
                         {/* Shortcuts pre-fill both columns (ADR 0016); the type is derived. */}
                         <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}>
                             <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>Start from:</Typography>
@@ -2011,6 +2108,7 @@ export default function ComponentEditorDialog({
                     {editTarget && (
                         <Stack spacing={2}>
                             <TextField label="Name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                            <ComponentRolesEditor value={editRoles} onChange={setEditRoles} />
                             {(editTarget.component_type === "model" || editTarget.component_type === "dataset") && (
                                 <>
                                     <SourceFields

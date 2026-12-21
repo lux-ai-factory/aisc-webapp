@@ -154,6 +154,10 @@ function mockFetch(options: MockOptions = {}) {
             const body = JSON.parse(String(init.body)) as Record<string, unknown>;
             return json({ pid: 'c-new', name: body.name, ...body, component_type: 'endpoint' });
         }
+        if (url.includes('/components/') && init?.method === 'PATCH') {
+            const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+            return json({ pid: url.split('/components/')[1], ...body });
+        }
         if (init?.method === 'DELETE') {
             deleted.value = true;
             return Promise.resolve({ ok: true, status: 204, json: async () => undefined });
@@ -353,6 +357,34 @@ describe('AISystemSettings component cards', () => {
         );
         expect(call?.[0]).toContain('/components/c1');
         expect(document.body.textContent ?? '').not.toContain('Model A');
+    });
+});
+
+describe('AISystemSettings component roles edit (ADR 0024)', () => {
+    it('prefills the existing roles and PATCHes the replaced role set', async () => {
+        const endpoint = {
+            pid: 'e1', name: 'Role endpoint', description: '', component_type: 'endpoint',
+            data: '', file_size: null, url: 'https://x.example/v1', protocol: 'openai-chat',
+            adapter: 'openai', roles: ['assessed', 'tool'],
+        };
+        const fetchMock = mockFetch({ components: [endpoint] });
+        vi.stubGlobal('fetch', fetchMock);
+        await renderSettings();
+        const edit = document.body.querySelector('button[aria-label="Edit Role endpoint"]') as HTMLButtonElement;
+        expect(edit).toBeTruthy();
+        await act(async () => { edit.click(); });
+        await act(async () => {});
+        expect((document.querySelector('[data-testid="role-toggle-assessed"]') as HTMLElement).getAttribute('aria-pressed')).toBe('true');
+        expect((document.querySelector('[data-testid="role-toggle-tool"]') as HTMLElement).getAttribute('aria-pressed')).toBe('true');
+        await act(async () => { chipByText('Judge').click(); });
+        await act(async () => { buttonByText('Save').click(); });
+        await act(async () => {});
+        const call = (fetchMock.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components/e1') && init?.method === 'PATCH',
+        );
+        expect(call).toBeTruthy();
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.roles).toEqual(['assessed', 'tool', 'judge']);
     });
 });
 
@@ -1451,6 +1483,34 @@ describe('AISystemSettings usable-by (ADR 0009)', () => {
         expect(document.body.textContent ?? '').not.toContain('Why?');
     });
 
+    it('applies slot role fit (ADR 0024) in addition to adapter compatibility', async () => {
+        const toolComponent = {
+            pid: 'e2', name: 'Tool LLM', description: '', component_type: 'endpoint',
+            data: '', file_size: null, adapter: 'openai', protocol: 'openai-chat',
+            url: 'https://x', roles: ['tool'],
+        };
+        vi.stubGlobal('fetch', mockFetch({
+            components: [toolComponent],
+            plugins: [chatPlugin],
+            inputDefinitions: { pl1: [{ name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'], roles: ['assessed'] }] },
+        }));
+        await renderAndSettle();
+        expect(document.body.textContent ?? '').toContain('No installed plugin can use this component yet');
+
+        await act(async () => root.unmount());
+        container.remove();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+        vi.stubGlobal('fetch', mockFetch({
+            components: [toolComponent],
+            plugins: [chatPlugin],
+            inputDefinitions: { pl1: [{ name: 'target', label: 'Target', input_type: 'llm', required: true, accepts: ['openai-chat'], roles: ['tool'] }] },
+        }));
+        await renderAndSettle();
+        expect(document.body.textContent ?? '').toContain('Chat');
+    });
+
     it('says so when no installed plugin can use the component', async () => {
         vi.stubGlobal('fetch', mockFetch({
             components: [{ pid: 'm1', name: 'Lonely', description: '', component_type: 'model', data: 'x.bin', file_size: 5, format: 'onnx', data_adapter: 'onnx' }],
@@ -1468,6 +1528,29 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         const container = document.querySelector('[role="dialog"] .MuiGrid2-container');
         return container ? (Array.from(container.children) as HTMLElement[]) : [];
     }
+
+    it('creates components with the selected roles and a custom role slug', async () => {
+        vi.stubGlobal('fetch', mockFetch({}));
+        await renderSettings();
+        await openLlmDialog();
+        const assessed = document.querySelector('[data-testid="role-toggle-assessed"]') as HTMLElement;
+        expect(assessed.getAttribute('aria-pressed')).toBe('true');
+        await act(async () => { chipByText('Judge').click(); });
+        await act(async () => { setInputValue(inputByLabel('Add custom role'), 'Reviewer'); });
+        await act(async () => { buttonByText('Add role').click(); });
+        await act(async () => {
+            setInputValue(inputByLabel('Name'), 'Role LLM');
+            setInputValue(inputByLabel('URL'), 'https://roles.example/v1');
+        });
+        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => {});
+        const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
+        const call = (fetchMock.mock.calls as [string, RequestInit?][]).find(
+            ([url, init]) => url.endsWith('/components') && init?.method === 'POST',
+        );
+        const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+        expect(body.roles).toEqual(['assessed', 'judge', 'reviewer']);
+    });
 
     it('defaults the shortcut to the first item in the list', async () => {
         vi.stubGlobal('fetch', mockFetch({}));

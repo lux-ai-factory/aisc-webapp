@@ -7,13 +7,13 @@ import ComponentEditorDialog, {
 } from '../../../components/ComponentEditorDialog';
 import { useProject } from '../../../context/ProjectContext';
 import {
-    cloneLlmComponent,
     createProjectConfig,
     deleteComponent,
     getAdapters,
     getAISystem,
     getProjectConfigs,
     getProjectEndpoints,
+    updateComponent,
     updateProjectConfig,
     type AdapterOption,
 } from '../../../api/api';
@@ -24,7 +24,14 @@ import {
     type CardComponentLink,
     type Qualification,
 } from '../../../lib/qualification';
-import type { AIComponent, ProjectConfig } from '../../../models/models';
+import {
+    componentRoleLabel,
+    componentRoles,
+    ROLE_TOOL,
+    withComponentRole,
+    type AIComponent,
+    type ProjectConfig,
+} from '../../../models/models';
 import './GuidedComponentsPage.css';
 
 const ASSISTANT_KEY = 'ai_assistant';
@@ -76,6 +83,22 @@ function isLlmComponent(c: AIComponent): boolean {
         c.component_type === 'endpoint' &&
         c.adapter === LLM_ADAPTER &&
         c.protocol === LLM_PROTOCOL
+    );
+}
+
+function RoleBadges({ component }: { component: AIComponent }) {
+    return (
+        <>
+            {componentRoles(component).map((role) => (
+                <span
+                    key={role}
+                    className="guided-components-badge"
+                    data-testid={`component-role-${role}`}
+                >
+                    {componentRoleLabel(role)}
+                </span>
+            ))}
+        </>
     );
 }
 
@@ -170,17 +193,26 @@ export default function GuidedComponentsPage() {
     const configurator =
         endpoints.find((c) => c.pid === configuratorPid && isLlmComponent(c)) ?? null;
     const projectLlmEndpoints = endpoints.filter(isLlmComponent);
-    const testTools = projectLlmEndpoints.filter(
-        (c) => c.pid !== configuratorPid,
-    );
+    // Tool-role LLM endpoints (including the current configurator): one component
+    // with both roles can be both the configurator and a test tool (ADR 0024).
+    const testTools = projectLlmEndpoints;
+    const systemLlmEndpoints = systemComponents.filter(isLlmComponent);
+    const allLlmEndpoints = useMemo(() => {
+        const seen = new Set<string>();
+        const out: AIComponent[] = [];
+        for (const c of [...systemLlmEndpoints, ...projectLlmEndpoints]) {
+            if (seen.has(c.pid)) continue;
+            seen.add(c.pid);
+            out.push(c);
+        }
+        return out;
+    }, [systemLlmEndpoints, projectLlmEndpoints]);
 
     const linkedPids = useMemo(
         () => new Set(links.map((l) => l.engine_component_pid).filter(Boolean)),
         [links],
     );
     const unlinkedSystemComponents = systemComponents.filter((c) => !linkedPids.has(c.pid));
-    const useExistingCandidates = useExistingScope ? projectLlmEndpoints : [];
-    const systemLlmEndpoints = systemComponents.filter(isLlmComponent);
 
     const adapterLabel = (id: string | undefined) => {
         const found = adapterList.find((a) => a.id === id);
@@ -357,46 +389,45 @@ export default function GuidedComponentsPage() {
         setUseExistingScope(scope);
     };
 
-    const moveExistingEndpoint = async (component: AIComponent) => {
+    const ensureToolRole = async (component: AIComponent): Promise<AIComponent> => {
+        if (componentRoles(component).includes(ROLE_TOOL)) return component;
+        const roles = withComponentRole(componentRoles(component), ROLE_TOOL);
+        return await updateComponent(component.pid, { roles });
+    };
+
+    const useExistingAsConfigurator = async (component: AIComponent) => {
         if (!pid || !useExistingScope) return;
         setMovingExisting(true);
         setUseExistingError(null);
         try {
-            if (useExistingScope === 'configurator') {
-                await writeConfigurator(component.pid);
-                setNotice(`${component.name} is now the configurator LLM.`);
-            } else {
-                await writeConfigurator('');
-                setNotice(`${component.name} moved to test tools.`);
-            }
+            // Configurator resolution only accepts tool-role endpoints; promote a
+            // component (e.g. an assessed-only LLM) by adding the role in place.
+            await ensureToolRole(component);
+            await writeConfigurator(component.pid);
+            setNotice(`${component.name} is now the configurator LLM.`);
             setUseExistingScope(null);
             await load({ silent: true });
         } catch (e) {
             setUseExistingError(
-                e instanceof Error ? e.message : 'could not update the project endpoints',
+                e instanceof Error ? e.message : 'could not update the configurator',
             );
         } finally {
             setMovingExisting(false);
         }
     };
 
-    const copyAssessedEndpoint = async (component: AIComponent) => {
+    const useExistingAsTestTool = async (component: AIComponent) => {
         if (!pid || !useExistingScope) return;
         setMovingExisting(true);
         setUseExistingError(null);
         try {
-            const cloned = await cloneLlmComponent(component.pid, { scope: useExistingScope });
-            if (useExistingScope === 'configurator') {
-                await writeConfigurator(cloned.pid);
-                setNotice(`Copied “${component.name}” into a configurator LLM.`);
-            } else {
-                setNotice(`Copied “${component.name}” into a test tool LLM.`);
-            }
+            await ensureToolRole(component);
+            setNotice(`${component.name} is now available as a test tool.`);
             setUseExistingScope(null);
             await load({ silent: true });
         } catch (e) {
             setUseExistingError(
-                e instanceof Error ? e.message : 'could not copy the assessed component',
+                e instanceof Error ? e.message : 'could not add the tool role',
             );
         } finally {
             setMovingExisting(false);
@@ -487,8 +518,9 @@ export default function GuidedComponentsPage() {
                     <span className="guided-components-kicker">Components &amp; connections</span>
                     <h2>Components and connections</h2>
                     <p>
-                        Connect the assessed AI card components, the configurator&apos;s own LLM,
-                        and the LLM endpoints plugins use as test tools.
+                        Connect the assessed AI card components (role <b>assessed</b>), the
+                        configurator&apos;s own LLM, and the LLM endpoints plugins use as test
+                        tools (role <b>tool</b>).
                     </p>
                 </div>
                 <button
@@ -642,8 +674,8 @@ export default function GuidedComponentsPage() {
                         <h3>Configurator</h3>
                         <p>
                             The AI assistant model used by the configurator itself for its AI
-                            calls (risk mapper, card agent) — formerly the Assistant models tab.
-                            Only OpenAI-compatible LLM endpoints qualify.
+                            calls (risk mapper, card agent). Only OpenAI-compatible LLM
+                            endpoints carrying the <b>tool</b> role qualify.
                         </p>
                     </div>
                     <div className="guided-components-row-actions">
@@ -674,6 +706,7 @@ export default function GuidedComponentsPage() {
                                 <span className="guided-components-badge guided-components-badge--configurator">
                                     Configurator
                                 </span>
+                                <RoleBadges component={configurator} />
                             </div>
                             <p
                                 className="guided-components-connection-text"
@@ -723,8 +756,9 @@ export default function GuidedComponentsPage() {
                     <div>
                         <h3>Test tools</h3>
                         <p>
-                            LLM helper, judge and tool endpoints plugins can use, not the
-                            system being assessed. Only OpenAI-compatible LLM endpoints qualify.
+                            OpenAI-compatible LLM endpoints carrying the <b>tool</b> role
+                            (helpers, judges, generators and test tools). The current
+                            configurator is included when it has the tool role.
                         </p>
                     </div>
                     <div className="guided-components-row-actions">
@@ -762,6 +796,12 @@ export default function GuidedComponentsPage() {
                                         <span className="guided-components-badge guided-components-badge--test-tool">
                                             Test tool
                                         </span>
+                                        {c.pid === configuratorPid && (
+                                            <span className="guided-components-badge guided-components-badge--configurator">
+                                                Configurator
+                                            </span>
+                                        )}
+                                        <RoleBadges component={c} />
                                     </div>
                                     <p className="guided-components-connection-text">{summary(c)}</p>
                                 </div>
@@ -822,7 +862,7 @@ export default function GuidedComponentsPage() {
                         assessedEditor.mode === 'create' ? assessedEditor.shortcut : undefined
                     }
                     enableModelApi
-                    scope={assessedEditor.mode === 'create' ? 'assessed' : undefined}
+                    initialRoles={assessedEditor.mode === 'create' ? ['assessed'] : undefined}
                     title={assessedEditor.title}
                     submitLabel="Create connection"
                     saveLabel="Save changes"
@@ -845,7 +885,7 @@ export default function GuidedComponentsPage() {
                     initialName=""
                     initialShortcut="llm"
                     allowedShortcuts={['llm']}
-                    scope={endpointEditor.mode === 'create' ? endpointEditor.scope : undefined}
+                    initialRoles={endpointEditor.mode === 'create' ? ['tool'] : undefined}
                     title={endpointEditor.title}
                     submitLabel={
                         endpointEditor.scope === 'configurator'
@@ -888,121 +928,82 @@ export default function GuidedComponentsPage() {
                             {useExistingError}
                         </p>
                     )}
-                    {useExistingCandidates.length === 0 && systemLlmEndpoints.length === 0 ? (
+                    {allLlmEndpoints.length === 0 ? (
                         <p
                             className="guided-components-hint"
                             data-testid="project-use-existing-empty"
                         >
-                            No existing project-level or assessed LLM components yet — add one
-                            first.
+                            No existing LLM components yet — add a connection or create an
+                            LLM component first.
                         </p>
                     ) : (
-                        <>
-                            {useExistingCandidates.length > 0 && (
-                                <div>
-                                    <h4 className="guided-components-subhead">
-                                        Project-level components
-                                    </h4>
-                                    <div className="guided-components-list">
-                                        {useExistingCandidates.map((c) => {
-                                            const isCurrentConfigurator = c.pid === configuratorPid;
-                                            let label: string;
-                                            let disabled: boolean;
-                                            if (useExistingScope === 'configurator') {
-                                                if (isCurrentConfigurator) {
-                                                    label = 'Current configurator';
-                                                    disabled = true;
-                                                } else {
-                                                    label = movingExisting ? 'Updating…' : 'Use as configurator';
-                                                    disabled = movingExisting;
-                                                }
-                                            } else if (isCurrentConfigurator) {
-                                                label = movingExisting ? 'Updating…' : 'Move to test tools';
-                                                disabled = movingExisting;
-                                            } else {
-                                                label = 'Already a test tool';
-                                                disabled = true;
-                                            }
-                                            return (
-                                                <article
-                                                    key={c.pid}
-                                                    className="guided-components-row"
-                                                    data-testid={`project-use-existing-${c.pid}`}
-                                                >
-                                                    <div className="guided-components-row-main">
-                                                        <div className="guided-components-row-title">
-                                                            <strong>{c.name}</strong>
-                                                            <span className="guided-components-meta">
-                                                                {c.component_type}
-                                                            </span>
-                                                        </div>
-                                                        <p className="guided-components-connection-text">
-                                                            {summary(c)}
-                                                        </p>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        className="guided-components-btn guided-components-btn--primary"
-                                                        disabled={disabled}
-                                                        onClick={() => void moveExistingEndpoint(c)}
-                                                    >
-                                                        {label}
-                                                    </button>
-                                                </article>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                            {systemLlmEndpoints.length > 0 && (
-                                <div>
-                                    <h4 className="guided-components-subhead">
-                                        Assessed connections (copy to use)
-                                    </h4>
-                                    <p
-                                        className="guided-components-hint"
-                                        data-testid="assessed-use-existing-hint"
-                                    >
-                                        Assessed connections are linked to AI card targets; copying
-                                        creates a separate project-level LLM so the assessed link
-                                        stays intact.
-                                    </p>
-                                    <div className="guided-components-list">
-                                        {systemLlmEndpoints.map((c) => (
-                                            <article
-                                                key={c.pid}
-                                                className="guided-components-row"
-                                                data-testid={`assessed-use-existing-${c.pid}`}
-                                            >
-                                                <div className="guided-components-row-main">
-                                                    <div className="guided-components-row-title">
-                                                        <strong>{c.name}</strong>
-                                                        <span className="guided-components-badge guided-components-badge--assessed">
-                                                            Assessed
+                        <div>
+                            <h4 className="guided-components-subhead">
+                                LLM components
+                            </h4>
+                            <div className="guided-components-list">
+                                {allLlmEndpoints.map((c) => {
+                                    const roles = componentRoles(c);
+                                    const hasTool = roles.includes(ROLE_TOOL);
+                                    const isCurrentConfigurator = c.pid === configuratorPid;
+                                    let label: string;
+                                    let disabled: boolean;
+                                    let action: (component: AIComponent) => Promise<void>;
+                                    if (useExistingScope === 'configurator') {
+                                        if (isCurrentConfigurator) {
+                                            label = 'Current configurator';
+                                            disabled = true;
+                                            action = useExistingAsConfigurator;
+                                        } else {
+                                            label = movingExisting ? 'Updating…' : 'Use as configurator';
+                                            disabled = movingExisting;
+                                            action = useExistingAsConfigurator;
+                                        }
+                                    } else if (hasTool) {
+                                        label = 'Already a test tool';
+                                        disabled = true;
+                                        action = useExistingAsTestTool;
+                                    } else {
+                                        label = movingExisting ? 'Updating…' : 'Use as test tool';
+                                        disabled = movingExisting;
+                                        action = useExistingAsTestTool;
+                                    }
+                                    return (
+                                        <article
+                                            key={c.pid}
+                                            className="guided-components-row"
+                                            data-testid={`project-use-existing-${c.pid}`}
+                                        >
+                                            <div className="guided-components-row-main">
+                                                <div className="guided-components-row-title">
+                                                    <strong>{c.name}</strong>
+                                                    <RoleBadges component={c} />
+                                                    {isCurrentConfigurator && (
+                                                        <span className="guided-components-badge guided-components-badge--configurator">
+                                                            Configurator
                                                         </span>
-                                                    </div>
-                                                    <p className="guided-components-connection-text">
-                                                        {summary(c)}
-                                                    </p>
+                                                    )}
+                                                    <span className="guided-components-meta">
+                                                        {c.component_type}
+                                                    </span>
                                                 </div>
-                                                <button
-                                                    type="button"
-                                                    className="guided-components-btn guided-components-btn--primary"
-                                                    disabled={movingExisting}
-                                                    onClick={() => void copyAssessedEndpoint(c)}
-                                                >
-                                                    {movingExisting
-                                                        ? 'Copying…'
-                                                        : useExistingScope === 'configurator'
-                                                          ? 'Copy & use as configurator'
-                                                          : 'Copy & use as test tool'}
-                                                </button>
-                                            </article>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </>
+                                                <p className="guided-components-connection-text">
+                                                    {summary(c)}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                className="guided-components-btn guided-components-btn--primary"
+                                                disabled={disabled}
+                                                onClick={() => void action(c)}
+                                            >
+                                                {label}
+                                            </button>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     )}
                 </div>
             </AppDialog>

@@ -69,7 +69,7 @@ async function render() {
 }
 
 describe('AssistantModelsSection', () => {
-    it('lists the project-level endpoints', async () => {
+    it('lists the tool-role endpoints', async () => {
         await render();
         expect(document.body.textContent ?? '').toContain('judge');
         expect(document.body.textContent ?? '').toContain('https://models.example/v1');
@@ -91,7 +91,7 @@ describe('AssistantModelsSection', () => {
         });
     });
 
-    it('creates assistant models as test_tool scoped project endpoints with the key', async () => {
+    it('creates assistant models as tool-role endpoints with the key', async () => {
         const patched: { body?: object } = {};
         vi.stubGlobal('fetch', mockFetch(patched));
         await render();
@@ -120,7 +120,7 @@ describe('AssistantModelsSection', () => {
         await act(async () => {});
         expect(patched.body).toMatchObject({
             name: 'judge2',
-            scope: 'test_tool',
+            roles: ['tool'],
             preset: 'llm',
             secret: 'sk-judge',
             fields: { url: 'https://judge2.example/v1', model: 'judge-model' },

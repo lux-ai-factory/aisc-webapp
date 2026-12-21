@@ -2,8 +2,9 @@
  * Which installed plugins can use a component (ADR 0009/0016).
  *
  * The one compatibility rule, mirroring the backend's `compat.data_fits` /
- * `endpoint_fits`: a plugin is compatible when **any** of its input slots accepts
- * the component —
+ * `endpoint_fits` plus role fit (ADR 0024): a plugin is compatible when **any**
+ * of its input slots accepts the component and the component has every role the
+ * slot requires (empty roles = any compatible component) —
  *  - an **endpoint** component through the face its adapter `serves`
  *    (`serves ∩ accepts`);
  *  - a **dataset** or **model** component through the value types its reader
@@ -45,6 +46,11 @@ function dataReaderFor(c: AIComponent, accepts: string[], dataAdapters: DataAdap
 /** The reason the component fits this slot, or `null` if it does not. The plugin
  *  name prefixes it in {@link componentUsage}. */
 function slotReason(c: AIComponent, def: PluginInputDefinition, adapters: AdapterOption[], dataAdapters: DataAdapterOption[]): string | null {
+    const requiredRoles = def.roles ?? [];
+    if (requiredRoles.length > 0) {
+        const haveRoles = c.roles ?? [];
+        if (requiredRoles.some((role) => !haveRoles.includes(role))) return null;
+    }
     const accepts = acceptsOf(def);
     if (c.component_type === 'endpoint') {
         const adapter = endpointAdapterFor(c, accepts, adapters);

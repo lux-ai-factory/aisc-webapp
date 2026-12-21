@@ -1187,7 +1187,7 @@ export function listCardComponents(
     );
 }
 
-/** Link one card component row to an assessed (system-attached) engine component. */
+/** Link one card component row to an assessed-role engine component (ADR 0024). */
 export function linkCardComponent(
     pid: string,
     qualificationPid: string,
