@@ -709,8 +709,12 @@ function GridWidgetBody({
     useEffect(() => {
         if (editingText) setDraft(widget.text ?? '');
     }, [editingText, widget.text]);
+    const [fullscreen, setFullscreen] = useState(false);
 
     const fitCharts = widget.kind !== 'text' && widget.chartType !== 'table';
+    // Stable identity across layout-only re-renders, so MeasurementChart's
+    // memoisation reuses the widget's filtered/grouped data.
+    const chartViz = useMemo(() => chartWidgetToViz(widget), [widget]);
     const renderContent = (chartHeight?: number) => {
         let content: React.ReactNode;
         if (widget.kind === 'text') {
@@ -754,7 +758,7 @@ function GridWidgetBody({
                 ))
             );
         } else {
-            const viz = chartWidgetToViz(widget);
+            const viz = chartViz;
             content = measurements.length === 0 ? (
                 <Alert severity="info" sx={{ my: 1 }}>
                     No measurements for this plugin in the selected evaluations.
