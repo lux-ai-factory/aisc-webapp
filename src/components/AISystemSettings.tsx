@@ -15,6 +15,7 @@ import keycloak from "../auth/keycloak";
 import { API_VERSION_PREFIX } from "../config";
 import { AIComponent, AIComponentType, ProjectConfig } from "../models/models";
 import AppDialog from "./AppDialog";
+import AppCard from "./AppCard";
 import "../styles/common.css";
 
 const API_URL = import.meta.env.VITE_API_URL + API_VERSION_PREFIX;
@@ -520,32 +521,25 @@ export default function AISystemSettings() {
                         const progress = uploadProgress[c.pid];
                         return (
                             <Grid key={c.pid} size={{ xs: 12, md: 6, lg: 4 }}>
-                                <Card variant="outlined" className="gradient-card" sx={{ height: "100%" }}>
-                                    <CardContent sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-                                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ gap: 1 }}>
-                                            <Tooltip title={c.pid} placement="top">
-                                                <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ minWidth: 0, flex: 1 }}>
-                                                    {c.name}
-                                                </Typography>
-                                            </Tooltip>
-                                            <Stack direction="row" sx={{ alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-                                                {(uploaded || c.component_type === "datashape") && (
-                                                    <Tooltip title="Download file" placement="top">
-                                                        <IconButton size="small" color="primary" aria-label={`Download ${c.name}`} onClick={() => handleCardDownload(c)}>
-                                                            <Icon fontSize="small">download</Icon>
-                                                        </IconButton>
-                                                    </Tooltip>
-                                                )}
-                                                <IconButton size="small" aria-label={`Edit ${c.name}`} onClick={() => startEdit(c)}><Icon fontSize="small">edit</Icon></IconButton>
-                                                <IconButton size="small" color="error" aria-label={`Delete ${c.name}`} onClick={() => setPendingDelete(c)}><Icon fontSize="small">delete</Icon></IconButton>
-                                            </Stack>
-                                        </Stack>
-
-                                        <Typography variant="body2" color="text.secondary" sx={{ mt: "auto", pt: 2 }}>
-                                            {componentMetadata(c)}
-                                        </Typography>
-
-                                        <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: "wrap", alignItems: "center" }}>
+                                <AppCard
+                                    active
+                                    title={c.name}
+                                    titleTooltip={c.pid}
+                                    actions={
+                                        <>
+                                            {(uploaded || c.component_type === "datashape") && (
+                                                <Tooltip title="Download file" placement="top">
+                                                    <IconButton size="small" color="primary" aria-label={`Download ${c.name}`} onClick={() => handleCardDownload(c)}>
+                                                        <Icon fontSize="small">download</Icon>
+                                                    </IconButton>
+                                                </Tooltip>
+                                            )}
+                                            <IconButton size="small" aria-label={`Edit ${c.name}`} onClick={() => startEdit(c)}><Icon fontSize="small">edit</Icon></IconButton>
+                                            <IconButton size="small" color="error" aria-label={`Delete ${c.name}`} onClick={() => setPendingDelete(c)}><Icon fontSize="small">delete</Icon></IconButton>
+                                        </>
+                                    }
+                                    footer={
+                                        <>
                                             <Chip
                                                 label={c.component_type}
                                                 size="small"
@@ -575,9 +569,13 @@ export default function AISystemSettings() {
                                             {isFileComponent && uploading && (
                                                 <CircularProgress variant="determinate" value={progress ?? 0} size={20} />
                                             )}
-                                        </Stack>
-                                    </CardContent>
-                                </Card>
+                                        </>
+                                    }
+                                >
+                                    <Typography variant="body2" color="text.secondary">
+                                        {componentMetadata(c)}
+                                    </Typography>
+                                </AppCard>
                             </Grid>
                         );
                     })}
