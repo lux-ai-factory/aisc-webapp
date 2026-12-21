@@ -261,4 +261,42 @@ describe('SettingsPage — tabs + hash deep links', () => {
         expect(selectedTab()).toBe('Assistant models');
         expect(document.querySelector('#assistant-models')).toBeTruthy();
     });
+
+    it('shows the masked secret snippet in Configuration cards and hints it on edit', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockImplementation((url: string) => {
+                urls.push(url);
+                if (url.endsWith('/project/settings/p1')) {
+                    return Promise.resolve({
+                        ok: true,
+                        status: 200,
+                        json: async () => [
+                            {
+                                pid: 's1', category: 'secrets', key: 'api_key', name: 'API key',
+                                masked_value: 'abcd...wxyz', json_value: {}, created_at: '', updated_at: '',
+                            },
+                            {
+                                pid: 's2', category: 'secrets', key: 'empty_key', name: 'Empty secret',
+                                masked_value: '', json_value: {}, created_at: '', updated_at: '',
+                            },
+                        ],
+                    });
+                }
+                return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+            }),
+        );
+        await renderAt('/projects/demo/settings#configuration');
+        const text = document.body.textContent ?? '';
+        expect(text).toContain('Secret · abcd...wxyz');
+        expect(text).toContain('Secret · not set');
+        expect(text).not.toContain('•••••••• (secret)');
+        expect(text).not.toContain('•••••••• (key)');
+
+        // The edit dialog hints the current masked value without prefilling the new-secret field.
+        const editButton = document.querySelector('button svg[data-testid="EditIcon"]')?.closest('button') as HTMLElement | null;
+        expect(editButton).toBeTruthy();
+        await click(editButton!);
+        expect(document.body.textContent ?? '').toContain('Current: abcd...wxyz');
+    });
 });

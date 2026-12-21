@@ -377,7 +377,7 @@ describe('AISystemSettings LLM endpoint form', () => {
 
     it('lists models with a stored secret key after selecting a secret', async () => {
         const fetch = mockFetch({
-            secrets: [secretRow()],
+            secrets: [secretRow({ masked_value: 'abcd...wxyz' })],
             listing: { models: ['gpt-4o-mini', 'gpt-4o'], error: null },
         });
         vi.stubGlobal('fetch', fetch);
@@ -391,8 +391,9 @@ describe('AISystemSettings LLM endpoint form', () => {
             openCombobox('API key');
         });
         await act(async () => {});
+        expect(optionByText('OpenAI key · abcd...wxyz')).toBeTruthy();
         await act(async () => {
-            optionByText('OpenAI key').click();
+            optionByText('OpenAI key · abcd...wxyz').click();
         });
         await act(async () => {});
         await act(async () => {

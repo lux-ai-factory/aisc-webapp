@@ -703,7 +703,9 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
                 onBlur={refreshOnBlur} sx={{ mt: 1 }}>
                 <MenuItem value="">Enter a new key</MenuItem>
                 {secretRows.map((s) => (
-                    <MenuItem key={s.pid} value={s.key}>{s.name || s.key}</MenuItem>
+                    <MenuItem key={s.pid} value={s.key}>
+                        {s.name || s.key}{s.masked_value ? ` · ${s.masked_value}` : ''}
+                    </MenuItem>
                 ))}
                 {knownSecret && <MenuItem value={draft.secretKey}>{draft.secretKey} (current)</MenuItem>}
             </TextField>

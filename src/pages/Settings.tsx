@@ -312,7 +312,13 @@ function SettingDialog({
                 <TextField label="Config name" value={name} onChange={e => setName(e.target.value)} helperText={setting ? `Internal key: ${setting.key}` : `Internal key: ${generatedKey}`} />
                 {category === 'secrets' ? (
                     <>
-                        <TextField label={setting ? 'New value (leave blank to keep current)' : 'Secret value'} type="password" value={value} onChange={e => setValue(e.target.value)} />
+                        <TextField
+                            label={setting ? 'New value (leave blank to keep current)' : 'Secret value'}
+                            type="password"
+                            value={value}
+                            onChange={e => setValue(e.target.value)}
+                            helperText={setting?.masked_value ? `Current: ${setting.masked_value}` : undefined}
+                        />
                     </>
                 ) : (
                     <>
@@ -388,12 +394,12 @@ function ProjectConfigsSection() {
 
     const cards = (category: ProjectConfig['category']) => settings.filter(setting => setting.category === category);
     const settingSummary = (setting: ProjectConfig): string => {
-        if (setting.category === 'secrets') return setting.masked_value ? '•••••••• (secret)' : 'No value';
+        if (setting.category === 'secrets') return setting.masked_value ? `Secret · ${setting.masked_value}` : 'Secret · not set';
         if (setting.category === 'variables') return `${String(setting.json_value?.type)} · ${JSON.stringify(setting.json_value?.value)}`;
         if (setting.category === 'datashape') {
             return `${Array.isArray(setting.json_value?.features) ? `${setting.json_value.features.length} features` : 'No features'} · ${String(setting.json_value?.source_format || 'unknown format')}`;
         }
-        return `${setting.endpoint_type} · ${setting.url || 'no url'} · ${setting.masked_value ? '•••••••• (key)' : 'no key'}`;
+        return `${setting.endpoint_type} · ${setting.url || 'no url'} · ${setting.masked_value ? `key ${setting.masked_value}` : 'no key'}`;
     };
     const renderSetting = (setting: ProjectConfig) => (
         <AppCard
