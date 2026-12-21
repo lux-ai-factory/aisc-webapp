@@ -73,7 +73,7 @@ beforeEach(() => {
     ]);
     route((url) => url.endsWith('/questionnaires/default'), {
         id: 'annex-iv-default',
-        name: 'Annex IV default',
+        name: 'EU AI Act - Annex IV default',
         description: '',
         version: 1,
         definition: {
@@ -263,7 +263,8 @@ describe('QualificationPage', () => {
     it('lists the service-owned built-in default in the split pane', async () => {
         await renderPage();
         await openQuestionnairesPane();
-        expect(bodyText()).toContain('Annex IV default');
+        expect(bodyText()).toContain('EU AI Act - Annex IV default');
+        expect(bodyText()).toContain('EU AI Act Annex IV');
         expect(bodyText()).toContain('2 questions');
         expect(bodyText()).toContain('v1');
     });
@@ -657,7 +658,7 @@ describe('QualificationPage', () => {
         route((url) => url.includes('/projects/p1/questionnaire'), { questionnaire_id: 'q1' });
         route((url) => url.endsWith('/projects/p1/qualification'), []);
         route((url) => url.endsWith('/questionnaires/default'), {
-            id: 'annex-iv-default', name: 'Annex IV default', description: '', version: 1,
+            id: 'annex-iv-default', name: 'EU AI Act - Annex IV default', description: '', version: 1,
             definition: { blocks: [], questions: [] },
         });
         routes.push({
@@ -807,7 +808,7 @@ describe('QualificationPage', () => {
     it('copies the built-in questionnaire into the project when it is edited', async () => {
         routes.unshift({
             match: (url, init) => init?.method === 'POST' && url.endsWith('/questionnaires/projects/p1'),
-            payload: { pid: 'copy1', name: 'Annex IV default', definition: { blocks: [] } },
+            payload: { pid: 'copy1', name: 'EU AI Act - Annex IV default', definition: { blocks: [] } },
         });
         await renderPage();
         await openQuestionnairesPane();
@@ -815,7 +816,7 @@ describe('QualificationPage', () => {
         const calls = (globalThis.fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls;
         const post = calls.find(([url, init]) => init?.method === 'POST' && url.endsWith('/questionnaires/projects/p1'));
         expect(post).toBeTruthy();
-        expect(bodyText()).toContain('Edit definition — Annex IV default');
+        expect(bodyText()).toContain('Edit definition — EU AI Act - Annex IV default');
     });
 
     it('shows the AI card summary and opens the card viewer from it', async () => {
@@ -848,7 +849,7 @@ describe('QualificationPage', () => {
         );
         route((url) => url.endsWith('/questionnaires/default'), {
             id: 'annex-iv-default',
-            name: 'Annex IV default',
+            name: 'EU AI Act - Annex IV default',
             description: '',
             version: 1,
             definition: { blocks: [], questions: [] },
@@ -899,7 +900,7 @@ describe('QualificationPage', () => {
             [latestCard, olderCard],
         );
         route((url) => url.endsWith('/questionnaires/default'), {
-            id: 'annex-iv-default', name: 'Annex IV default', description: '', version: 1,
+            id: 'annex-iv-default', name: 'EU AI Act - Annex IV default', description: '', version: 1,
             definition: { blocks: [], questions: [] },
         });
         route((url) => url.endsWith('/qualification/vocabularies'), {});

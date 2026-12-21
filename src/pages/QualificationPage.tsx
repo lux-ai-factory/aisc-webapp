@@ -1045,7 +1045,7 @@ export default function QualificationPage() {
                       id: builtIn.id,
                       name: builtIn.name,
                       definition: builtIn.definition,
-                      sub: `${builtInQuestions} questions · config v${builtIn.version}`,
+                      sub: `EU AI Act Annex IV · ${builtInQuestions} questions · config v${builtIn.version}`,
                       badge: 'built-in',
                       versionPid: null as string | null,
                       isBuiltIn: true,
@@ -1730,6 +1730,14 @@ export default function QualificationPage() {
                                         label={selCard.isBuiltIn ? 'built-in' : 'project'}
                                         size="small"
                                         variant="outlined"
+                                    />
+                                )}
+                                {selCard && selCard.isBuiltIn && (
+                                    <Chip
+                                        label="EU AI Act Annex IV"
+                                        size="small"
+                                        variant="outlined"
+                                        color="info"
                                     />
                                 )}
                                 {selCard && statusLabel && (

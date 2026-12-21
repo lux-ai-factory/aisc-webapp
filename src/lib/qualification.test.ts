@@ -109,7 +109,7 @@ describe('qualification api', () => {
 
     it('reads the service-owned default', async () => {
         const fetch = mockFetchOnce({
-            id: 'annex-iv-default', name: 'Annex IV default', description: '',
+            id: 'annex-iv-default', name: 'EU AI Act - Annex IV default', description: '',
             version: 1, definition: {},
         });
         const out = await getDefaultQuestionnaire();
