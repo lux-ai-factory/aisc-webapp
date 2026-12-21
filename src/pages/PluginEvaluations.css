@@ -18,9 +18,6 @@
     font-size: 1.1rem;
 }
 
-.eval-grid:hover .gradient-card {
-    opacity: 0.82;
-}
 .eval-card {
     min-width: 250px;
     height: 100%;
