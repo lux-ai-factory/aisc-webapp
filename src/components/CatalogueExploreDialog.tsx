@@ -93,11 +93,7 @@ function ControlCard({
             theme="catalogue"
             active={installed}
             onClick={installed ? onUninstall : onInstall}
-            header={
-                <Typography variant="subtitle1" fontWeight={600}>
-                    {item.title}
-                </Typography>
-            }
+            title={item.title}
             footer={
                 <>
                     {chips.slice(0, 4).map((chip) => (
@@ -130,16 +126,10 @@ function PluginCard({
             theme="catalogue"
             active={installed}
             onClick={installed ? onUninstall : onInstall}
-            header={
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Icon sx={{ color: 'primary.main', flexShrink: 0 }}>
-                        {item.display_icon || 'extension'}
-                    </Icon>
-                    <Typography variant="subtitle1" fontWeight={600} sx={{ minWidth: 0 }}>
-                        {item.display_name || item.plugin_name || item.package_name}
-                    </Typography>
-                </Box>
-            }
+            icon={<Icon sx={{ color: 'primary.main', flexShrink: 0 }}>
+                {item.display_icon || 'extension'}
+            </Icon>}
+            title={item.display_name || item.plugin_name || item.package_name}
             footer={
                 <>
                     {item.plugin_name && (
