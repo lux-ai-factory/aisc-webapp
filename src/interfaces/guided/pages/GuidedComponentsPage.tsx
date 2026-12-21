@@ -6,12 +6,14 @@ import {
     createComponent,
     createProjectConfig,
     deleteComponent,
+    deriveFeaturesFromDataset,
     getAdapters,
     getAISystem,
     getProjectConfigs,
     getProjectEndpoints,
     updateComponent,
     updateProjectConfig,
+    uploadComponentFile,
     type AdapterOption,
 } from '../../../api/api';
 import {
@@ -21,7 +23,7 @@ import {
     type CardComponentLink,
     type Qualification,
 } from '../../../lib/qualification';
-import type { AIComponent, ProjectConfig } from '../../../models/models';
+import type { AIComponent, AIComponentType, ProjectConfig } from '../../../models/models';
 import './GuidedComponentsPage.css';
 
 const ASSISTANT_KEY = 'ai_assistant';
@@ -31,18 +33,99 @@ const LLM_PROTOCOL = 'openai-chat';
 const FALLBACK_ADAPTERS: AdapterOption[] = [
     { id: 'openai', label: 'OpenAI-compatible / LLM', speaks: 'openai-chat', serves: ['openai-chat'], source: 'builtin', inputs: [] },
     { id: 'a2a', label: 'Agent (A2A)', speaks: 'agent', serves: ['openai-chat'], source: 'builtin', inputs: [] },
+    { id: 'oip', label: 'Model API (OIP)', speaks: 'oip-v2', serves: ['openai-chat'], source: 'builtin', inputs: [] },
     { id: 'rest', label: 'REST', speaks: 'rest', serves: ['openai-chat', 'agent'], source: 'builtin', inputs: [] },
-    { id: 'oip', label: 'OpenAI-compatible (OIP)', speaks: 'openai-chat', serves: [], source: 'builtin', inputs: [] },
 ];
 
 const ADAPTER_LABELS: Record<string, string> = {
     openai: 'OpenAI-compatible / LLM',
     a2a: 'Agent (A2A)',
+    oip: 'Model API (OIP)',
     rest: 'REST',
-    oip: 'OpenAI-compatible (OIP)',
 };
 
 type ConnectionScope = 'assessed' | 'configurator' | 'test_tool';
+type ComponentKind =
+    | 'dataset'
+    | 'model'
+    | 'datashape'
+    | 'llm'
+    | 'agent'
+    | 'model_api'
+    | 'rest'
+    | 'custom';
+
+const COMPONENT_TYPE_OPTIONS: { value: ComponentKind; label: string }[] = [
+    { value: 'dataset', label: 'Dataset' },
+    { value: 'model', label: 'Model' },
+    { value: 'datashape', label: 'DataShape (from a dataset)' },
+    { value: 'llm', label: 'LLM / chat endpoint' },
+    { value: 'agent', label: 'Agent (A2A)' },
+    { value: 'model_api', label: 'Model API (OIP)' },
+    { value: 'rest', label: 'REST API' },
+    { value: 'custom', label: 'Custom adapter…' },
+];
+
+const STANDARD_ENDPOINTS: Partial<
+    Record<ComponentKind, { adapter: string; protocol: string; preset?: string }>
+> = {
+    llm: { adapter: 'openai', protocol: 'openai-chat', preset: 'llm' },
+    agent: { adapter: 'a2a', protocol: 'agent', preset: 'agent' },
+    // Current backends removed the `model-api` preset (ADR 0011), so OIP is
+    // created from its adapter + spoken protocol without a preset override.
+    model_api: { adapter: 'oip', protocol: 'oip-v2' },
+    rest: { adapter: 'rest', protocol: 'rest' },
+};
+
+function isEndpointKind(kind: ComponentKind): boolean {
+    return (
+        kind === 'llm' ||
+        kind === 'agent' ||
+        kind === 'model_api' ||
+        kind === 'rest' ||
+        kind === 'custom'
+    );
+}
+
+function fallbackProtocol(adapterId: string): string {
+    switch (adapterId) {
+        case 'openai':
+            return 'openai-chat';
+        case 'a2a':
+            return 'agent';
+        case 'oip':
+            return 'oip-v2';
+        case 'rest':
+            return 'rest';
+        default:
+            return '';
+    }
+}
+
+function defaultKindForCard(link: CardComponentLink): ComponentKind {
+    const type = (link.component_type || '').toLowerCase();
+    if (type.includes('llm') || type === 'endpoint') return 'llm';
+    if (type === 'model') return 'model';
+    if (type === 'datashape' || type === 'data_shape') return 'datashape';
+    return 'dataset';
+}
+
+/** The file extension of a URL's path, lowercased, when it has one. */
+function formatFromUrl(value: string): string {
+    const url = value.trim();
+    if (!url) return '';
+    let path = url;
+    try {
+        path = new URL(url).pathname;
+    } catch {
+        path = url.split(/[?#]/, 1)[0];
+    }
+    const name = path.replace(/\/+$/, '').split('/').pop() || '';
+    const dot = name.lastIndexOf('.');
+    if (dot < 0) return '';
+    const ext = name.slice(dot + 1).toLowerCase();
+    return /^[a-z0-9]{1,32}$/.test(ext) ? ext : '';
+}
 
 interface ConnectionForm {
     mode: 'create' | 'edit';
@@ -50,13 +133,23 @@ interface ConnectionForm {
     title: string;
     linkKey?: string;
     componentPid?: string;
+    componentType?: AIComponentType;
     name: string;
+    kind: ComponentKind;
     url: string;
     model: string;
     secret: string;
     adapterId: string;
     configJson: string;
     hasSecret?: boolean;
+    sourceKind: 'upload' | 'url';
+    file: File | null;
+    format?: string;
+    originalSource?: string;
+    sourceDatasetPid: string;
+    derivedFeatures: unknown[] | null;
+    deriveError: string | null;
+    deriving: boolean;
 }
 
 interface PendingDelete {
@@ -82,6 +175,50 @@ function configWithoutModel(c: AIComponent, adapterId: string, adapters: Adapter
     return JSON.stringify(config, null, 2);
 }
 
+function endpointSelection(
+    form: ConnectionForm,
+    adapters: AdapterOption[],
+): { adapterId: string; protocol: string; preset?: string } {
+    if (form.scope !== 'assessed') {
+        return {
+            adapterId: LLM_ADAPTER,
+            protocol: adapters.find((a) => a.id === LLM_ADAPTER)?.speaks || LLM_PROTOCOL,
+            preset: 'llm',
+        };
+    }
+    if (form.mode === 'create') {
+        if (form.kind === 'custom') {
+            const adapterId = form.adapterId.trim();
+            return {
+                adapterId,
+                protocol:
+                    adapters.find((a) => a.id === adapterId)?.speaks ||
+                    fallbackProtocol(adapterId),
+            };
+        }
+        const standard = STANDARD_ENDPOINTS[form.kind];
+        if (!standard) {
+            return { adapterId: form.adapterId, protocol: LLM_PROTOCOL };
+        }
+        return {
+            adapterId: standard.adapter,
+            protocol:
+                adapters.find((a) => a.id === standard.adapter)?.speaks ||
+                standard.protocol,
+            preset: standard.preset,
+        };
+    }
+    const adapterId = form.adapterId.trim() || LLM_ADAPTER;
+    const protocol =
+        adapters.find((a) => a.id === adapterId)?.speaks || fallbackProtocol(adapterId);
+    return {
+        adapterId,
+        protocol,
+        preset:
+            adapterId === LLM_ADAPTER && protocol === LLM_PROTOCOL ? 'llm' : undefined,
+    };
+}
+
 /** Guided Components & connections page (pilot-style assessed / configurator / test tools). */
 export default function GuidedComponentsPage() {
     const { projectUUID: pid } = useProject();
@@ -104,8 +241,10 @@ export default function GuidedComponentsPage() {
 
     const load = useCallback(async (opts?: { silent?: boolean }) => {
         if (!pid) return;
-        if (!opts?.silent) setLoading(true);
-        setError(null);
+        if (!opts?.silent) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const [quals, system, eps, cfgs, adapterCatalogue] = await Promise.all([
                 listQualifications(pid),
@@ -163,6 +302,7 @@ export default function GuidedComponentsPage() {
         [links],
     );
     const otherSystemComponents = systemComponents.filter((c) => !linkedPids.has(c.pid));
+    const datasetOptions = systemComponents.filter((c) => c.component_type === 'dataset');
 
     const adapterLabel = (id: string | undefined) => {
         const found = adapterList.find((a) => a.id === id);
@@ -170,9 +310,32 @@ export default function GuidedComponentsPage() {
     };
 
     const summary = (c: AIComponent, includeName = false) => {
+        const name = includeName ? c.name : null;
+        if (c.component_type === 'dataset' || c.component_type === 'model') {
+            const label = c.component_type === 'dataset' ? 'Dataset' : 'Model';
+            const format = c.format || '';
+            const sourceUrl =
+                typeof c.source_config?.url === 'string'
+                    ? c.source_config.url
+                    : c.url || '';
+            const source =
+                c.source && c.source !== 'upload'
+                    ? `URL ${sourceUrl}`.trim()
+                    : c.data || c.source === 'upload'
+                      ? 'Uploaded'
+                      : 'no source';
+            return [name, label, format, source].filter(Boolean).join(' · ');
+        }
+        if (c.component_type === 'datashape') {
+            const source = c.source_dataset_pid
+                ? systemComponents.find((d) => d.pid === c.source_dataset_pid)?.name ||
+                  c.source_dataset_pid
+                : 'no dataset';
+            return [name, 'DataShape', `from ${source}`].filter(Boolean).join(' · ');
+        }
         const model = typeof c.adapter_config?.model === 'string' ? c.adapter_config.model : '';
         const parts = [
-            includeName ? c.name : null,
+            name,
             adapterLabel(c.adapter),
             c.url || 'no endpoint',
             model ? `model ${model}` : null,
@@ -199,17 +362,28 @@ export default function GuidedComponentsPage() {
 
     const openCreateForCard = (link: CardComponentLink) => {
         setFormError(null);
+        const kind = defaultKindForCard(link);
+        const standard = STANDARD_ENDPOINTS[kind];
         setForm({
             mode: 'create',
             scope: 'assessed',
             title: `Create connection · ${link.name || link.component_key}`,
             linkKey: link.component_key,
             name: link.name || link.component_key,
+            kind,
             url: '',
             model: '',
             secret: '',
-            adapterId: LLM_ADAPTER,
+            adapterId:
+                standard?.adapter ??
+                (kind === 'custom' ? adapterList[0]?.id || LLM_ADAPTER : LLM_ADAPTER),
             configJson: '{}',
+            sourceKind: 'upload',
+            file: null,
+            sourceDatasetPid: '',
+            derivedFeatures: null,
+            deriveError: null,
+            deriving: false,
         });
     };
 
@@ -219,24 +393,61 @@ export default function GuidedComponentsPage() {
         linkKey?: string,
     ) => {
         setFormError(null);
+        const isEndpoint = component.component_type === 'endpoint';
         const adapterId = component.adapter || LLM_ADAPTER;
         const model =
             typeof component.adapter_config?.model === 'string'
                 ? component.adapter_config.model
                 : '';
+        let kind: ComponentKind;
+        if (!isEndpoint) {
+            kind = component.component_type as ComponentKind;
+        } else if (adapterId === 'openai' && (component.protocol || LLM_PROTOCOL) === LLM_PROTOCOL) {
+            kind = 'llm';
+        } else if (adapterId === 'a2a') {
+            kind = 'agent';
+        } else if (adapterId === 'oip') {
+            kind = 'model_api';
+        } else if (adapterId === 'rest') {
+            kind = 'rest';
+        } else {
+            kind = 'custom';
+        }
+        const sourceUrl =
+            typeof component.source_config?.url === 'string'
+                ? component.source_config.url
+                : component.url ?? '';
         setForm({
             mode: 'edit',
             scope,
-            title: scope === 'assessed' ? `Edit connection · ${component.name}` : `Edit ${scope === 'configurator' ? 'configurator LLM' : 'test tool LLM'}`,
+            title:
+                scope === 'assessed'
+                    ? `Edit connection · ${component.name}`
+                    : `Edit ${scope === 'configurator' ? 'configurator LLM' : 'test tool LLM'}`,
             linkKey,
             componentPid: component.pid,
+            componentType: component.component_type,
             name: component.name,
-            url: component.url ?? '',
+            kind,
+            url: sourceUrl,
             model,
             secret: '',
             adapterId: scope === 'assessed' ? adapterId : LLM_ADAPTER,
-            configJson: configWithoutModel(component, scope === 'assessed' ? adapterId : LLM_ADAPTER, adapterList),
+            configJson: configWithoutModel(
+                component,
+                scope === 'assessed' ? adapterId : LLM_ADAPTER,
+                adapterList,
+            ),
             hasSecret: Boolean(component.has_secret),
+            sourceKind:
+                isEndpoint || !component.source || component.source === 'upload' ? 'upload' : 'url',
+            file: null,
+            format: component.format ?? '',
+            originalSource: component.source ?? 'upload',
+            sourceDatasetPid: component.source_dataset_pid ?? '',
+            derivedFeatures: null,
+            deriveError: null,
+            deriving: false,
         });
     };
 
@@ -247,79 +458,219 @@ export default function GuidedComponentsPage() {
             scope,
             title: scope === 'configurator' ? 'Add configurator LLM' : 'Add test tool LLM',
             name: '',
+            kind: 'llm',
             url: '',
             model: '',
             secret: '',
             adapterId: LLM_ADAPTER,
             configJson: '{}',
+            sourceKind: 'upload',
+            file: null,
+            sourceDatasetPid: '',
+            derivedFeatures: null,
+            deriveError: null,
+            deriving: false,
         });
     };
 
-    const formAdapter = form
-        ? adapterList.find((a) => a.id === form.adapterId) ?? null
-        : null;
-    const formProtocol =
-        formAdapter?.speaks || (form?.adapterId === LLM_ADAPTER ? LLM_PROTOCOL : '');
+    const formEndpoint = form ? endpointSelection(form, adapterList) : null;
     const supportsModel = Boolean(
         form &&
-            (form.scope !== 'assessed' ||
-                form.adapterId === 'openai' ||
-                form.adapterId === 'oip' ||
-                formProtocol === 'openai-chat'),
+            (form.scope !== 'assessed' || isEndpointKind(form.kind)) &&
+            formEndpoint &&
+            (formEndpoint.adapterId === 'openai' ||
+                formEndpoint.adapterId === 'oip' ||
+                formEndpoint.protocol === 'openai-chat'),
     );
 
     const updateForm = (patch: Partial<ConnectionForm>) => {
         setForm((prev) => (prev ? { ...prev, ...patch } : prev));
     };
 
+    const changeKind = (kind: ComponentKind) => {
+        setForm((prev) => {
+            if (!prev) return prev;
+            const prevEndpoint = isEndpointKind(prev.kind);
+            const nextEndpoint = isEndpointKind(kind);
+            const standard = STANDARD_ENDPOINTS[kind];
+            const adapterId =
+                standard?.adapter ??
+                (kind === 'custom'
+                    ? prev.adapterId || adapterList[0]?.id || LLM_ADAPTER
+                    : prev.adapterId);
+            return {
+                ...prev,
+                kind,
+                adapterId,
+                url: prevEndpoint === nextEndpoint ? prev.url : '',
+                model: nextEndpoint ? prev.model : '',
+                secret: nextEndpoint ? prev.secret : '',
+                configJson: nextEndpoint ? prev.configJson : '{}',
+                sourceKind: nextEndpoint ? 'upload' : prev.sourceKind,
+                file: null,
+                derivedFeatures: null,
+                deriveError: null,
+                deriving: false,
+            };
+        });
+    };
+
+    const deriveForDataset = async (sourceDatasetPid: string) => {
+        if (!pid) return;
+        updateForm({
+            sourceDatasetPid,
+            derivedFeatures: null,
+            deriveError: null,
+            deriving: true,
+        });
+        try {
+            const result = await deriveFeaturesFromDataset(pid, sourceDatasetPid);
+            const features = Array.isArray(result?.features) ? result.features : [];
+            setForm((prev) =>
+                prev && prev.sourceDatasetPid === sourceDatasetPid
+                    ? { ...prev, derivedFeatures: features, deriveError: null, deriving: false }
+                    : prev,
+            );
+        } catch (e) {
+            setForm((prev) =>
+                prev && prev.sourceDatasetPid === sourceDatasetPid
+                    ? {
+                          ...prev,
+                          derivedFeatures: null,
+                          deriveError:
+                              e instanceof Error
+                                  ? e.message
+                                  : 'Could not derive the data shape.',
+                          deriving: false,
+                      }
+                    : prev,
+            );
+        }
+    };
+
     const submitConnection = async () => {
         if (!form || !pid) return;
         const name = form.name.trim();
-        const url = form.url.trim();
-        if (!name || !url) {
-            setFormError('Name and base URL are required.');
+        if (!name) {
+            setFormError('Name is required.');
             return;
         }
-        let config: Record<string, unknown> = {};
-        try {
-            const parsed = form.configJson.trim() ? JSON.parse(form.configJson) : {};
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                throw new Error('not an object');
-            }
-            config = parsed as Record<string, unknown>;
-        } catch {
-            setFormError('Adapter config must be a JSON object.');
-            return;
-        }
-        const adapterId = form.scope === 'assessed' ? form.adapterId : LLM_ADAPTER;
-        const adapter = adapterList.find((a) => a.id === adapterId);
-        const protocol = adapter?.speaks || (adapterId === LLM_ADAPTER ? LLM_PROTOCOL : '');
-        const adapterSupportsModel =
-            adapterId === 'openai' || adapterId === 'oip' || protocol === 'openai-chat';
-        if (adapterSupportsModel) {
-            if (form.model.trim()) config.model = form.model.trim();
-            else delete config.model;
-        }
-        const payload: Record<string, unknown> = {
-            name,
-            component_type: 'endpoint',
-            source: 'url',
-            source_config: { url },
-            url,
-            protocol,
-            adapter: adapterId,
-            adapter_config: config,
-        };
-        if (adapterId === 'openai' && protocol === 'openai-chat') payload.preset = 'llm';
-        if (form.mode === 'create') payload.scope = form.scope;
-        if (form.secret) payload.secret = form.secret;
-
         setSaving(true);
         setFormError(null);
         setError(null);
         try {
             if (form.mode === 'create') {
+                let payload: Record<string, unknown>;
+                let uploadFile: File | null = null;
+
+                if (form.scope === 'assessed' && form.kind === 'datashape') {
+                    if (!form.sourceDatasetPid) {
+                        throw new Error('Choose a source dataset.');
+                    }
+                    let features = form.derivedFeatures;
+                    if (!features) {
+                        try {
+                            const result = await deriveFeaturesFromDataset(
+                                pid,
+                                form.sourceDatasetPid,
+                            );
+                            features = Array.isArray(result?.features) ? result.features : [];
+                        } catch (e) {
+                            throw new Error(
+                                e instanceof Error
+                                    ? `Could not derive features: ${e.message}`
+                                    : 'Could not derive features from the source dataset.',
+                            );
+                        }
+                    }
+                    payload = {
+                        name,
+                        component_type: 'datashape',
+                        source_dataset_pid: form.sourceDatasetPid,
+                        json_value: { features },
+                        scope: 'assessed',
+                    };
+                } else if (
+                    form.scope === 'assessed' &&
+                    (form.kind === 'dataset' || form.kind === 'model')
+                ) {
+                    if (form.sourceKind === 'url') {
+                        const url = form.url.trim();
+                        if (!url) throw new Error('A URL is required.');
+                        const format = formatFromUrl(url);
+                        payload = {
+                            name,
+                            component_type: form.kind,
+                            source: 'url',
+                            source_config: { url },
+                            ...(format ? { format } : {}),
+                            scope: 'assessed',
+                        };
+                    } else {
+                        if (!form.file) throw new Error('Choose a file to upload.');
+                        uploadFile = form.file;
+                        payload = {
+                            name,
+                            component_type: form.kind,
+                            source: 'upload',
+                            scope: 'assessed',
+                        };
+                    }
+                } else {
+                    const url = form.url.trim();
+                    if (!url) throw new Error('A base URL is required.');
+                    let config: Record<string, unknown> = {};
+                    try {
+                        const parsed = form.configJson.trim() ? JSON.parse(form.configJson) : {};
+                        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                            throw new Error('not an object');
+                        }
+                        config = parsed as Record<string, unknown>;
+                    } catch {
+                        throw new Error('Adapter config must be a JSON object.');
+                    }
+                    const selection = endpointSelection(form, adapterList);
+                    if (!selection.adapterId) throw new Error('Choose an adapter.');
+                    const adapterSupportsModel =
+                        selection.adapterId === 'openai' ||
+                        selection.adapterId === 'oip' ||
+                        selection.protocol === 'openai-chat';
+                    if (adapterSupportsModel) {
+                        if (form.model.trim()) config.model = form.model.trim();
+                        else delete config.model;
+                    }
+                    payload = {
+                        name,
+                        component_type: 'endpoint',
+                        source: 'url',
+                        source_config: { url },
+                        url,
+                        protocol: selection.protocol,
+                        adapter: selection.adapterId,
+                        adapter_config: config,
+                        ...(selection.preset ? { preset: selection.preset } : {}),
+                        scope: form.scope,
+                    };
+                    if (form.secret) payload.secret = form.secret;
+                }
+
                 const created = await createComponent(pid, payload);
+                if (uploadFile) {
+                    try {
+                        await uploadComponentFile(created.pid, uploadFile);
+                    } catch (uploadError) {
+                        setError(
+                            `Connection “${name}” was created, but the file upload failed: ${
+                                uploadError instanceof Error
+                                    ? uploadError.message
+                                    : 'unknown upload error'
+                            }`,
+                        );
+                        setForm(null);
+                        await load({ silent: true });
+                        return;
+                    }
+                }
                 if (form.scope === 'assessed' && form.linkKey && qualification) {
                     await linkCardComponent(pid, qualification.pid, form.linkKey, created.pid);
                 }
@@ -334,7 +685,84 @@ export default function GuidedComponentsPage() {
                           : 'Test tool LLM added.',
                 );
             } else {
-                const updated = await updateComponent(form.componentPid!, payload);
+                const componentType = form.componentType ?? form.kind;
+                let updated: AIComponent;
+                let uploadFile: File | null = null;
+                if (componentType === 'datashape') {
+                    updated = await updateComponent(form.componentPid!, { name });
+                } else if (componentType === 'dataset' || componentType === 'model') {
+                    if (form.sourceKind === 'url') {
+                        const url = form.url.trim();
+                        if (!url) throw new Error('A URL is required.');
+                        const format = formatFromUrl(url);
+                        updated = await updateComponent(form.componentPid!, {
+                            name,
+                            source: 'url',
+                            source_config: { url },
+                            ...(format ? { format } : {}),
+                        });
+                    } else {
+                        if (form.originalSource !== 'upload' && !form.file) {
+                            throw new Error('Choose a file to upload.');
+                        }
+                        uploadFile = form.file;
+                        updated = await updateComponent(form.componentPid!, {
+                            name,
+                            source: 'upload',
+                        });
+                    }
+                } else {
+                    const url = form.url.trim();
+                    if (!url) throw new Error('A base URL is required.');
+                    let config: Record<string, unknown> = {};
+                    try {
+                        const parsed = form.configJson.trim() ? JSON.parse(form.configJson) : {};
+                        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                            throw new Error('not an object');
+                        }
+                        config = parsed as Record<string, unknown>;
+                    } catch {
+                        throw new Error('Adapter config must be a JSON object.');
+                    }
+                    const selection = endpointSelection(form, adapterList);
+                    if (!selection.adapterId) throw new Error('Choose an adapter.');
+                    const adapterSupportsModel =
+                        selection.adapterId === 'openai' ||
+                        selection.adapterId === 'oip' ||
+                        selection.protocol === 'openai-chat';
+                    if (adapterSupportsModel) {
+                        if (form.model.trim()) config.model = form.model.trim();
+                        else delete config.model;
+                    }
+                    updated = await updateComponent(form.componentPid!, {
+                        name,
+                        component_type: 'endpoint',
+                        source: 'url',
+                        source_config: { url },
+                        url,
+                        protocol: selection.protocol,
+                        adapter: selection.adapterId,
+                        adapter_config: config,
+                        ...(selection.preset ? { preset: selection.preset } : {}),
+                        ...(form.secret ? { secret: form.secret } : {}),
+                    });
+                }
+                if (uploadFile) {
+                    try {
+                        await uploadComponentFile(form.componentPid!, uploadFile);
+                    } catch (uploadError) {
+                        setError(
+                            `Connection “${name}” was saved, but the file upload failed: ${
+                                uploadError instanceof Error
+                                    ? uploadError.message
+                                    : 'unknown upload error'
+                            }`,
+                        );
+                        setForm(null);
+                        await load({ silent: true });
+                        return;
+                    }
+                }
                 if (form.scope === 'assessed' && form.linkKey && qualification) {
                     await linkCardComponent(pid, qualification.pid, form.linkKey, updated.pid);
                 }
@@ -411,6 +839,19 @@ export default function GuidedComponentsPage() {
                 ? 'Add configurator LLM'
                 : 'Add test tool LLM'
         : 'Save';
+
+    const showEndpointFields =
+        form !== null && (form.scope !== 'assessed' || isEndpointKind(form.kind));
+    const selectedDataset = form?.sourceDatasetPid
+        ? systemComponents.find((c) => c.pid === form.sourceDatasetPid)
+        : undefined;
+    const cannotSubmit = Boolean(
+        saving ||
+            (form?.scope === 'assessed' &&
+                form.mode === 'create' &&
+                form.kind === 'datashape' &&
+                (datasetOptions.length === 0 || !form.sourceDatasetPid)),
+    );
 
     return (
         <div className="guided-components-page" data-testid="guided-components-page">
@@ -749,7 +1190,7 @@ export default function GuidedComponentsPage() {
                         <button
                             type="button"
                             className="guided-components-btn guided-components-btn--primary"
-                            disabled={saving}
+                            disabled={cannotSubmit}
                             onClick={() => void submitConnection()}
                         >
                             {saving ? 'Saving…' : submitLabel}
@@ -772,65 +1213,228 @@ export default function GuidedComponentsPage() {
                                 onChange={(e) => updateForm({ name: e.target.value })}
                             />
                         </label>
-                        {form.scope === 'assessed' && (
+
+                        {form.scope === 'assessed' && form.mode === 'create' && (
                             <label className="guided-components-field">
-                                <span>Adapter</span>
+                                <span>Component type</span>
                                 <select
-                                    aria-label="Adapter"
-                                    value={form.adapterId}
-                                    onChange={(e) => updateForm({ adapterId: e.target.value })}
+                                    aria-label="Component type"
+                                    value={form.kind}
+                                    onChange={(e) => changeKind(e.target.value as ComponentKind)}
                                 >
-                                    {adapterList.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.label || a.id} ({a.id})
+                                    {COMPONENT_TYPE_OPTIONS.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
                                         </option>
                                     ))}
                                 </select>
                             </label>
                         )}
-                        <label className="guided-components-field">
-                            <span>Base URL</span>
-                            <input
-                                aria-label="Base URL"
-                                value={form.url}
-                                placeholder="https://api.openai.com/v1"
-                                onChange={(e) => updateForm({ url: e.target.value })}
-                            />
-                        </label>
-                        {supportsModel && (
-                            <label className="guided-components-field">
-                                <span>Model</span>
-                                <input
-                                    aria-label="Model"
-                                    value={form.model}
-                                    placeholder="e.g. gpt-4o-mini"
-                                    onChange={(e) => updateForm({ model: e.target.value })}
-                                />
-                            </label>
+
+                        {showEndpointFields && (
+                            <>
+                                {form.scope === 'assessed' &&
+                                    (form.mode === 'edit' || form.kind === 'custom') && (
+                                        <label className="guided-components-field">
+                                            <span>Adapter</span>
+                                            <select
+                                                aria-label="Adapter"
+                                                value={form.adapterId}
+                                                onChange={(e) =>
+                                                    updateForm({ adapterId: e.target.value })
+                                                }
+                                            >
+                                                {adapterList.map((a) => (
+                                                    <option key={a.id} value={a.id}>
+                                                        {a.label || a.id} ({a.id})
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                    )}
+                                <label className="guided-components-field">
+                                    <span>Base URL</span>
+                                    <input
+                                        aria-label="Base URL"
+                                        value={form.url}
+                                        placeholder="https://api.openai.com/v1"
+                                        onChange={(e) => updateForm({ url: e.target.value })}
+                                    />
+                                </label>
+                                {supportsModel && (
+                                    <label className="guided-components-field">
+                                        <span>Model</span>
+                                        <input
+                                            aria-label="Model"
+                                            value={form.model}
+                                            placeholder="e.g. gpt-4o-mini"
+                                            onChange={(e) => updateForm({ model: e.target.value })}
+                                        />
+                                    </label>
+                                )}
+                                <label className="guided-components-field">
+                                    <span>API key</span>
+                                    <input
+                                        aria-label="API key"
+                                        type="password"
+                                        value={form.secret}
+                                        placeholder={
+                                            form.hasSecret
+                                                ? 'Key set — leave blank to keep'
+                                                : 'Optional'
+                                        }
+                                        onChange={(e) => updateForm({ secret: e.target.value })}
+                                    />
+                                </label>
+                                {form.scope === 'assessed' && (
+                                    <label className="guided-components-field">
+                                        <span>Adapter config (JSON)</span>
+                                        <textarea
+                                            aria-label="Adapter config (JSON)"
+                                            rows={3}
+                                            value={form.configJson}
+                                            onChange={(e) =>
+                                                updateForm({ configJson: e.target.value })
+                                            }
+                                        />
+                                    </label>
+                                )}
+                            </>
                         )}
-                        <label className="guided-components-field">
-                            <span>API key</span>
-                            <input
-                                aria-label="API key"
-                                type="password"
-                                value={form.secret}
-                                placeholder={
-                                    form.hasSecret ? 'Key set — leave blank to keep' : 'Optional'
-                                }
-                                onChange={(e) => updateForm({ secret: e.target.value })}
-                            />
-                        </label>
-                        {form.scope === 'assessed' && (
-                            <label className="guided-components-field">
-                                <span>Adapter config (JSON)</span>
-                                <textarea
-                                    aria-label="Adapter config (JSON)"
-                                    rows={3}
-                                    value={form.configJson}
-                                    onChange={(e) => updateForm({ configJson: e.target.value })}
-                                />
-                            </label>
-                        )}
+
+                        {form.scope === 'assessed' &&
+                            !showEndpointFields &&
+                            (form.kind === 'dataset' || form.kind === 'model') && (
+                                <>
+                                    <label className="guided-components-field">
+                                        <span>Source</span>
+                                        <select
+                                            aria-label="Source"
+                                            value={form.sourceKind}
+                                            onChange={(e) =>
+                                                updateForm({
+                                                    sourceKind: e.target.value as
+                                                        | 'upload'
+                                                        | 'url',
+                                                    file: null,
+                                                })
+                                            }
+                                        >
+                                            <option value="upload">Upload file</option>
+                                            <option value="url">URL</option>
+                                        </select>
+                                    </label>
+                                    {form.sourceKind === 'upload' ? (
+                                        <label className="guided-components-field">
+                                            <span>File</span>
+                                            <input
+                                                aria-label="File"
+                                                type="file"
+                                                onChange={(e) =>
+                                                    updateForm({
+                                                        file: e.target.files?.[0] ?? null,
+                                                    })
+                                                }
+                                            />
+                                            {form.mode === 'edit' &&
+                                                form.originalSource === 'upload' && (
+                                                    <span className="guided-components-hint">
+                                                        Current file:
+                                                        {form.format
+                                                            ? ` ${form.format}`
+                                                            : ' uploaded'}
+                                                    </span>
+                                                )}
+                                        </label>
+                                    ) : (
+                                        <label className="guided-components-field">
+                                            <span>URL</span>
+                                            <input
+                                                aria-label="URL"
+                                                value={form.url}
+                                                placeholder="https://example.test/data.csv"
+                                                onChange={(e) => updateForm({ url: e.target.value })}
+                                            />
+                                            {formatFromUrl(form.url) && (
+                                                <span className="guided-components-hint">
+                                                    Detected format: {formatFromUrl(form.url)}
+                                                </span>
+                                            )}
+                                        </label>
+                                    )}
+                                </>
+                            )}
+
+                        {form.scope === 'assessed' &&
+                            !showEndpointFields &&
+                            form.kind === 'datashape' && (
+                                <>
+                                    {form.mode === 'create' ? (
+                                        <>
+                                            {datasetOptions.length === 0 ? (
+                                                <p
+                                                    className="guided-components-hint"
+                                                    data-testid="datashape-no-datasets"
+                                                >
+                                                    No dataset components in the system yet. Add a
+                                                    dataset first.
+                                                </p>
+                                            ) : (
+                                                <label className="guided-components-field">
+                                                    <span>Source dataset</span>
+                                                    <select
+                                                        aria-label="Source dataset"
+                                                        value={form.sourceDatasetPid}
+                                                        onChange={(e) =>
+                                                            void deriveForDataset(e.target.value)
+                                                        }
+                                                    >
+                                                        <option value="">
+                                                            Choose a dataset…
+                                                        </option>
+                                                        {datasetOptions.map((d) => (
+                                                            <option key={d.pid} value={d.pid}>
+                                                                {d.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                            )}
+                                            {form.deriving && (
+                                                <p className="guided-components-hint">
+                                                    Deriving features…
+                                                </p>
+                                            )}
+                                            {form.deriveError && (
+                                                <p
+                                                    className="guided-components-error"
+                                                    role="alert"
+                                                >
+                                                    {form.deriveError}
+                                                </p>
+                                            )}
+                                            {form.derivedFeatures && (
+                                                <p
+                                                    className="guided-components-hint"
+                                                    data-testid="datashape-derived-hint"
+                                                >
+                                                    Derived {form.derivedFeatures.length} feature
+                                                    {form.derivedFeatures.length === 1 ? '' : 's'} from{' '}
+                                                    {selectedDataset?.name || 'the dataset'}.
+                                                </p>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <p className="guided-components-hint">
+                                            Derived from{' '}
+                                            {selectedDataset?.name ||
+                                                form.sourceDatasetPid ||
+                                                'the source dataset'}
+                                            . Rename the connection without re-deriving.
+                                        </p>
+                                    )}
+                                </>
+                            )}
                     </div>
                 )}
             </AppDialog>

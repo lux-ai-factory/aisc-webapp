@@ -34,6 +34,8 @@ const adaptersCatalogue = {
                     { id: 'openai', label: 'OpenAI-compatible / LLM', kind: 'endpoint', roles: ['endpoint'], speaks: 'openai-chat', serves: ['openai-chat'], inputs: [] },
                     { id: 'rest', label: 'REST', kind: 'endpoint', roles: ['endpoint'], speaks: 'rest', serves: ['rest'], inputs: [] },
                     { id: 'a2a', label: 'Agent (A2A)', kind: 'endpoint', roles: ['endpoint'], speaks: 'agent', serves: ['openai-chat'], inputs: [] },
+                    { id: 'oip', label: 'Model API (OIP)', kind: 'endpoint', roles: ['endpoint'], speaks: 'oip-v2', serves: ['openai-chat'], inputs: [] },
+                    { id: 'plugin-chat', label: 'Plugin chat', kind: 'endpoint', roles: ['endpoint'], speaks: 'openai-chat', serves: ['openai-chat'], inputs: [] },
                 ],
             },
         },
@@ -67,6 +69,9 @@ interface Comp {
     secret_key?: string;
     source?: string;
     source_config?: Record<string, unknown>;
+    format?: string;
+    source_dataset_pid?: string | null;
+    json_value?: Record<string, unknown>;
 }
 interface Config {
     pid: string;
@@ -92,8 +97,15 @@ let links: Link[];
 let systemComponents: Comp[];
 let endpoints: Comp[];
 let configs: Config[];
-let calls: { url: string; method: string; body: Record<string, unknown> }[];
+let calls: {
+    url: string;
+    method: string;
+    body: Record<string, unknown>;
+    rawBody?: BodyInit | null;
+}[];
 let seq: number;
+let failUpload: boolean;
+let failDerive: boolean;
 
 function jsonBody(init?: RequestInit): Record<string, unknown> {
     return init?.body && typeof init.body === 'string'
@@ -131,7 +143,7 @@ function installFetch() {
         vi.fn().mockImplementation((url: string, init?: RequestInit) => {
             const method = init?.method ?? 'GET';
             const body = jsonBody(init);
-            calls.push({ url, method, body });
+            calls.push({ url, method, body, rawBody: init?.body ?? null });
             if (url.endsWith('/adapters')) return ok(adaptersCatalogue);
             if (url.endsWith('/projects/p1/qualification')) return ok([qualifying]);
             if (url.endsWith('/projects/p1/aisystem')) {
@@ -178,24 +190,34 @@ function installFetch() {
             if (url.endsWith('/card-components') && method === 'GET') {
                 return ok(links.map((l) => ({ ...l })));
             }
+            if (url.includes('/project/settings/p1/derive-features') && method === 'POST') {
+                if (failDerive) return ok({ detail: 'derive exploded' }, 500);
+                return ok({ features: [{ name: 'org_name', dtype: 'string' }, { name: 'country' }] });
+            }
             if (url.endsWith('/projects/p1/components') && method === 'POST') {
-                const adapterId = String(body.adapter ?? 'openai');
+                const type = String(body.component_type ?? 'endpoint');
+                const adapterId = type === 'endpoint' ? String(body.adapter ?? 'openai') : '';
                 const created: Comp = {
                     pid: `comp-${++seq}`,
                     name: String(body.name ?? ''),
                     description: '',
-                    component_type: String(body.component_type ?? 'endpoint'),
+                    component_type: type,
                     data: '',
                     file_size: null,
                     url: String(body.url ?? ''),
-                    protocol: String(body.protocol ?? ''),
+                    protocol: type === 'endpoint' ? String(body.protocol ?? '') : '',
                     adapter: adapterId,
                     adapter_config: (body.adapter_config as Record<string, unknown>) ?? {},
                     preset: String(body.preset ?? ''),
                     has_secret: Boolean(body.secret),
                     secret_key: body.secret ? `component:${seq}:key` : '',
-                    source: String(body.source ?? 'url'),
+                    source: String(body.source ?? (type === 'endpoint' ? 'url' : 'upload')),
                     source_config: (body.source_config as Record<string, unknown>) ?? {},
+                    format: body.format ? String(body.format) : undefined,
+                    source_dataset_pid: body.source_dataset_pid
+                        ? String(body.source_dataset_pid)
+                        : null,
+                    json_value: (body.json_value as Record<string, unknown>) ?? {},
                 };
                 if (body.scope === 'configurator' || body.scope === 'test_tool') {
                     endpoints = [...endpoints, created];
@@ -203,6 +225,22 @@ function installFetch() {
                     systemComponents = [...systemComponents, created];
                 }
                 return ok(created);
+            }
+            if (url.includes('/components/') && url.endsWith('/data') && method === 'PUT') {
+                const componentPid = url.split('/components/')[1].replace('/data', '');
+                const comp =
+                    systemComponents.find((c) => c.pid === componentPid) ??
+                    endpoints.find((c) => c.pid === componentPid);
+                if (!comp) return ok({ detail: 'no such component' }, 404);
+                if (failUpload) return ok({ detail: 'upload exploded' }, 500);
+                const form = init?.body as FormData;
+                const file = form.get('file') as File | null;
+                if (!file) return ok({ detail: 'Invalid file' }, 500);
+                comp.data = file.name;
+                comp.file_size = file.size;
+                const dot = file.name.lastIndexOf('.');
+                comp.format = dot >= 0 ? file.name.slice(dot + 1).toLowerCase() : '';
+                return ok({ file_name: file.name, file_size: file.size });
             }
             if (url.includes('/components/') && method === 'PATCH') {
                 const componentPid = url.split('/components/')[1];
@@ -214,6 +252,14 @@ function installFetch() {
                 if (body.url !== undefined) comp.url = String(body.url);
                 if (body.adapter !== undefined) comp.adapter = String(body.adapter);
                 if (body.protocol !== undefined) comp.protocol = String(body.protocol);
+                if (body.source !== undefined) comp.source = String(body.source);
+                if (body.source_config !== undefined) {
+                    comp.source_config = body.source_config as Record<string, unknown>;
+                }
+                if (body.format !== undefined) comp.format = String(body.format);
+                if (body.json_value !== undefined) {
+                    comp.json_value = body.json_value as Record<string, unknown>;
+                }
                 if (body.adapter_config !== undefined) {
                     comp.adapter_config = body.adapter_config as Record<string, unknown>;
                 }
@@ -246,6 +292,8 @@ let root: Root;
 
 beforeEach(() => {
     seq = 0;
+    failUpload = false;
+    failDerive = false;
     calls = [];
     links = [
         {
@@ -353,6 +401,25 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
     el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
     if (!(el instanceof HTMLSelectElement)) el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function setFileInput(el: HTMLInputElement, file: File) {
+    Object.defineProperty(el, 'files', { value: [file], configurable: true });
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function cardLink(key: string, name: string, componentType = 'other_data'): Link {
+    return {
+        component_key: key,
+        name,
+        component_type: componentType,
+        role: 'assessed',
+        engine_component_pid: '',
+        snapshot: {},
+        changed: false,
+        missing: true,
+        captured_at: '2026-01-01',
+    };
 }
 
 function dialog(title?: string): HTMLElement {
@@ -549,5 +616,423 @@ describe('GuidedComponentsPage', () => {
         expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/components/ep-tool'))).toBe(true);
         const deleteClear = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
         expect(deleteClear!.body).toEqual({ json_value: { type: 'string', value: '' } });
+    });
+
+    it('offers every component kind for assessed create and keeps configurator/test tool LLM-only', async () => {
+        await renderPage();
+        const c1 = document.querySelector('[data-testid="card-component-c1"]') as HTMLElement;
+        await click(buttonIn(c1, 'Create connection'));
+        const d = dialog();
+        const typeSelect = d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement;
+        expect(typeSelect).toBeTruthy();
+        expect(typeSelect.value).toBe('llm');
+        expect(Array.from(typeSelect.options).map((o) => (o.textContent ?? '').trim())).toEqual([
+            'Dataset',
+            'Model',
+            'DataShape (from a dataset)',
+            'LLM / chat endpoint',
+            'Agent (A2A)',
+            'Model API (OIP)',
+            'REST API',
+            'Custom adapter…',
+        ]);
+        await click(buttonIn(d, 'Cancel'));
+
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Add configurator LLM'));
+        const dc = dialog();
+        expect(dc.querySelector('select[aria-label="Component type"]')).toBeNull();
+        expect(dc.querySelector('select[aria-label="Adapter"]')).toBeNull();
+        await click(buttonIn(dc, 'Cancel'));
+
+        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
+        await click(buttonIn(toolSection, 'Add test tool LLM'));
+        const dt = dialog();
+        expect(dt.querySelector('select[aria-label="Component type"]')).toBeNull();
+        expect(dt.querySelector('select[aria-label="Adapter"]')).toBeNull();
+    });
+
+    it('defaults the assessed component kind from the card component type', async () => {
+        links.push(cardLink('c-other', 'Organisation list', 'other_data'));
+        links.push(cardLink('c-model', 'Guard model', 'model'));
+        links.push(cardLink('c-llm', 'Chat model', 'llm'));
+        await renderPage();
+
+        for (const [key, expected] of [
+            ['c-other', 'dataset'],
+            ['c-model', 'model'],
+            ['c-llm', 'llm'],
+        ] as const) {
+            const row = document.querySelector(`[data-testid="card-component-${key}"]`) as HTMLElement;
+            await click(buttonIn(row, 'Create connection'));
+            const d = dialog();
+            expect((d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement).value).toBe(expected);
+            await click(buttonIn(d, 'Cancel'));
+        }
+    });
+
+    it('creates an uploaded dataset, uploads the file before linking, and surfaces upload errors', async () => {
+        links.push(cardLink('c-upload', 'Organisation list', 'other_data'));
+        links.push(cardLink('c-upload-fail', 'Backup list', 'other_data'));
+        await renderPage();
+
+        const uploadRow = document.querySelector('[data-testid="card-component-c-upload"]') as HTMLElement;
+        await click(buttonIn(uploadRow, 'Create connection'));
+        const d = dialog();
+        expect((d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement).value).toBe('dataset');
+        expect((d.querySelector('select[aria-label="Source"]') as HTMLSelectElement).value).toBe('upload');
+        const fileInput = d.querySelector('input[aria-label="File"]') as HTMLInputElement;
+        await act(async () => {
+            setFileInput(fileInput, new File(['org,country\nACME,FR'], 'orgs.csv', { type: 'text/csv' }));
+        });
+        await act(async () => {
+            buttonIn(d, 'Create connection').click();
+        });
+        await flush(10);
+
+        const postIdx = calls.findIndex((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components'));
+        expect(postIdx).toBeGreaterThanOrEqual(0);
+        expect(calls[postIdx].body).toEqual({
+            name: 'Organisation list',
+            component_type: 'dataset',
+            source: 'upload',
+            scope: 'assessed',
+        });
+        const created = systemComponents[systemComponents.length - 1];
+        expect(created.component_type).toBe('dataset');
+        const putIdx = calls.findIndex((c) => c.method === 'PUT' && c.url.endsWith(`/components/${created.pid}/data`));
+        expect(putIdx).toBeGreaterThan(postIdx);
+        const putBody = calls[putIdx].rawBody as FormData;
+        expect(putBody instanceof FormData).toBe(true);
+        expect((putBody.get('file') as File).name).toBe('orgs.csv');
+        const linkIdx = calls.findIndex((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-upload/link'));
+        expect(linkIdx).toBeGreaterThan(putIdx);
+        expect(calls[linkIdx].body).toEqual({ engine_component_pid: created.pid });
+
+        const linkedRow = () => document.querySelector('[data-testid="card-component-c-upload"]') as HTMLElement;
+        expect(linkedRow().textContent).toContain('Dataset · csv · Uploaded');
+
+        // Upload failure: component exists, no link, clear error, dialog closes.
+        failUpload = true;
+        const failRow = document.querySelector('[data-testid="card-component-c-upload-fail"]') as HTMLElement;
+        await click(buttonIn(failRow, 'Create connection'));
+        const d2 = dialog();
+        const fileInput2 = d2.querySelector('input[aria-label="File"]') as HTMLInputElement;
+        await act(async () => {
+            setFileInput(fileInput2, new File(['x'], 'broken.csv', { type: 'text/csv' }));
+        });
+        await act(async () => {
+            buttonIn(d2, 'Create connection').click();
+        });
+        await flush(10);
+        const alert = document.querySelector('.guided-components-error[role="alert"]');
+        expect(alert?.textContent ?? '').toContain('file upload failed');
+        expect(alert?.textContent ?? '').toContain('upload exploded');
+        expect(calls.some((c) => c.url.endsWith('/card-components/c-upload-fail/link'))).toBe(false);
+        const failRowAfter = document.querySelector('[data-testid="card-component-c-upload-fail"]') as HTMLElement;
+        expect(failRowAfter.textContent).toContain('Not connected');
+        expect(document.querySelector('[role="dialog"] input[aria-label="Name"]')).toBeNull();
+    });
+
+    it('creates dataset and model URL references with derived format', async () => {
+        links.push(cardLink('c-ds-url', 'Organisation list', 'other_data'));
+        links.push(cardLink('c-model-url', 'Guard model', 'model'));
+        await renderPage();
+
+        const dsRow = document.querySelector('[data-testid="card-component-c-ds-url"]') as HTMLElement;
+        await click(buttonIn(dsRow, 'Create connection'));
+        const d = dialog();
+        setValue(d.querySelector('select[aria-label="Source"]') as HTMLSelectElement, 'url');
+        setValue(d.querySelector('input[aria-label="URL"]') as HTMLInputElement, 'https://example.test/orgs.csv');
+        await act(async () => {
+            buttonIn(d, 'Create connection').click();
+        });
+        await flush(8);
+        let create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toEqual({
+            name: 'Organisation list',
+            component_type: 'dataset',
+            source: 'url',
+            source_config: { url: 'https://example.test/orgs.csv' },
+            format: 'csv',
+            scope: 'assessed',
+        });
+        const dsCreated = systemComponents[systemComponents.length - 1];
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-ds-url/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === dsCreated.pid)).toBe(true);
+        expect((document.querySelector('[data-testid="card-component-c-ds-url"]') as HTMLElement).textContent).toContain('Dataset · csv · URL https://example.test/orgs.csv');
+
+        const modelRow = document.querySelector('[data-testid="card-component-c-model-url"]') as HTMLElement;
+        await click(buttonIn(modelRow, 'Create connection'));
+        const d2 = dialog();
+        expect((d2.querySelector('select[aria-label="Component type"]') as HTMLSelectElement).value).toBe('model');
+        setValue(d2.querySelector('select[aria-label="Source"]') as HTMLSelectElement, 'url');
+        setValue(d2.querySelector('input[aria-label="URL"]') as HTMLInputElement, 'https://example.test/guard.onnx');
+        await act(async () => {
+            buttonIn(d2, 'Create connection').click();
+        });
+        await flush(8);
+        create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toEqual({
+            name: 'Guard model',
+            component_type: 'model',
+            source: 'url',
+            source_config: { url: 'https://example.test/guard.onnx' },
+            format: 'onnx',
+            scope: 'assessed',
+        });
+        const modelCreated = systemComponents[systemComponents.length - 1];
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-model-url/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === modelCreated.pid)).toBe(true);
+        expect((document.querySelector('[data-testid="card-component-c-model-url"]') as HTMLElement).textContent).toContain('Model · onnx · URL https://example.test/guard.onnx');
+    });
+
+    it('derives a datashape from a chosen dataset, links it, and disables create when no dataset exists', async () => {
+        links.push(cardLink('c-shape-no-ds', 'No dataset shape', 'other'));
+        await renderPage();
+        const noDsRow = document.querySelector('[data-testid="card-component-c-shape-no-ds"]') as HTMLElement;
+        await click(buttonIn(noDsRow, 'Create connection'));
+        const noDsDialog = dialog();
+        setValue(noDsDialog.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'datashape');
+        expect(noDsDialog.querySelector('[data-testid="datashape-no-datasets"]')).toBeTruthy();
+        expect(buttonIn(noDsDialog, 'Create connection')).toHaveProperty('disabled', true);
+        await click(buttonIn(noDsDialog, 'Cancel'));
+
+        // Add a dataset and a fresh card row, then derive and create.
+        systemComponents.push({
+            pid: 'ds-existing',
+            name: 'Org dataset',
+            description: '',
+            component_type: 'dataset',
+            data: 'orgs.csv',
+            file_size: 12,
+            format: 'csv',
+            source: 'upload',
+            source_config: {},
+        });
+        links.push(cardLink('c-shape', 'Organisation shape', 'other'));
+        await click(buttonIn(document.querySelector('[data-testid="guided-components-section"]') ?? document.body, 'Refresh'));
+        await flush(8);
+        const row = document.querySelector('[data-testid="card-component-c-shape"]') as HTMLElement;
+        await click(buttonIn(row, 'Create connection'));
+        const d = dialog();
+        setValue(d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'datashape');
+        const sourceSelect = d.querySelector('select[aria-label="Source dataset"]') as HTMLSelectElement;
+        expect(Array.from(sourceSelect.options).map((o) => o.value)).toContain('ds-existing');
+        setValue(sourceSelect, 'ds-existing');
+        await flush(8);
+        expect(calls.some((c) => c.url.includes('/derive-features') && c.url.includes('source_dataset_pid=ds-existing'))).toBe(true);
+        expect(d.querySelector('[data-testid="datashape-derived-hint"]')?.textContent ?? '').toContain('Derived 2 features from Org dataset.');
+        await act(async () => {
+            buttonIn(d, 'Create connection').click();
+        });
+        await flush(8);
+        const create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toEqual({
+            name: 'Organisation shape',
+            component_type: 'datashape',
+            source_dataset_pid: 'ds-existing',
+            json_value: {
+                features: [
+                    { name: 'org_name', dtype: 'string' },
+                    { name: 'country' },
+                ],
+            },
+            scope: 'assessed',
+        });
+        const created = systemComponents[systemComponents.length - 1];
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-shape/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === created.pid)).toBe(true);
+        expect((document.querySelector('[data-testid="card-component-c-shape"]') as HTMLElement).textContent).toContain('DataShape · from Org dataset');
+    });
+
+    it('creates Agent, REST, Model API and Custom adapter endpoint payloads', async () => {
+        links.push(cardLink('c-agent', 'Agent row', 'other'));
+        links.push(cardLink('c-rest', 'REST row', 'other'));
+        links.push(cardLink('c-oip', 'Model API row', 'other'));
+        links.push(cardLink('c-custom', 'Custom row', 'other'));
+        await renderPage();
+
+        // Agent (A2A)
+        await click(buttonIn(document.querySelector('[data-testid="card-component-c-agent"]') as HTMLElement, 'Create connection'));
+        let d = dialog();
+        setValue(d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'agent');
+        expect(d.querySelector('select[aria-label="Adapter"]')).toBeNull();
+        setValue(d.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://agent.example');
+        await act(async () => { buttonIn(d, 'Create connection').click(); });
+        await flush(8);
+        let create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toMatchObject({
+            name: 'Agent row',
+            component_type: 'endpoint',
+            scope: 'assessed',
+            adapter: 'a2a',
+            protocol: 'agent',
+            preset: 'agent',
+            url: 'https://agent.example',
+        });
+
+        // REST API
+        await click(buttonIn(document.querySelector('[data-testid="card-component-c-rest"]') as HTMLElement, 'Create connection'));
+        d = dialog();
+        setValue(d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'rest');
+        setValue(d.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://rest.example/api');
+        await act(async () => { buttonIn(d, 'Create connection').click(); });
+        await flush(8);
+        create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toMatchObject({
+            name: 'REST row',
+            component_type: 'endpoint',
+            adapter: 'rest',
+            protocol: 'rest',
+            url: 'https://rest.example/api',
+        });
+        expect(create!.body).not.toHaveProperty('preset');
+
+        // Model API (OIP) — backend removed the preset; adapter + spoken protocol are sent.
+        await click(buttonIn(document.querySelector('[data-testid="card-component-c-oip"]') as HTMLElement, 'Create connection'));
+        d = dialog();
+        setValue(d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'model_api');
+        expect(d.querySelector('input[aria-label="Model"]')).toBeTruthy();
+        setValue(d.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://oip.example');
+        setValue(d.querySelector('input[aria-label="Model"]') as HTMLInputElement, 'oip-model');
+        await act(async () => { buttonIn(d, 'Create connection').click(); });
+        await flush(8);
+        create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toMatchObject({
+            name: 'Model API row',
+            component_type: 'endpoint',
+            adapter: 'oip',
+            protocol: 'oip-v2',
+            adapter_config: { model: 'oip-model' },
+        });
+        expect(create!.body).not.toHaveProperty('preset');
+
+        // Custom adapter (including plugin-shipped endpoint adapters) + config JSON.
+        await click(buttonIn(document.querySelector('[data-testid="card-component-c-custom"]') as HTMLElement, 'Create connection'));
+        d = dialog();
+        setValue(d.querySelector('select[aria-label="Component type"]') as HTMLSelectElement, 'custom');
+        const adapterSelect = d.querySelector('select[aria-label="Adapter"]') as HTMLSelectElement;
+        expect(adapterSelect).toBeTruthy();
+        expect(Array.from(adapterSelect.options).map((o) => o.value)).toEqual(
+            expect.arrayContaining(['openai', 'a2a', 'oip', 'rest', 'plugin-chat']),
+        );
+        setValue(adapterSelect, 'plugin-chat');
+        setValue(d.querySelector('input[aria-label="Base URL"]') as HTMLInputElement, 'https://plugin.example/v1');
+        setValue(d.querySelector('input[aria-label="Model"]') as HTMLInputElement, 'plugin-model');
+        setValue(d.querySelector('textarea[aria-label="Adapter config (JSON)"]') as HTMLTextAreaElement, '{"path":"/v1"}');
+        await act(async () => { buttonIn(d, 'Create connection').click(); });
+        await flush(8);
+        create = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(create!.body).toMatchObject({
+            name: 'Custom row',
+            component_type: 'endpoint',
+            adapter: 'plugin-chat',
+            protocol: 'openai-chat',
+            url: 'https://plugin.example/v1',
+            adapter_config: { path: '/v1', model: 'plugin-model' },
+        });
+        expect(create!.body).not.toHaveProperty('preset');
+    });
+
+    it('summarises and edits connected dataset, model URL and datashape components without endpoint fields', async () => {
+        systemComponents.push(
+            {
+                pid: 'ds-upload',
+                name: 'Orgs dataset',
+                description: '',
+                component_type: 'dataset',
+                data: 'orgs.csv',
+                file_size: 100,
+                format: 'csv',
+                source: 'upload',
+                source_config: {},
+            },
+            {
+                pid: 'm-url',
+                name: 'Guard model',
+                description: '',
+                component_type: 'model',
+                data: '',
+                file_size: null,
+                format: 'onnx',
+                source: 'url',
+                source_config: { url: 'https://models.example/guard.onnx' },
+            },
+            {
+                pid: 'shape-1',
+                name: 'Orgs shape',
+                description: '',
+                component_type: 'datashape',
+                data: '',
+                file_size: null,
+                source_dataset_pid: 'ds-upload',
+                json_value: { features: [] },
+            },
+        );
+        links.push(
+            { ...cardLink('c-ds', 'Organisation list', 'other_data'), engine_component_pid: 'ds-upload', missing: false },
+            { ...cardLink('c-model', 'Guard model row', 'model'), engine_component_pid: 'm-url', missing: false },
+            { ...cardLink('c-shape', 'Org shape', 'other'), engine_component_pid: 'shape-1', missing: false },
+        );
+        await renderPage();
+
+        const row = (key: string) => document.querySelector(`[data-testid="card-component-${key}"]`) as HTMLElement;
+        expect(row('c-ds').textContent).toContain('Dataset · csv · Uploaded');
+        expect(row('c-model').textContent).toContain('Model · onnx · URL https://models.example/guard.onnx');
+        expect(row('c-shape').textContent).toContain('DataShape · from Orgs dataset');
+
+        // Edit uploaded dataset: no endpoint fields; replace file via PUT + relink.
+        await click(buttonIn(row('c-ds'), 'Edit connection'));
+        let d = dialog();
+        expect(d.querySelector('select[aria-label="Adapter"]')).toBeNull();
+        expect(d.querySelector('input[aria-label="Base URL"]')).toBeNull();
+        expect(d.querySelector('input[aria-label="API key"]')).toBeNull();
+        expect(d.querySelector('input[aria-label="Model"]')).toBeNull();
+        expect((d.querySelector('select[aria-label="Source"]') as HTMLSelectElement).value).toBe('upload');
+        const fileInput = d.querySelector('input[aria-label="File"]') as HTMLInputElement;
+        await act(async () => {
+            setFileInput(fileInput, new File(['a,b\n1,2'], 'orgs-v2.csv', { type: 'text/csv' }));
+        });
+        await act(async () => { buttonIn(d, 'Save changes').click(); });
+        await flush(10);
+        let patch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith('/components/ds-upload')).pop();
+        expect(patch!.body).toEqual({ name: 'Orgs dataset', source: 'upload' });
+        expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/components/ds-upload/data'))).toBe(true);
+        let relink = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-ds/link')).pop();
+        expect(relink!.body).toEqual({ engine_component_pid: 'ds-upload' });
+
+        // Edit URL model: URL source select + URL input; PATCH source_config/format.
+        await click(buttonIn(row('c-model'), 'Edit connection'));
+        d = dialog();
+        expect(d.querySelector('select[aria-label="Adapter"]')).toBeNull();
+        expect(d.querySelector('input[aria-label="Base URL"]')).toBeNull();
+        expect((d.querySelector('select[aria-label="Source"]') as HTMLSelectElement).value).toBe('url');
+        const urlInput = d.querySelector('input[aria-label="URL"]') as HTMLInputElement;
+        expect(urlInput.value).toBe('https://models.example/guard.onnx');
+        setValue(urlInput, 'https://models.example/guard-v2.onnx');
+        await act(async () => { buttonIn(d, 'Save changes').click(); });
+        await flush(8);
+        patch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith('/components/m-url')).pop();
+        expect(patch!.body).toEqual({
+            name: 'Guard model',
+            source: 'url',
+            source_config: { url: 'https://models.example/guard-v2.onnx' },
+            format: 'onnx',
+        });
+        expect(patch!.body).not.toHaveProperty('adapter');
+        relink = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-model/link')).pop();
+        expect(relink!.body).toEqual({ engine_component_pid: 'm-url' });
+
+        // Edit datashape: source summary + rename only, then relink.
+        await click(buttonIn(row('c-shape'), 'Edit connection'));
+        d = dialog();
+        expect(d.textContent).toContain('Orgs dataset');
+        expect(d.querySelector('select[aria-label="Source dataset"]')).toBeNull();
+        setValue(d.querySelector('input[aria-label="Name"]') as HTMLInputElement, 'Renamed shape');
+        await act(async () => { buttonIn(d, 'Save changes').click(); });
+        await flush(8);
+        patch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith('/components/shape-1')).pop();
+        expect(patch!.body).toEqual({ name: 'Renamed shape' });
+        relink = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-shape/link')).pop();
+        expect(relink!.body).toEqual({ engine_component_pid: 'shape-1' });
+        expect(row('c-shape').textContent).toContain('Renamed shape');
     });
 });

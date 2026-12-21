@@ -409,7 +409,6 @@ export const getProjectConfigs = async (projectPid: string): Promise<ProjectConf
     return await res.json();
 };
 
-/** The project-level endpoints (judges, the assistant's model) (ADR 0009). */
 /** The project's assessed AISystem and its system-attached components. */
 export const getAISystem = async (projectPid: string): Promise<AISystem> => {
     const res = await fetch(`${API_URL}/projects/${projectPid}/aisystem`);
@@ -447,6 +446,23 @@ export const updateComponent = async (
         throw new Error(body?.detail ?? 'Could not save the component');
     }
     return await res.json();
+};
+
+export const uploadComponentFile = async (
+    componentPid: string,
+    file: File,
+): Promise<{ file_name?: string; file_size?: number }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_URL}/components/${componentPid}/data`, {
+        method: 'PUT',
+        body: formData,
+    });
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(body?.detail ?? 'Could not upload the component file');
+    }
+    return (await res.json().catch(() => ({}))) as { file_name?: string; file_size?: number };
 };
 
 export const deleteComponent = async (componentPid: string): Promise<void> => {
