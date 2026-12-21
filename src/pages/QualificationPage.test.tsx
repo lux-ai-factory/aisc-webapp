@@ -941,4 +941,35 @@ describe('QualificationPage', () => {
         expect(cardVersionButton().textContent).toContain('v1');
         expect(drawerPaper()?.textContent).toContain('config v1');
     });
+
+    it('opens the AI card graph in the shared full-screen dialog', async () => {
+        routes.length = 0;
+        route((url) => url.includes('/questionnaires/projects/p1') && !url.includes('/versions'), [
+            { pid: 'q1', name: 'Annex IV', definition: { blocks: [] } },
+        ]);
+        route((url) => url.includes('/projects/p1/questionnaire'), { questionnaire_id: 'q1' });
+        route((url) => url.endsWith('/projects/p1/qualification'), [
+            {
+                pid: 'd1', questionnaire_id: 'q1', questionnaire_version: 1, answers: {},
+                system_card: { view: { summary: { label: 'Card' }, counts: {} } },
+                status: 'completed', system_version: { number: 1 },
+            },
+        ]);
+        route((url) => url.endsWith('/questionnaires/default'), {
+            id: 'annex-iv-default', name: 'EU AI Act - Annex IV default', description: '', version: 1,
+            definition: { blocks: [], questions: [] },
+        });
+        route((url) => url.endsWith('/qualification/vocabularies'), {});
+        await renderPage();
+        const fullScreen = Array.from(document.body.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Full screen'),
+        );
+        expect(fullScreen).toBeTruthy();
+        await act(async () => { fullScreen!.click(); });
+        await act(async () => {});
+        const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog).toBeTruthy();
+        expect(dialog.textContent ?? '').toContain('AI card graph');
+        expect(dialog.textContent ?? '').toContain('Close');
+    });
 });

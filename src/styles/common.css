@@ -331,3 +331,10 @@
 .MuiDataGrid-root .MuiTablePagination-actions {
     margin-inline-start: 8px;
 }
+
+/* Full-screen AI card graph canvas in the shared AppDialog (same dialog as
+   the dashboard chart full screen). */
+.graph-fullscreen-body {
+    height: 70vh;
+    box-sizing: border-box;
+}

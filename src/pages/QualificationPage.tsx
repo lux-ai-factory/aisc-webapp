@@ -3,7 +3,6 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
-import Dialog from '@mui/material/Dialog';
 import Icon from '@mui/material/Icon';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
@@ -1853,10 +1852,10 @@ export default function QualificationPage() {
                             </Typography>
                             <Button
                                 size="small"
-                                variant="outlined"
+                                variant="contained"
+                                className="gradient-btn"
                                 startIcon={<Icon>open_in_full</Icon>}
                                 onClick={() => setFullScreenCard(latestCompleted)}
-                                sx={{ textTransform: 'none' }}
                             >
                                 Full screen
                             </Button>
@@ -2115,19 +2114,6 @@ export default function QualificationPage() {
                                 />
                             ) : null;
                         })()}
-                        <Button
-                            size="small"
-                            variant="outlined"
-                            startIcon={<Icon>open_in_full</Icon>}
-                            onClick={() => {
-                                const current =
-                                    cardChain.find((q) => q.pid === selectedCardPid) ?? null;
-                                setFullScreenCard(current);
-                            }}
-                            disabled={!selectedCardPid}
-                        >
-                            Full screen
-                        </Button>
                         <Tooltip title="Export JSON">
                             <IconButton
                                 size="small"
@@ -2143,6 +2129,22 @@ export default function QualificationPage() {
                 {cardError && <Typography color="error">{cardError}</Typography>}
                 <AICardView
                     card={cardChain.find((q) => q.pid === selectedCardPid) ?? null}
+                    action={
+                        <Button
+                            size="small"
+                            variant="contained"
+                            className="gradient-btn"
+                            startIcon={<Icon>open_in_full</Icon>}
+                            onClick={() => {
+                                const current =
+                                    cardChain.find((q) => q.pid === selectedCardPid) ?? null;
+                                setFullScreenCard(current);
+                            }}
+                            disabled={!selectedCardPid}
+                        >
+                            Full screen
+                        </Button>
+                    }
                     editable
                     vocab={vocab}
                     onPatchNode={(nodeId, change) => {
@@ -2154,70 +2156,46 @@ export default function QualificationPage() {
 
             </SideDrawer>
 
-            <Dialog fullWidth maxWidth="xl" open={fullScreenCard !== null} onClose={() => setFullScreenCard(null)} disableRestoreFocus>
-                <Box
-                    sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 1,
-                        px: 2,
-                        py: 1.5,
-                        borderBottom: '1px solid #e5e7eb',
-                        position: 'sticky',
-                        top: 0,
-                        bgcolor: 'background.paper',
-                        zIndex: 1,
-                    }}
-                >
-                    <Typography variant="h6" sx={{ flexGrow: 1 }}>
-                        AI card graph
-                    </Typography>
-                    <Button
-                        variant="outlined"
-                        startIcon={<Icon>close_fullscreen</Icon>}
-                        onClick={() => setFullScreenCard(null)}
-                        sx={{ textTransform: 'none' }}
-                    >
-                        Close
-                    </Button>
-                    {fullScreenCard && stagedNodes[fullScreenCard.pid] && (
-                        <>
-                            <Chip
-                                label={`${Object.keys(stagedNodes[fullScreenCard.pid]).length} staged`}
-                                size="small"
-                                color="warning"
-                                variant="outlined"
-                            />
-                            <Button
-                                variant="outlined"
-                                onClick={() => discardStagedNodes(fullScreenCard.pid)}
-                                disabled={busy !== null}
-                                sx={{ textTransform: 'none' }}
-                            >
-                                Discard
-                            </Button>
-                            <Button
-                                variant="contained"
-                                className="gradient-btn"
-                                onClick={() => void saveStagedNodes(fullScreenCard.pid)}
-                                disabled={busy !== null}
-                                sx={{ textTransform: 'none' }}
-                            >
-                                Save changes
-                            </Button>
-                        </>
-                    )}
-                </Box>
-                <Box
-                    sx={{
-                        p: 3,
-                        boxSizing: 'border-box',
-                        height: '80vh',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                    }}
-                >
+            <AppDialog
+                open={fullScreenCard !== null}
+                onClose={() => setFullScreenCard(null)}
+                maxWidth="lg"
+                fullWidth
+                title="AI card graph"
+                actions={
+                    <>
+                        {fullScreenCard && stagedNodes[fullScreenCard.pid] && (
+                            <>
+                                <Chip
+                                    label={`${Object.keys(stagedNodes[fullScreenCard.pid]).length} staged`}
+                                    size="small"
+                                    color="warning"
+                                    variant="outlined"
+                                />
+                                <Button
+                                    variant="outlined"
+                                    onClick={() => discardStagedNodes(fullScreenCard.pid)}
+                                    disabled={busy !== null}
+                                >
+                                    Discard
+                                </Button>
+                                <Button
+                                    variant="contained"
+                                    className="gradient-btn"
+                                    onClick={() => void saveStagedNodes(fullScreenCard.pid)}
+                                    disabled={busy !== null}
+                                >
+                                    Save changes
+                                </Button>
+                            </>
+                        )}
+                        <Button variant="outlined" onClick={() => setFullScreenCard(null)}>
+                            Close
+                        </Button>
+                    </>
+                }
+            >
+                <Box className="graph-fullscreen-body">
                     {(() => {
                         const sc = (fullScreenCard?.system_card ?? {}) as Record<string, Json>;
                         const graphView = (sc['view'] ?? null) as unknown as Record<
@@ -2268,7 +2246,7 @@ export default function QualificationPage() {
                         );
                     })()}
                 </Box>
-            </Dialog>
+            </AppDialog>
         </Box>
     );
 }
