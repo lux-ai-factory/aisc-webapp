@@ -378,6 +378,11 @@ describe('ControlObjectivesPage', () => {
 });
 
 
+// The Key control is a Switch bottom-right of each card: a checkbox input that
+// reflects the key state, disabled while the objective save is pending.
+const isKeyed = (el?: HTMLElement) => (el as HTMLInputElement | undefined)?.checked ?? false;
+const isDisabled = (el?: HTMLElement) => (el as HTMLInputElement | undefined)?.disabled ?? false;
+
 async function renderKeyCatalogue(initialEnabled = ['O1', 'O2']) {
     const matrixRoute = routes.find((r) => r.match('/control-objectives/matrix'))!;
     const matrix = matrixRoute.payload as { priorities: Array<Record<string, unknown>> };
@@ -427,12 +432,12 @@ describe('key objective saves', () => {
         const scroll = dialog.querySelector<HTMLElement>('.MuiDialogContent-root')!;
         scroll.scrollTop = 80;
         await act(async () => first.click());
-        expect(first.checked).toBe(false);
-        expect(first.disabled).toBe(true);
-        expect(second.disabled).toBe(false);
+        expect(isKeyed(first)).toBe(false);
+        expect(isDisabled(first)).toBe(true);
+        expect(isDisabled(second)).toBe(false);
         expect(saves[0].body).toMatchObject({ name: 'My profile', objectives: ['O1', 'O2'], key_objectives: [] });
         await act(async () => saves[0].finish());
-        expect(first.disabled).toBe(false);
+        expect(isDisabled(first)).toBe(false);
         expect(toggle(0)).toBe(first);
         expect(document.querySelector('[role="dialog"]')).toBe(dialog);
         expect(search.value).toBe('Human');
@@ -445,14 +450,14 @@ describe('key objective saves', () => {
         await act(async () => toggle(0).click());
         await act(async () => toggle(1).click());
         expect(saves).toHaveLength(1);
-        expect(toggle(0).checked).toBe(false);
-        expect(toggle(1).checked).toBe(true);
+        expect(isKeyed(toggle(0))).toBe(false);
+        expect(isKeyed(toggle(1))).toBe(true);
         await act(async () => saves[0].finish());
         expect(saves).toHaveLength(2);
         expect(saves[1].body.key_objectives).toEqual(['O2']);
         await act(async () => saves[1].finish());
-        expect(toggle(0).disabled).toBe(false);
-        expect(toggle(1).disabled).toBe(false);
+        expect(isDisabled(toggle(0))).toBe(false);
+        expect(isDisabled(toggle(1))).toBe(false);
     });
 
     it('rolls back only the failed toggle and continues queued saves', async () => {
@@ -460,13 +465,13 @@ describe('key objective saves', () => {
         await act(async () => toggle(0).click());
         await act(async () => toggle(1).click());
         await act(async () => saves[0].finish(500));
-        expect(toggle(0).checked).toBe(true);
-        expect(toggle(0).disabled).toBe(false);
-        expect(toggle(1).checked).toBe(true);
+        expect(isKeyed(toggle(0))).toBe(true);
+        expect(isDisabled(toggle(0))).toBe(false);
+        expect(isKeyed(toggle(1))).toBe(true);
         expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
         expect(saves[1].body.key_objectives).toEqual(['O1', 'O2']);
         await act(async () => saves[1].finish());
-        expect(toggle(1).disabled).toBe(false);
+        expect(isDisabled(toggle(1))).toBe(false);
     });
 });
 
@@ -488,9 +493,9 @@ describe('catalogue selection saves', () => {
         scroll.scrollTop = 80;
         await act(async () => card.click());
         expect(card.classList.contains('is-enabled')).toBe(false);
-        expect(toggle(0).checked).toBe(false); // Disabling removes the explicit key.
-        expect(toggle(0).disabled).toBe(true);
-        expect(toggle(1).disabled).toBe(false);
+        expect(isKeyed(toggle(0))).toBe(false); // Disabling removes the explicit key.
+        expect(isDisabled(toggle(0))).toBe(true);
+        expect(isDisabled(toggle(1))).toBe(false);
         expect(saves[0].body).toMatchObject({ objectives: ['O2'], key_objectives: [] });
         await act(async () => card.click());
         expect(saves).toHaveLength(1);
@@ -509,7 +514,7 @@ describe('catalogue selection saves', () => {
         expect(card.classList.contains('is-enabled')).toBe(false);
         if (selectionFirst) {
             await act(async () => card.click());
-            expect(toggle(0).disabled).toBe(false);
+            expect(isDisabled(toggle(0))).toBe(false);
             await act(async () => toggle(0).click());
         } else {
             await act(async () => toggle(0).click());
@@ -521,8 +526,8 @@ describe('catalogue selection saves', () => {
         expect(saves).toHaveLength(2);
         expect(saves[1].body).toMatchObject({ name: 'My profile', objectives: ['O1', 'O2'], key_objectives: [] });
         await act(async () => saves[1].finish());
-        expect(toggle(0).disabled).toBe(false);
-        expect(toggle(1).disabled).toBe(false);
+        expect(isDisabled(toggle(0))).toBe(false);
+        expect(isDisabled(toggle(1))).toBe(false);
     });
 
     it('restores selection and key on failure without undoing another pending change', async () => {
@@ -533,9 +538,9 @@ describe('catalogue selection saves', () => {
         expect(card.classList.contains('is-enabled')).toBe(false);
         await act(async () => saves[0].finish(500));
         expect(card.classList.contains('is-enabled')).toBe(true);
-        expect(toggle(0).checked).toBe(true);
-        expect(toggle(0).disabled).toBe(false);
-        expect(toggle(1).checked).toBe(true);
+        expect(isKeyed(toggle(0))).toBe(true);
+        expect(isDisabled(toggle(0))).toBe(false);
+        expect(isKeyed(toggle(1))).toBe(true);
         expect(saves[1].body).toMatchObject({ objectives: ['O1', 'O2'], key_objectives: ['O1', 'O2'] });
         expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
         await act(async () => saves[1].finish());

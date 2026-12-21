@@ -456,20 +456,8 @@ export default function ControlObjectivesPage() {
                                                 }
                                                 void setEnabledObjective(c.id, !enabled);
                                             }}
-                                            header={
-                                                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-                                                    <Chip
-                                                        label={c.id}
-                                                        size="small"
-                                                        variant="outlined"
-                                                        color="primary"
-                                                        sx={{ flexShrink: 0 }}
-                                                    />
-                                                    <Typography variant="subtitle1" fontWeight={600} sx={{ minWidth: 0, flexGrow: 1 }}>
-                                                        {c.text || c.macro_requirement || c.id}
-                                                    </Typography>
-                                                </Box>
-                                            }
+                                            title={c.text || c.macro_requirement || c.id}
+                                            truncateTitle={false}
                                         >
                                                 {c.macro_requirement && (
                                                     <Typography variant="caption" color="text.secondary">
@@ -478,6 +466,7 @@ export default function ControlObjectivesPage() {
                                                 )}
                                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 'auto', pt: 1 }}>
                                                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                                                        <Chip label={c.id} size="small" variant="outlined" color="primary" />
                                                         {c.assessment_mode && (
                                                             <Chip label={c.assessment_mode} size="small" color="info" variant="outlined" />
                                                         )}
@@ -799,11 +788,8 @@ export default function ControlObjectivesPage() {
                                     onClick={() => {
                                         if (standing) void openObjective(standing);
                                     }}
-                                    header={
-                                        <Typography variant="subtitle1" fontWeight={600}>
-                                            {c.text || c.macro_requirement || c.id}
-                                        </Typography>
-                                    }
+                                    title={c.text || c.macro_requirement || c.id}
+                                    truncateTitle={false}
                                 >
                                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 'auto', pt: 0.5 }}>
                                             <Chip
