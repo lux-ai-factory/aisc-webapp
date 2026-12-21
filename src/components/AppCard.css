@@ -1,0 +1,59 @@
+/* AppCard: the shared clickable grid card (DESIGN.md section 4). The surface
+ * (gradient-card / plugins-card / catalogue-card) comes from common.css; this
+ * file owns the shared inner layout so every card renders the same. */
+.app-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-card--clickable {
+    cursor: pointer;
+}
+
+.app-card-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* icon + title + actions, the standard header every card shares */
+.app-card-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.app-card-icon {
+    flex-shrink: 0;
+    /* a little breathing room between the icon and the title (catalogue cards) */
+    margin-right: 8px;
+}
+
+.app-card-title {
+    font-weight: 700;
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.app-card-title--wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.app-card-actions {
+    display: flex;
+    gap: 0;
+    flex-shrink: 0;
+}
+
+/* chips/actions row, pinned to the bottom of the card */
+.app-card-footer {
+    margin-top: auto;
+    padding-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
