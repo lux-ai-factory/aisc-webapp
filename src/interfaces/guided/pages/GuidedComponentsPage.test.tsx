@@ -1194,14 +1194,19 @@ describe('GuidedComponentsPage', () => {
         const cfgSection = () => document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
         const toolSection = () => document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
 
-        // Configurator use-existing offers test tools only.
+        // Configurator use-existing lists ALL project-level LLM endpoints: the
+        // current configurator is shown disabled, the test tool is actionable.
         await click(buttonIn(cfgSection(), 'Use existing component'));
         let d = dialog('Use existing component');
         expect(d.querySelector('[data-testid="project-use-existing-dialog"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-ep-tool"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-ep-config"]')).toBeNull();
+        const currentCfgRow = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
+        const toolRow = d.querySelector('[data-testid="project-use-existing-ep-tool"]') as HTMLElement;
+        expect(currentCfgRow).toBeTruthy();
+        expect(toolRow).toBeTruthy();
+        const currentCfgBtn = buttonIn(currentCfgRow, 'Current configurator') as HTMLButtonElement;
+        expect(currentCfgBtn.disabled).toBe(true);
         await act(async () => {
-            buttonIn(d.querySelector('[data-testid="project-use-existing-ep-tool"]')!, 'Use as configurator').click();
+            buttonIn(toolRow, 'Use as configurator').click();
         });
         await flush(12);
         let cfgSet = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
@@ -1211,13 +1216,18 @@ describe('GuidedComponentsPage', () => {
         expect(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')).toBeNull();
         expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).length).toBe(0);
 
-        // Test tools use-existing offers the current configurator and moves it back.
+        // Test tools use-existing lists all project-level LLM endpoints: the
+        // current test tool is shown as already linked; the configurator is movable.
         await click(buttonIn(toolSection(), 'Use existing component'));
         d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-ep-tool"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-ep-config"]')).toBeNull();
+        const alreadyToolRow = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
+        const movableRow = d.querySelector('[data-testid="project-use-existing-ep-tool"]') as HTMLElement;
+        expect(alreadyToolRow).toBeTruthy();
+        expect(movableRow).toBeTruthy();
+        const alreadyToolBtn = buttonIn(alreadyToolRow, 'Already a test tool') as HTMLButtonElement;
+        expect(alreadyToolBtn.disabled).toBe(true);
         await act(async () => {
-            buttonIn(d.querySelector('[data-testid="project-use-existing-ep-tool"]')!, 'Move to test tools').click();
+            buttonIn(movableRow, 'Move to test tools').click();
         });
         await flush(12);
         cfgSet = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
@@ -1226,20 +1236,48 @@ describe('GuidedComponentsPage', () => {
         expect(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')).toBeTruthy();
         expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
 
-        // With no configurator, test-tools use-existing shows the empty state.
+        // With no configurator, both endpoints are already test tools — listed
+        // disabled instead of an empty state.
         await click(buttonIn(toolSection(), 'Use existing component'));
         d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
+        for (const pid of ['ep-config', 'ep-tool']) {
+            const row = d.querySelector(`[data-testid="project-use-existing-${pid}"]`) as HTMLElement;
+            expect(row).toBeTruthy();
+            expect((buttonIn(row, 'Already a test tool') as HTMLButtonElement).disabled).toBe(true);
+        }
     });
 
-    it('shows the configurator use-existing empty state when there are no other project-level LLMs', async () => {
+    it('shows the current configurator (disabled) when it is the only project-level LLM endpoint', async () => {
         endpoints = endpoints.filter((e) => e.pid === 'ep-config');
         configs[0].json_value = { type: 'string', value: 'ep-config' };
         await renderPage();
         const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
         await click(buttonIn(cfgSection, 'Use existing component'));
         const d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
+        const row = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
+        expect(row).toBeTruthy();
+        expect((buttonIn(row, 'Current configurator') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('shows the use-existing empty state only when no project-level LLM endpoints exist at all', async () => {
+        endpoints = [];
+        configs = [];
+        await renderPage();
+        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
+        await click(buttonIn(cfgSection, 'Use existing component'));
+        const d = dialog('Use existing component');
+        expect(d.querySelector('[data-testid="project-use-existing-empty"]')?.textContent ?? '').toContain(
+            'No existing project-level LLM components yet',
+        );
+        // Assessed system LLM connections are separate — explain why they are not offered.
+        expect(d.querySelector('[data-testid="project-use-existing-system-hint"]')).toBeTruthy();
+        await click(buttonIn(d, 'Cancel'));
+        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
+        await click(buttonIn(toolSection, 'Use existing component'));
+        const d2 = dialog('Use existing component');
+        expect(d2.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
     });
 
 });

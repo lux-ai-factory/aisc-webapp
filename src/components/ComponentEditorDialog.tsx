@@ -461,7 +461,7 @@ function ProvenanceCaption({ option }: { option?: { packageName?: string; classN
  *  + the source's declared inputs (URL/key, or the upload file picker) with its
  *  provenance. A data component's source yields **bytes**; an endpoint's yields an
  *  **address**. */
-function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, onTest, testing, canList, onRefreshModels, secretSet, fallbackYields, helperText, status }: {
+function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDraftChange, file, onChooseFile, componentName, onSaveSecret, savingSecret, onDescriptorBlur, onTest, testing, testDisabled, canList, onRefreshModels, secretSet, fallbackYields, helperText, status }: {
     sources: SourceAdapterOption[];
     sourceId: string;
     onSourceChange: (id: string) => void;
@@ -478,6 +478,7 @@ function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDra
     /** Runs the reachability check from the explicit "Test" button. */
     onTest?: () => void;
     testing?: boolean;
+    testDisabled?: boolean;
     /** Whether the translator can list models yet; drives the model auto-refresh. */
     canList?: boolean;
     onRefreshModels?: (force?: boolean) => void;
@@ -509,7 +510,7 @@ function SourceFields({ sources, sourceId, onSourceChange, secrets, draft, onDra
                         onChange={onDraftChange} keyPrefix={`source:${sourceId}`} canList={canList}
                         secretSet={secretSet} componentName={componentName} secrets={secrets}
                         onSaveSecret={onSaveSecret} savingSecret={savingSecret}
-                        onTest={onTest} testing={testing}
+                        onTest={onTest} testing={testing} testDisabled={testDisabled}
                         onRefreshModels={onRefreshModels} />
                 </Box>
             )}
@@ -662,7 +663,7 @@ export function DataShapeFeaturesEditor({ value, onChange }: {
 /** The declared-input form (ADR 0010), shared by the endpoint form and the
  *  data-adapter form: it renders url/secret/config controls from an adapter's
  *  ``inputs``. */
-function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secretSet, componentName, secrets, onSaveSecret, savingSecret, onTest, testing, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
+function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secretSet, componentName, secrets, onSaveSecret, savingSecret, onTest, testing, testDisabled, models, modelsLoading, modelsError, modelsLoaded, modelsWarming, onRefreshModels }: {
     inputs: AdapterInputManifest[];
     draft: AdapterInputDraft;
     onChange: (patch: Partial<AdapterInputDraft>) => void;
@@ -677,6 +678,7 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
     /** Runs the reachability check for a URL input (the explicit "Test" button). */
     onTest?: () => void;
     testing?: boolean;
+    testDisabled?: boolean;
     models?: string[];
     modelsLoading?: boolean;
     modelsError?: string | null;
@@ -777,7 +779,7 @@ function AdapterInputFields({ inputs, draft, onChange, keyPrefix, canList, secre
                         placeholder="https://api.openai.com/v1" required={input.required}
                         helperText={input.help || "Opened from the run's worker, not your browser. Another container → its service name; a host service → http://host.docker.internal:<port> (a private/LAN host must be added under Allowed internal hosts)."} />
                     {onTest && (
-                        <Button variant="outlined" onClick={onTest} disabled={Boolean(testing)}
+                        <Button variant="outlined" onClick={onTest} disabled={Boolean(testing) || Boolean(testDisabled)}
                             sx={{ whiteSpace: "nowrap", flexShrink: 0, height: 56 }}>
                             {testing ? "Testing…" : "Test"}
                         </Button>
@@ -1289,6 +1291,8 @@ export default function ComponentEditorDialog({
     const addSourceIssue = sourceIssue(
         addSourceCheck, addFacet, addSourceDraft.url, addReaderFormat, Boolean(addDataAdapterId),
     );
+    const addSourceHasUrl = addSourceId !== UPLOAD_SOURCE_ID
+        && Boolean(String(sourceDescriptor(addSourceDraft).url ?? "").trim());
 
     const editReaderInfo = editSourceId === UPLOAD_SOURCE_ID
         ? { format: editFile ? fileFormat(editFile) : (editTarget?.format ?? ""), from: "the file name" }
@@ -1311,6 +1315,8 @@ export default function ComponentEditorDialog({
     const editSourceIssue = sourceIssue(
         editSourceCheck, editFacet, editSourceDraft.url, editReaderFormat, Boolean(editDataAdapterId),
     );
+    const editSourceHasUrl = editSourceId !== UPLOAD_SOURCE_ID
+        && Boolean(String(sourceDescriptor(editSourceDraft).url ?? "").trim());
 
     const loadSecrets = useCallback(async (): Promise<ProjectConfig[]> => {
         if (!projectUUID) return [];
@@ -1490,11 +1496,17 @@ export default function ComponentEditorDialog({
     // the upload source (no URL). The token is the draft's typed value or a stored key.
     const checkAddSource = async () => {
         if (!projectUUID || addSourceId === UPLOAD_SOURCE_ID) return;
+        const descriptor = sourceDescriptor(addSourceDraft);
+        if (!String(descriptor.url ?? "").trim()) {
+            setAddChecking(false);
+            setAddSourceCheck(null);
+            return;
+        }
         setAddChecking(true);
         try {
             const result = await validateSource(projectUUID, {
                 source: addSourceId,
-                source_config: sourceDescriptor(addSourceDraft),
+                source_config: descriptor,
                 component_type: type,
                 secret: addSourceDraft.secret || undefined,
                 secret_key: addSourceDraft.secretKey || undefined,
@@ -1512,11 +1524,17 @@ export default function ComponentEditorDialog({
 
     const checkEditSource = async () => {
         if (!projectUUID || editSourceId === UPLOAD_SOURCE_ID) return;
+        const descriptor = sourceDescriptor(editSourceDraft);
+        if (!String(descriptor.url ?? "").trim()) {
+            setEditChecking(false);
+            setEditSourceCheck(null);
+            return;
+        }
         setEditChecking(true);
         try {
             const result = await validateSource(projectUUID, {
                 source: editSourceId,
-                source_config: sourceDescriptor(editSourceDraft),
+                source_config: descriptor,
                 component_type: editTarget?.component_type,
                 secret: editSourceDraft.secret || undefined,
                 secret_key: editSourceDraft.secretKey || undefined,
@@ -1847,8 +1865,8 @@ export default function ComponentEditorDialog({
                                             draft={addSourceDraft}
                                             onDraftChange={(patch) => {
                                                 setAddSourceDraft(prev => ({ ...prev, ...patch }));
-                                                // A changed URL invalidates the previous check.
-                                                if ("url" in patch) setAddSourceCheck(null);
+                                                // A changed URL/key invalidates the previous check.
+                                                if ("url" in patch || "secret" in patch || "secretKey" in patch) setAddSourceCheck(null);
                                             }}
                                             file={file}
                                             onChooseFile={() => fileInputRef.current?.click()}
@@ -1858,11 +1876,12 @@ export default function ComponentEditorDialog({
                                             onDescriptorBlur={checkAddSource}
                                             onTest={checkAddSource}
                                             testing={addChecking}
+                                            testDisabled={!addSourceHasUrl}
                                             canList={addCanList}
                                             onRefreshModels={addFacet === "translator" ? refreshAddModels : undefined}
                                             fallbackYields={[FACET_CONSUMES[addFacet]]}
                                             helperText={addFacet === "translator" ? "The address the endpoint is reached at." : "Where the bytes come from."}
-                                            status={sourceStatusNode(addChecking, addSourceCheck, addFacet, addSourceIssue)}
+                                            status={addSourceHasUrl ? sourceStatusNode(addChecking, addSourceCheck, addFacet, addSourceIssue) : null}
                                         />
                                     </Box>
                                 </Grid>
@@ -2004,7 +2023,7 @@ export default function ComponentEditorDialog({
                                         draft={editSourceDraft}
                                         onDraftChange={(patch) => {
                                             setEditSourceDraft(prev => ({ ...prev, ...patch }));
-                                            if ("url" in patch) setEditSourceCheck(null);
+                                            if ("url" in patch || "secret" in patch || "secretKey" in patch) setEditSourceCheck(null);
                                         }}
                                         file={editFile}
                                         onChooseFile={() => editFileInputRef.current?.click()}
@@ -2014,9 +2033,10 @@ export default function ComponentEditorDialog({
                                         onDescriptorBlur={checkEditSource}
                                         onTest={checkEditSource}
                                         testing={editChecking}
+                                        testDisabled={!editSourceHasUrl}
                                         fallbackYields={["bytes"]}
                                         helperText="Where the bytes come from."
-                                        status={sourceStatusNode(editChecking, editSourceCheck, "reader", editSourceIssue)}
+                                        status={editSourceHasUrl ? sourceStatusNode(editChecking, editSourceCheck, "reader", editSourceIssue) : null}
                                     />
                                     <ConsumesCaption facet="reader" />
                                     <FormatCaption format={editReaderFormat} from={editReaderInfo.from} />
@@ -2056,7 +2076,7 @@ export default function ComponentEditorDialog({
                                         draft={editSourceDraft}
                                         onDraftChange={(patch) => {
                                             setEditSourceDraft(prev => ({ ...prev, ...patch }));
-                                            if ("url" in patch) setEditSourceCheck(null);
+                                            if ("url" in patch || "secret" in patch || "secretKey" in patch) setEditSourceCheck(null);
                                         }}
                                         componentName={editName}
                                         onSaveSecret={saveEditSecret}
@@ -2066,10 +2086,11 @@ export default function ComponentEditorDialog({
                                         onDescriptorBlur={checkEditSource}
                                         onTest={checkEditSource}
                                         testing={editChecking}
+                                        testDisabled={!editSourceHasUrl}
                                         canList={editCanList}
                                         fallbackYields={["address"]}
                                         helperText="The address the endpoint is reached at."
-                                        status={sourceStatusNode(editChecking, editSourceCheck, "translator", editSourceIssue)}
+                                        status={editSourceHasUrl ? sourceStatusNode(editChecking, editSourceCheck, "translator", editSourceIssue) : null}
                                     />
                                     <ConsumesCaption facet="translator" />
                                     <EndpointFields

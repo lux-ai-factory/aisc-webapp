@@ -743,6 +743,42 @@ describe('AISystemSettings source reachability + guardrails (ADR 0019)', () => {
         expect(text).not.toContain('File found');
     });
 
+    it('does not validate or show Reachable for an empty URL, and disables Test', async () => {
+        const fetch = mockFetch({});
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        const testButton = buttonByText('Test') as HTMLButtonElement;
+        expect(testButton.disabled).toBe(true);
+        await act(async () => { blurField(inputByLabel('URL')); });
+        await act(async () => {});
+        expect((fetch.mock.calls as [string, RequestInit?][]).some(
+            ([url]) => url.includes('/sources/validate'),
+        )).toBe(false);
+        const text = document.body.textContent ?? '';
+        expect(text).not.toContain('Reachable');
+        expect(text).not.toContain('Not reachable');
+    });
+
+    it('reports a pathless endpoint with HTTP 404 as Reachable (not Not reachable)', async () => {
+        const fetch = mockFetch({
+            sourceValidation: sourceValidation({
+                exists: true, status: 404, format: null, kind: 'endpoint', error: null,
+            }),
+        });
+        vi.stubGlobal('fetch', fetch);
+        await renderSettings();
+        await openLlmDialog();
+        await act(async () => { setInputValue(inputByLabel('Name'), 'api'); });
+        await act(async () => { setInputValue(inputByLabel('URL'), 'https://api.test/v1'); });
+        await act(async () => { setInputValue(passwordInput(), 'sk-key'); });
+        await act(async () => { buttonByText('Test').click(); });
+        await act(async () => {});
+        const text = document.body.textContent ?? '';
+        expect(text).toContain('Reachable · HTTP 404');
+        expect(text).not.toContain('Not reachable');
+    });
+
     it('reports Not reachable for a translator URL', async () => {
         const fetch = mockFetch({ sourceValidation: sourceValidation({ exists: false, status: null, error: 'Could not reach the URL' }) });
         vi.stubGlobal('fetch', fetch);
