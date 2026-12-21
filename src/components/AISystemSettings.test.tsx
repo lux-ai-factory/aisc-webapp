@@ -197,9 +197,13 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderSettings(presentation: 'app' | 'assessment' = 'app') {
+async function renderSettings(props: {
+    presentation?: 'app' | 'assessment';
+    refreshToken?: number;
+    onChanged?: () => void;
+} = {}) {
     await act(async () => {
-        root.render(<AISystemSettings presentation={presentation} />);
+        root.render(<AISystemSettings {...props} />);
     });
     await act(async () => {});
 }
@@ -1556,7 +1560,7 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
     });
 
     it('omits the compliance banner and system details card in the assessment presentation', async () => {
-        await renderSettings('assessment');
+        await renderSettings({ presentation: 'assessment' });
         const text = document.body.textContent ?? '';
         expect(document.querySelector('[data-testid="compliance-components-banner"]')).toBeNull();
         expect(text).not.toContain('In compliance mode, components are declared from the AI card');
@@ -1567,12 +1571,56 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
     });
 
     it('keeps the compliance banner absent and shows the system details card for classic presentation', async () => {
-        await renderSettings('app');
+        await renderSettings({ presentation: 'app' });
         const text = document.body.textContent ?? '';
         expect(document.querySelector('[data-testid="compliance-components-banner"]')).toBeNull();
         expect(text).toContain('System');
         expect(text).toContain('id: s1');
         expect(text).toContain('Components drive what can be assessed in this project.');
         expect(text).toContain('AI System');
+    });
+
+    it('refetches when refreshToken changes and reports external changes via onChanged', async () => {
+        const options: MockOptions = { components: [...components] };
+        vi.stubGlobal('fetch', mockFetch(options));
+        const onChanged = vi.fn();
+        await renderSettings({ refreshToken: 0, onChanged });
+        expect(document.body.textContent ?? '').toContain('Model A');
+
+        // A component created elsewhere (e.g. a guided card row) appears on refresh.
+        options.components = [
+            ...components,
+            {
+                pid: 'c-guided',
+                name: 'Guided connection',
+                description: '',
+                component_type: 'endpoint',
+                data: '',
+                file_size: null,
+                url: 'https://guided.example/v1',
+                adapter: 'openai',
+                protocol: 'openai-chat',
+            },
+        ];
+        await act(async () => {
+            root.render(<AISystemSettings refreshToken={1} onChanged={onChanged} />);
+        });
+        await act(async () => {});
+        expect(document.body.textContent ?? '').toContain('Guided connection');
+
+        // An edit/delete done here notifies the guided page.
+        const deleteIcon = document.querySelector('button[aria-label="Delete Model A"]') as HTMLButtonElement;
+        expect(deleteIcon).toBeTruthy();
+        await act(async () => {
+            deleteIcon.click();
+        });
+        await act(async () => {});
+        const deleteButtons = Array.from(document.querySelectorAll('button')).filter(
+            (b) => (b.textContent ?? '').trim() === 'Delete',
+        );
+        expect(deleteButtons.length).toBeGreaterThan(0);
+        await act(async () => { (deleteButtons[deleteButtons.length - 1] as HTMLButtonElement).click(); });
+        await act(async () => {});
+        expect(onChanged).toHaveBeenCalled();
     });
 });
