@@ -36,6 +36,18 @@ describe('componentCompat role fit (ADR 0024)', () => {
         ], adapters, dataAdapters)).toHaveLength(1);
     });
 
+    it('uses effective roles: helper roles satisfy tool, tool alone does not satisfy judge', () => {
+        expect(componentUsage(endpoint(['judge']), [
+            { plugin: plugin('p1', 'Chat'), defs: [slot(['tool'])] },
+        ], adapters, dataAdapters)).toHaveLength(1);
+        expect(componentUsage(endpoint(['judge']), [
+            { plugin: plugin('p1', 'Chat'), defs: [slot(['tool', 'judge'])] },
+        ], adapters, dataAdapters)).toHaveLength(1);
+        expect(componentUsage(endpoint(['tool']), [
+            { plugin: plugin('p1', 'Chat'), defs: [slot(['judge'])] },
+        ], adapters, dataAdapters)).toHaveLength(0);
+    });
+
     it('accepts any compatible component when the slot requires no roles', () => {
         expect(componentUsage(endpoint([]), [
             { plugin: plugin('p1', 'Chat'), defs: [slot()] },

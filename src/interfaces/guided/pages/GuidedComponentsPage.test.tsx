@@ -19,28 +19,6 @@ vi.mock('../../../context/ProjectContext', () => ({
     }),
 }));
 
-vi.mock('../../../components/AISystemSettings', () => ({
-    default: ({
-        presentation = 'app',
-        refreshToken,
-        onChanged,
-    }: {
-        presentation?: string;
-        refreshToken?: number;
-        onChanged?: () => void;
-    }) => (
-        <div
-            data-testid="advanced-aisystem"
-            data-presentation={presentation}
-            data-refresh-token={String(refreshToken ?? '')}
-        >
-            <button type="button" data-testid="advanced-changed" onClick={() => onChanged?.()}>
-                changed
-            </button>
-        </div>
-    ),
-}));
-
 const _url = { key: 'url', label: 'URL', target: 'url', widget: 'url', required: true };
 const _secret = { key: 'secret', label: 'API key', target: 'secret', widget: 'secret', secret: true };
 const _model = { key: 'model', label: 'Model', target: 'config', widget: 'model' };
@@ -88,9 +66,7 @@ class FakeXMLHttpRequest {
         calls.push({ url: this.url, method: this.method, body: {}, rawBody: body });
         if (this.url.endsWith('/data')) {
             const componentPid = this.url.split('/components/')[1]?.replace('/data', '');
-            const comp =
-                systemComponents.find((c) => c.pid === componentPid) ??
-                endpoints.find((c) => c.pid === componentPid);
+            const comp = components.find((c) => c.pid === componentPid);
             if (failUpload) {
                 this.status = 500;
                 this.responseText = JSON.stringify({ detail: 'upload exploded' });
@@ -168,8 +144,7 @@ const qualifying = {
 };
 
 let links: Link[];
-let systemComponents: Comp[];
-let endpoints: Comp[];
+let components: Comp[];
 let configs: Config[];
 let calls: {
     url: string;
@@ -222,11 +197,19 @@ function installFetch() {
             calls.push({ url, method, body, rawBody: init?.body ?? null });
             if (url.endsWith('/adapters')) return ok(adaptersCatalogue);
             if (url.endsWith('/projects/p1/qualification')) return ok([qualifying]);
-            if (url.endsWith('/projects/p1/aisystem')) {
-                return ok({ pid: 'sys', name: 'sys', description: '', components: systemComponents });
+            if (url.endsWith('/projects/p1') && method === 'GET') {
+                // Return fresh objects so React state observes refreshed roles/mutations.
+                return ok({
+                    pid: 'p1', name: 'demo', plugins: [],
+                    components: components.map((c) => ({
+                        ...c,
+                        roles: c.roles ? [...c.roles] : c.roles,
+                    })),
+                });
             }
-            if (url.endsWith('/projects/p1/endpoints')) return ok(endpoints);
-            if (url.endsWith('/project/settings/p1') && method === 'GET') return ok(configs);
+            if (url.endsWith('/project/settings/p1') && method === 'GET') {
+                return ok(configs.map((c) => ({ ...c, json_value: { ...c.json_value } })));
+            }
             if (url.endsWith('/project/settings/p1') && method === 'POST') {
                 const created: Config = {
                     pid: `cfg-${++seq}`,
@@ -256,7 +239,7 @@ function installFetch() {
                 const link = links.find((l) => l.component_key === key);
                 if (!link) return ok({ detail: 'no such card component' }, 404);
                 const componentPid = String(body.engine_component_pid ?? '');
-                const comp = systemComponents.find((c) => c.pid === componentPid);
+                const comp = components.find((c) => c.pid === componentPid);
                 link.engine_component_pid = comp ? comp.pid : '';
                 link.missing = !comp;
                 link.changed = false;
@@ -297,15 +280,12 @@ function installFetch() {
                         : null,
                     json_value: (body.json_value as Record<string, unknown>) ?? {},
                 };
-                if (roles.includes('assessed')) systemComponents = [...systemComponents, created];
-                if (roles.includes('tool')) endpoints = [...endpoints, created];
+                components = [...components, created];
                 return ok(created);
             }
             if (url.includes('/components/') && url.endsWith('/data') && method === 'PUT') {
                 const componentPid = url.split('/components/')[1].replace('/data', '');
-                const comp =
-                    systemComponents.find((c) => c.pid === componentPid) ??
-                    endpoints.find((c) => c.pid === componentPid);
+                const comp = components.find((c) => c.pid === componentPid);
                 if (!comp) return ok({ detail: 'no such component' }, 404);
                 if (failUpload) return ok({ detail: 'upload exploded' }, 500);
                 const form = init?.body as FormData;
@@ -322,9 +302,7 @@ function installFetch() {
                 if (body.roles !== undefined && failRolesPatch) {
                     return ok({ detail: 'roles exploded' }, 500);
                 }
-                const comp =
-                    systemComponents.find((c) => c.pid === componentPid) ??
-                    endpoints.find((c) => c.pid === componentPid);
+                const comp = components.find((c) => c.pid === componentPid);
                 if (!comp) return ok({ detail: 'no such component' }, 404);
                 if (body.name !== undefined) comp.name = String(body.name);
                 if (body.url !== undefined) comp.url = String(body.url);
@@ -341,27 +319,7 @@ function installFetch() {
                 if (body.adapter_config !== undefined) {
                     comp.adapter_config = body.adapter_config as Record<string, unknown>;
                 }
-                if (Array.isArray(body.roles)) {
-                    const roles = body.roles as string[];
-                    // Keep the same object identity in both lists where applicable.
-                    for (const list of [systemComponents, endpoints]) {
-                        const existing = list.find((c) => c.pid === componentPid);
-                        if (existing) existing.roles = roles;
-                    }
-                    comp.roles = roles;
-                    if (roles.includes('assessed') && !systemComponents.some((c) => c.pid === componentPid)) {
-                        systemComponents = [...systemComponents, { ...comp, roles }];
-                    }
-                    if (!roles.includes('assessed')) {
-                        systemComponents = systemComponents.filter((c) => c.pid !== componentPid);
-                    }
-                    if (roles.includes('tool') && !endpoints.some((c) => c.pid === componentPid)) {
-                        endpoints = [...endpoints, { ...comp, roles }];
-                    }
-                    if (!roles.includes('tool')) {
-                        endpoints = endpoints.filter((c) => c.pid !== componentPid);
-                    }
-                }
+                if (Array.isArray(body.roles)) comp.roles = body.roles as string[];
                 if (body.secret) {
                     comp.has_secret = true;
                     comp.secret_key = comp.secret_key || `component:${comp.pid}:key`;
@@ -370,8 +328,7 @@ function installFetch() {
             }
             if (url.includes('/components/') && method === 'DELETE') {
                 const componentPid = url.split('/components/')[1];
-                systemComponents = systemComponents.filter((c) => c.pid !== componentPid);
-                endpoints = endpoints.filter((c) => c.pid !== componentPid);
+                components = components.filter((c) => c.pid !== componentPid);
                 for (const link of links) {
                     if (link.engine_component_pid === componentPid) {
                         link.engine_component_pid = '';
@@ -419,13 +376,11 @@ beforeEach(() => {
             captured_at: '2026-01-01',
         },
     ];
-    systemComponents = [
+    components = [
         endpoint('comp-existing', 'Existing OpenAI connection', {
             url: 'https://api.openai.com/v1',
             adapter_config: { model: 'gpt-4o' },
         }),
-    ];
-    endpoints = [
         endpoint('ep-config', 'Configurator LLM', {
             url: 'https://config.example/v1',
             adapter_config: { model: 'cfg-model' },
@@ -590,12 +545,8 @@ function cardRow(key: string): HTMLElement {
     return document.querySelector(`[data-testid="card-component-${key}"]`) as HTMLElement;
 }
 
-function refreshToken(): string {
-    return document.querySelector('[data-testid="advanced-aisystem"]')?.getAttribute('data-refresh-token') ?? '';
-}
-
 describe('GuidedComponentsPage', () => {
-    it('renders assessed card components, configurator and test tools with categories and advanced editor', async () => {
+    it('renders assessed card rows and the role-grouped component inventory without old sections', async () => {
         await renderPage();
         const assessed = document.querySelector('[data-testid="guided-components-assessed"]') as HTMLElement;
         const c1 = assessed.querySelector('[data-testid="card-component-c1"]') as HTMLElement;
@@ -614,27 +565,33 @@ describe('GuidedComponentsPage', () => {
         expect(document.querySelector('[data-testid="other-system-components"]')).toBeNull();
         expect(document.body.textContent ?? '').not.toContain('Other system components');
 
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        expect(cfgSection.querySelector('[data-testid="configurator-ep-config"]')).toBeTruthy();
-        expect(cfgSection.textContent).toContain('Configurator LLM');
-        expect(cfgSection.textContent).toContain('Configurator');
+        // Old separate Configurator/Test tools sections and embedded advanced editor are gone.
+        expect(document.querySelector('[data-testid="guided-components-configurator"]')).toBeNull();
+        expect(document.querySelector('[data-testid="guided-components-test-tools"]')).toBeNull();
+        expect(document.querySelector('[data-testid="guided-components-advanced"]')).toBeNull();
+        expect(document.body.textContent ?? '').not.toContain('Add configurator LLM');
+        expect(document.body.textContent ?? '').not.toContain('Add test tool LLM');
+        expect(document.body.textContent ?? '').not.toContain('Advanced component editor');
 
-        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
-        expect(toolSection.querySelector('[data-testid="test-tool-ep-tool"]')).toBeTruthy();
-        expect(toolSection.textContent).toContain('Judge tool LLM');
-        // tool-role endpoints include the current configurator (one component can be both)
-        expect(toolSection.querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
+        // Single unified Add component action in the header.
+        const page = document.querySelector('[data-testid="guided-components-page"]') as HTMLElement;
+        expect(buttonIn(page, 'Add component')).toBeTruthy();
+        expect(buttonIn(page, 'Refresh')).toBeTruthy();
 
-        const advanced = document.querySelector('[data-testid="guided-components-advanced"]') as HTMLElement;
-        expect(advanced.textContent).toContain('Advanced component editor');
-        const system = advanced.querySelector('[data-testid="advanced-aisystem"]') as HTMLElement;
-        expect(system.getAttribute('data-presentation')).toBe('assessment');
-        expect(system.getAttribute('data-refresh-token')).toBe('0');
+        // Always-visible grouped inventory uses project.components.
+        const list = document.querySelector('[data-testid="guided-components-list"]') as HTMLElement;
+        expect(list).toBeTruthy();
+        expect(list.textContent).toContain('All components');
+        const assessedGroup = document.querySelector('[data-testid="component-role-group-assessed"]') as HTMLElement;
+        const toolGroup = document.querySelector('[data-testid="component-role-group-tool"]') as HTMLElement;
+        expect(assessedGroup.querySelector('[data-testid="component-role-row-assessed-comp-existing"]')).toBeTruthy();
+        expect(toolGroup.querySelector('[data-testid="component-role-row-tool-ep-config"]')).toBeTruthy();
+        expect(toolGroup.querySelector('[data-testid="component-role-row-tool-ep-tool"]')).toBeTruthy();
+        expect(document.querySelector('[data-testid="configurator-badge-ep-config"]')).toBeTruthy();
     });
 
     it('creates, edits and deletes an assessed connection through the shared advanced form and links it', async () => {
         await renderPage();
-        const tokenBefore = Number(refreshToken());
         await click(buttonIn(cardRow('c1'), 'Create connection'));
         let d = dialog('Create connection · Gemma model');
         // Rich shared editor controls are present and the name is prefilled.
@@ -679,7 +636,9 @@ describe('GuidedComponentsPage', () => {
         expect(cardRow('c1').textContent).toContain('Gemma connection');
         expect(cardRow('c1').textContent).toContain('gemma-2');
         expect(cardRow('c1').textContent).toContain('key set');
-        expect(Number(refreshToken())).toBeGreaterThan(tokenBefore);
+        expect(
+            document.querySelector(`[data-testid="component-role-row-assessed-${createdPid}"]`),
+        ).toBeTruthy();
 
         // Edit through the shared edit form, then relink.
         await click(buttonIn(cardRow('c1'), 'Edit connection'));
@@ -703,13 +662,14 @@ describe('GuidedComponentsPage', () => {
         expect(cardRow('c1').textContent).toContain('gemma-3');
 
         // Delete connection.
-        const tokenBeforeDelete = Number(refreshToken());
         await click(buttonIn(cardRow('c1'), 'Delete'));
-        const confirm = dialog('Delete connection');
+        const confirm = dialog('Delete component');
         await act(async () => { buttonIn(confirm, 'Delete').click(); });
         await flush(10);
         expect(calls.some((c) => c.method === 'DELETE' && c.url.includes(`/components/${createdPid}`))).toBe(true);
-        expect(Number(refreshToken())).toBeGreaterThan(tokenBeforeDelete);
+        expect(
+            document.querySelector(`[data-testid="component-role-row-assessed-${createdPid}"]`),
+        ).toBeNull();
         expect(cardRow('c1').textContent).toContain('Not connected');
         expect(buttonIn(cardRow('c1'), 'Create connection')).toBeTruthy();
     });
@@ -722,8 +682,8 @@ describe('GuidedComponentsPage', () => {
         expect(d.querySelector('[data-testid="link-existing-empty"]')).toBeTruthy();
         await click(buttonIn(d, 'Cancel'));
 
-        // A change in the advanced editor updates the guided list without reload.
-        systemComponents.push({
+        // Refreshing the inventory picks up a newly created assessed component.
+        components.push({
             pid: 'spare-ds',
             name: 'Spare dataset',
             description: '',
@@ -735,7 +695,7 @@ describe('GuidedComponentsPage', () => {
             source: 'upload',
             source_config: {},
         });
-        await click(document.querySelector('[data-testid="advanced-changed"]'));
+        await click(buttonIn(document.querySelector('[data-testid="guided-components-page"]')!, 'Refresh'));
         await flush(8);
 
         const postsBefore = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).length;
@@ -774,7 +734,7 @@ describe('GuidedComponentsPage', () => {
             source: 'upload',
             roles: ['assessed'],
         });
-        const created = systemComponents[systemComponents.length - 1];
+        const created = components[components.length - 1];
         const putIdx = calls.findIndex((c) => c.method === 'PUT' && c.url.endsWith(`/components/${created.pid}/data`));
         expect(putIdx).toBeGreaterThan(postIdx);
         const putBody = calls[putIdx].rawBody as FormData;
@@ -824,7 +784,7 @@ describe('GuidedComponentsPage', () => {
             format: 'csv',
             roles: ['assessed'],
         });
-        const dsCreated = systemComponents[systemComponents.length - 1];
+        const dsCreated = components[components.length - 1];
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-ds-url/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === dsCreated.pid)).toBe(true);
         expect(cardRow('c-ds-url').textContent).toContain('Dataset · csv · URL https://example.test/orgs.csv');
 
@@ -849,13 +809,13 @@ describe('GuidedComponentsPage', () => {
             format: 'onnx',
             roles: ['assessed'],
         });
-        const modelCreated = systemComponents[systemComponents.length - 1];
+        const modelCreated = components[components.length - 1];
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-model-url/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === modelCreated.pid)).toBe(true);
         expect(cardRow('c-model-url').textContent).toContain('Model · onnx · URL https://example.test/guard.onnx');
     });
 
     it('derives and creates a datashape through the shared form and handles derive errors', async () => {
-        systemComponents.push({
+        components.push({
             pid: 'ds-existing',
             name: 'Org dataset',
             description: '',
@@ -894,7 +854,7 @@ describe('GuidedComponentsPage', () => {
             },
             roles: ['assessed'],
         });
-        const created = systemComponents[systemComponents.length - 1];
+        const created = components[components.length - 1];
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/card-components/c-shape/link') && (c.body as { engine_component_pid?: string }).engine_component_pid === created.pid)).toBe(true);
         expect(cardRow('c-shape').textContent).toContain('DataShape · from Org dataset');
 
@@ -910,7 +870,7 @@ describe('GuidedComponentsPage', () => {
         expect(buttonIn(d, 'Create connection')).toHaveProperty('disabled', true);
     });
 
-    it('creates Agent, REST, Model API and Custom adapter endpoints through the shared form', async () => {
+    it('creates Agent, REST, Model API and Custom adapter components through the shared form', async () => {
         links.push(cardLink('c-agent', 'Agent row', 'other'));
         links.push(cardLink('c-rest', 'REST row', 'other'));
         links.push(cardLink('c-oip', 'Model API row', 'other'));
@@ -1002,7 +962,7 @@ describe('GuidedComponentsPage', () => {
     });
 
     it('summarises and edits connected dataset, model URL and datashape components with the shared edit form', async () => {
-        systemComponents.push(
+        components.push(
             {
                 pid: 'ds-upload',
                 name: 'Orgs dataset',
@@ -1101,270 +1061,196 @@ describe('GuidedComponentsPage', () => {
         expect(cardRow('c-shape').textContent).toContain('Renamed shape');
     });
 
-    it('adds configurator and test-tool LLMs through the shared LLM-only form, edits, clears and deletes', async () => {
-        await renderPage();
-        const cfgSection = () => document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        const toolSection = () => document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
-
-        // Configurator LLM: shared rich form restricted to LLM, then sets ai_assistant.
-        await click(buttonIn(cfgSection(), 'Add configurator LLM'));
-        let d = dialog('Add configurator LLM');
-        expect(d.textContent ?? '').toContain('Start from:');
-        expect(Array.from(d.querySelectorAll('.MuiChip-root')).map((c) => (c.textContent ?? '').trim())).toEqual(
-            expect.arrayContaining(['LLM / chat endpoint', 'Assessed', 'Tool', 'Judge', 'Generator']),
+    it('groups all components by raw role, including multi-role, custom and unassigned', async () => {
+        components.push(
+            endpoint('ep-judge', 'Judge helper', { roles: ['judge'] }),
+            endpoint('ep-attacker', 'Attacker helper', { roles: ['attacker'] }),
+            endpoint('ep-grader', 'Grader helper', { roles: ['grader'] }),
+            endpoint('ep-embed', 'Embedder helper', { roles: ['embedder'] }),
+            endpoint('ep-gen', 'Generator helper', { roles: ['generator'] }),
+            endpoint('ep-multi', 'Multi helper', { roles: ['assessed', 'attacker'] }),
+            endpoint('ep-custom', 'Custom helper', { roles: ['zeta', 'reviewer'] }),
+            {
+                pid: 'c-none', name: 'No roles dataset', description: '',
+                component_type: 'dataset', data: 'x.csv', file_size: 1, roles: [],
+            },
         );
-        expect(d.querySelector('[data-testid="role-toggle-tool"]')?.getAttribute('aria-pressed')).toBe('true');
-        expect(buttonIn(d, 'Test')).toBeTruthy();
-        expect(buttonIn(d, 'Refresh models')).toBeTruthy();
-        await act(async () => {
-            setMuiInput(inputByLabel('Name', d), 'New configurator');
-            setMuiInput(inputByLabel('URL', d), 'https://newcfg.example/v1');
-            setMuiInput(inputByLabel('Model', d), 'cfg-model-2');
-            setMuiInput(d.querySelector('input[type="password"]') as HTMLInputElement, 'sk-cfg');
-        });
-        await act(async () => {
-            buttonIn(d, 'Add configurator LLM').click();
-        });
-        await flush(14);
-        const cfgCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components'));
-        expect(cfgCreate!.body).toMatchObject({
-            name: 'New configurator',
-            roles: ['tool'],
-            component_type: 'endpoint',
-            source: 'url',
-            source_config: { url: 'https://newcfg.example/v1' },
-            url: 'https://newcfg.example/v1',
-            adapter: 'openai',
-            protocol: 'openai-chat',
-            preset: 'llm',
-            adapter_config: { model: 'cfg-model-2' },
-            secret: 'sk-cfg',
-        });
-        const newCfgPid = `comp-${seq}`;
-        const cfgSet = calls.find((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1'));
-        expect(cfgSet!.body).toEqual({ json_value: { type: 'string', value: newCfgPid } });
-        expect(cfgSection().querySelector(`[data-testid="configurator-${newCfgPid}"]`)).toBeTruthy();
-        // both tool-role endpoints stay listed as test tools
-        expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
+        await renderPage();
 
-        // Editing configurator uses the shared LLM-only edit form (only openai adapter).
-        await click(buttonIn(cfgSection().querySelector(`[data-testid="configurator-${newCfgPid}"]`)!, 'Edit connection'));
-        d = dialog('Edit configurator LLM');
-        expect(d.textContent ?? '').not.toContain('Start from:');
-        await openCombobox('Adapter', d);
-        const adapterOptions = Array.from(document.querySelectorAll('[role="option"]')).map((el) => (el.textContent ?? '').trim());
-        expect(adapterOptions).toEqual([
-            'default for the protocol',
-            'OpenAI-compatible / LLM (openai)',
+        const groupIds = Array.from(document.querySelectorAll('[data-testid^="component-role-group-"]'))
+            .map((el) => el.getAttribute('data-testid'));
+        expect(groupIds).toEqual([
+            'component-role-group-assessed',
+            'component-role-group-tool',
+            'component-role-group-judge',
+            'component-role-group-attacker',
+            'component-role-group-grader',
+            'component-role-group-embedder',
+            'component-role-group-generator',
+            'component-role-group-reviewer',
+            'component-role-group-zeta',
+            'component-role-group-none',
         ]);
-        await chooseOption('OpenAI-compatible / LLM (openai)');
-        await act(async () => {
-            setMuiInput(inputByLabel('Model', d), 'cfg-model-3');
-            buttonIn(d, 'Save changes').click();
-        });
-        await flush(12);
-        const cfgPatch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith(`/components/${newCfgPid}`)).pop();
-        expect(cfgPatch!.body).toMatchObject({ adapter_config: { model: 'cfg-model-3' }, adapter: 'openai', protocol: 'openai-chat' });
-        expect(calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop()!.body).toEqual({
-            json_value: { type: 'string', value: newCfgPid },
-        });
 
-        // Test tool LLM: shared LLM-only form, scope test_tool, does NOT touch ai_assistant config.
-        const configCallsBefore = calls.filter((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET').length;
-        await click(buttonIn(toolSection(), 'Add test tool LLM'));
-        const d2 = dialog('Add test tool LLM');
-        expect(Array.from(d2.querySelectorAll('.MuiChip-root')).map((c) => (c.textContent ?? '').trim())).toEqual(
-            expect.arrayContaining(['LLM / chat endpoint', 'Assessed', 'Tool', 'Judge', 'Generator']),
-        );
-        expect(d2.querySelector('[data-testid="role-toggle-tool"]')?.getAttribute('aria-pressed')).toBe('true');
+        // A multi-role component appears under every raw role it carries.
+        expect(document.querySelector('[data-testid="component-role-row-assessed-ep-multi"]')).toBeTruthy();
+        expect(document.querySelector('[data-testid="component-role-row-attacker-ep-multi"]')).toBeTruthy();
+        // Helper roles are grouped raw: judge-only appears under judge, not tool.
+        const judgeRow = document.querySelector('[data-testid="component-role-row-judge-ep-judge"]') as HTMLElement;
+        expect(judgeRow).toBeTruthy();
+        expect(judgeRow.querySelector('[data-testid="component-role-judge"]')).toBeTruthy();
+        expect(judgeRow.querySelector('[data-testid="component-role-tool"]')).toBeNull();
+        expect(document.querySelector('[data-testid="component-role-row-tool-ep-judge"]')).toBeNull();
+        // Unassigned components are grouped separately.
+        expect(document.querySelector('[data-testid="component-role-row-none-c-none"]')).toBeTruthy();
+        // Custom groups are alphabetical and labelled by slug.
+        const reviewerGroup = document.querySelector('[data-testid="component-role-group-reviewer"]') as HTMLElement;
+        expect(reviewerGroup.textContent).toContain('reviewer');
+    });
+
+    it('shows the all-components empty state only when there are no components', async () => {
+        components = [];
+        await renderPage();
+        expect(document.querySelector('[data-testid="all-components-empty"]')).toBeTruthy();
+        expect(document.querySelector('[data-testid^="component-role-group-"]')).toBeNull();
+    });
+
+    it('adds a component through the bigger Add component modal, then edits roles and deletes from the list', async () => {
+        await renderPage();
+        const page = document.querySelector('[data-testid="guided-components-page"]') as HTMLElement;
+        await click(buttonIn(page, 'Add component'));
+        let d = dialog('Add component');
+        // Bigger modal (lg width + tall paper) with the full shortcut list.
+        expect(d.className).toContain('MuiDialog-paperWidthLg');
+        expect(d.className).toContain('MuiDialog-paperFullWidth');
+        expect(d.querySelector('[data-testid="role-toggle-assessed"]')?.getAttribute('aria-pressed')).toBe('true');
+        for (const role of ['judge', 'attacker', 'grader', 'embedder', 'generator']) {
+            expect(d.querySelector(`[data-testid="role-toggle-${role}"]`)).toBeTruthy();
+        }
+        expect(d.textContent ?? '').toContain('OpenAI-compatible LLM endpoint');
+
+        await clickChip(d, 'LLM / chat endpoint');
         await act(async () => {
-            setMuiInput(inputByLabel('Name', d2), 'Judge model');
-            setMuiInput(inputByLabel('URL', d2), 'https://judge.example/v1');
-            setMuiInput(inputByLabel('Model', d2), 'judge-1');
+            setMuiInput(inputByLabel('Name', d), 'New Judge LLM');
+            setMuiInput(inputByLabel('URL', d), 'https://newjudge.example/v1');
+            setMuiInput(inputByLabel('Model', d), 'judge-model');
         });
-        await act(async () => {
-            buttonIn(d2, 'Add test tool LLM').click();
-        });
+        // Replace the default assessed role with the helper `judge` role.
+        await act(async () => { (d.querySelector('[data-testid="role-toggle-assessed"]') as HTMLElement).click(); });
+        await act(async () => { (d.querySelector('[data-testid="role-toggle-judge"]') as HTMLElement).click(); });
+        await act(async () => { buttonIn(d, 'Add component').click(); });
         await flush(14);
-        const toolCreate = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
-        expect(toolCreate!.body).toMatchObject({
-            name: 'Judge model',
-            roles: ['tool'],
+
+        const createCall = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components')).pop();
+        expect(createCall!.body).toMatchObject({
+            name: 'New Judge LLM',
+            roles: ['judge'],
+            component_type: 'endpoint',
             adapter: 'openai',
             protocol: 'openai-chat',
-            adapter_config: { model: 'judge-1' },
+            url: 'https://newjudge.example/v1',
+            adapter_config: { model: 'judge-model' },
         });
-        expect(toolCreate!.body).not.toHaveProperty('secret');
-        const configCallsAfter = calls.filter((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET').length;
-        expect(configCallsAfter).toBe(configCallsBefore);
-        const judgePid = `comp-${seq}`;
-        expect(toolSection().querySelector(`[data-testid="test-tool-${judgePid}"]`)).toBeTruthy();
+        const createdPid = `comp-${seq}`;
+        expect(document.querySelector(`[data-testid="component-role-row-judge-${createdPid}"]`)).toBeTruthy();
+        expect(document.querySelector(`[data-testid="component-role-row-assessed-${createdPid}"]`)).toBeNull();
 
-        // Use as configurator updates ai_assistant and moves it into configurator.
-        await click(buttonIn(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')!, 'Use as configurator'));
-        const switchCall = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
-        expect(switchCall!.body).toEqual({ json_value: { type: 'string', value: 'ep-tool' } });
-        expect(cfgSection().querySelector('[data-testid="configurator-ep-tool"]')).toBeTruthy();
-        // both remain tool-role test tools; the selected one also carries Configurator badge
-        expect(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')).toBeTruthy();
-        expect(toolSection().querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
+        // Edit from the list: roles are prefilled, PATCH replaces roles, list regroups.
+        const judgeRow = document.querySelector(`[data-testid="component-role-row-judge-${createdPid}"]`) as HTMLElement;
+        await click(buttonIn(judgeRow, 'Edit'));
+        d = dialog('Edit component · New Judge LLM');
+        expect(d.className).toContain('MuiDialog-paperWidthLg');
+        expect((d.querySelector('[data-testid="role-toggle-judge"]') as HTMLElement).getAttribute('aria-pressed')).toBe('true');
+        await act(async () => { (d.querySelector('[data-testid="role-toggle-judge"]') as HTMLElement).click(); });
+        await act(async () => { (d.querySelector('[data-testid="role-toggle-attacker"]') as HTMLElement).click(); });
+        await act(async () => { buttonIn(d, 'Save changes').click(); });
+        await flush(14);
+        const patch = calls.filter((c) => c.method === 'PATCH' && c.url.endsWith(`/components/${createdPid}`)).pop();
+        expect(patch!.body).toMatchObject({ roles: ['attacker'] });
+        expect(document.querySelector(`[data-testid="component-role-row-attacker-${createdPid}"]`)).toBeTruthy();
+        expect(document.querySelector(`[data-testid="component-role-row-judge-${createdPid}"]`)).toBeNull();
 
-        // Clear configurator sets value "" and shows empty state.
-        await click(buttonIn(cfgSection(), 'Clear configurator'));
-        const clearCall = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
-        expect(clearCall!.body).toEqual({ json_value: { type: 'string', value: '' } });
-        expect(cfgSection().querySelector('[data-testid="configurator-empty"]')).toBeTruthy();
-
-        // Delete configurator clears the config value and deletes the component.
-        await click(buttonIn(toolSection().querySelector('[data-testid="test-tool-ep-tool"]')!, 'Use as configurator'));
-        await click(buttonIn(cfgSection().querySelector('[data-testid="configurator-ep-tool"]')!, 'Delete'));
-        const confirm = dialog('Delete connection');
-        await act(async () => {
-            buttonIn(confirm, 'Delete').click();
-        });
-        await flush(10);
-        expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/components/ep-tool'))).toBe(true);
-        const deleteClear = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
-        expect(deleteClear!.body).toEqual({ json_value: { type: 'string', value: '' } });
+        // Delete from the list.
+        const attackerRow = document.querySelector(`[data-testid="component-role-row-attacker-${createdPid}"]`) as HTMLElement;
+        await click(buttonIn(attackerRow, 'Delete'));
+        const confirm = dialog('Delete component');
+        await act(async () => { buttonIn(confirm, 'Delete').click(); });
+        await flush(12);
+        expect(calls.some((c) => c.method === 'DELETE' && c.url.includes(`/components/${createdPid}`))).toBe(true);
+        expect(document.querySelector(`[data-testid="component-role-row-attacker-${createdPid}"]`)).toBeNull();
     });
 
-    it('promotes an assessed-only component to tool when used as configurator and sets ai_assistant', async () => {
-        endpoints = endpoints.filter((e) => e.pid !== 'ep-config' && e.pid !== 'ep-tool');
+    it('uses an assessed-only LLM as configurator by adding tool while preserving assessed', async () => {
         configs = [];
         await renderPage();
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        const d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
-        const row = d.querySelector('[data-testid="project-use-existing-comp-existing"]') as HTMLElement;
-        expect(row).toBeTruthy();
-        expect(row.querySelector('[data-testid="component-role-assessed"]')).toBeTruthy();
-        await act(async () => { buttonIn(row, 'Use as configurator').click(); });
-        await flush(14);
-
-        const rolePatch = calls.find((c) => c.method === 'PATCH' && c.url.endsWith('/components/comp-existing'));
-        expect(rolePatch!.body).toEqual({ roles: ['assessed', 'tool'] });
-        const cloneCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/clone-llm'));
-        expect(cloneCall).toBeUndefined();
-        const configCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/project/settings/p1'));
-        expect(configCreate).toBeTruthy();
-        expect(configCreate!.body).toMatchObject({
-            category: 'variables',
-            key: 'ai_assistant',
-            json_value: { type: 'string', value: 'comp-existing' },
-        });
-        expect(cfgSection.querySelector('[data-testid="configurator-comp-existing"]')).toBeTruthy();
-        // The component keeps its assessed role and remains on the system list.
-        expect(systemComponents.some((c) => c.pid === 'comp-existing')).toBe(true);
-        expect(systemComponents.find((c) => c.pid === 'comp-existing')!.roles).toEqual(['assessed', 'tool']);
-    });
-
-    it('promotes an assessed-only component to tool when used as test tool without touching ai_assistant', async () => {
-        endpoints = endpoints.filter((e) => e.pid !== 'ep-config' && e.pid !== 'ep-tool');
-        configs = [];
-        await renderPage();
-        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
-        await click(buttonIn(toolSection, 'Use existing component'));
-        const d = dialog('Use existing component');
-        const row = d.querySelector('[data-testid="project-use-existing-comp-existing"]') as HTMLElement;
-        expect(row).toBeTruthy();
-        await act(async () => { buttonIn(row, 'Use as test tool').click(); });
-        await flush(14);
-
+        const button = document.querySelector('[data-testid="use-as-configurator-assessed-comp-existing"]') as HTMLButtonElement;
+        expect(button).toBeTruthy();
+        await click(button);
+        await flush(12);
         const rolePatch = calls.find((c) => c.method === 'PATCH' && c.url.endsWith('/components/comp-existing'));
         expect(rolePatch!.body).toEqual({ roles: ['assessed', 'tool'] });
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/projects/p1/components'))).toBe(false);
-        expect(calls.some((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET')).toBe(false);
-        expect(toolSection.querySelector('[data-testid="test-tool-comp-existing"]')).toBeTruthy();
-        expect(systemComponents.some((c) => c.pid === 'comp-existing')).toBe(true);
+        const configCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/project/settings/p1'));
+        expect(configCreate).toBeTruthy();
+        expect(configCreate!.body).toMatchObject({
+            category: 'variables', key: 'ai_assistant',
+            json_value: { type: 'string', value: 'comp-existing' },
+        });
+        // Now both roles are grouped and both rows show the Configurator badge + clear action.
+        expect(components.find((c) => c.pid === 'comp-existing')!.roles).toEqual(['assessed', 'tool']);
+        const assessedRow = document.querySelector('[data-testid="component-role-row-assessed-comp-existing"]') as HTMLElement;
+        const toolRow = document.querySelector('[data-testid="component-role-row-tool-comp-existing"]') as HTMLElement;
+        expect(assessedRow.querySelector('[data-testid="configurator-badge-comp-existing"]')).toBeTruthy();
+        expect(toolRow.querySelector('[data-testid="configurator-badge-comp-existing"]')).toBeTruthy();
+        expect(buttonIn(assessedRow, 'Clear configurator')).toBeTruthy();
+
+        await click(buttonIn(assessedRow, 'Clear configurator'));
+        await flush(10);
+        const cleared = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/')).pop();
+        expect(cleared!.body).toEqual({ json_value: { type: 'string', value: '' } });
+        expect(document.querySelector('[data-testid="configurator-badge-comp-existing"]')).toBeNull();
+        expect(buttonIn(document.querySelector('[data-testid="component-role-row-assessed-comp-existing"]')!, 'Use as configurator')).toBeTruthy();
     });
 
-    it('offers tool-role candidates with current/already states and empty state only when no LLM exists', async () => {
+    it('uses a helper-role LLM as configurator without adding tool to its stored roles', async () => {
+        configs = [];
+        components.push(endpoint('ep-judge', 'Judge helper', { roles: ['judge'] }));
         await renderPage();
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
-
-        // Configurator use-existing lists ALL LLM components (assessed union tool).
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        let d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-dialog"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-comp-existing"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-ep-config"]')).toBeTruthy();
-        expect(d.querySelector('[data-testid="project-use-existing-ep-tool"]')).toBeTruthy();
-        const currentCfgRow = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
-        expect((buttonIn(currentCfgRow, 'Current configurator') as HTMLButtonElement).disabled).toBe(true);
-        await act(async () => { buttonIn(d, 'Cancel').click(); });
-
-        // Test tools use-existing: tool-role rows are already test tools; assessed-only is actionable.
-        await click(buttonIn(toolSection, 'Use existing component'));
-        d = dialog('Use existing component');
-        const alreadyToolRow = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
-        expect((buttonIn(alreadyToolRow, 'Already a test tool') as HTMLButtonElement).disabled).toBe(true);
-        const assessedRow = d.querySelector('[data-testid="project-use-existing-comp-existing"]') as HTMLElement;
-        expect(buttonIn(assessedRow, 'Use as test tool')).toBeTruthy();
-        await act(async () => { buttonIn(d, 'Cancel').click(); });
-
-        // A tool-role candidate can become configurator without a roles PATCH.
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        d = dialog('Use existing component');
-        const toolRow = d.querySelector('[data-testid="project-use-existing-ep-tool"]') as HTMLElement;
-        const patchCountBefore = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/components/')).length;
-        await act(async () => { buttonIn(toolRow, 'Use as configurator').click(); });
+        const button = document.querySelector('[data-testid="use-as-configurator-judge-ep-judge"]') as HTMLButtonElement;
+        expect(button).toBeTruthy();
+        await click(button);
         await flush(12);
-        expect(calls.filter((c) => c.method === 'PATCH' && c.url.includes('/components/')).length).toBe(patchCountBefore);
-        const cfgSet = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/cfg1')).pop();
-        expect(cfgSet!.body).toEqual({ json_value: { type: 'string', value: 'ep-tool' } });
-        expect(cfgSection.querySelector('[data-testid="configurator-ep-tool"]')).toBeTruthy();
-        // Both tool-role endpoints stay in test tools.
-        expect(toolSection.querySelector('[data-testid="test-tool-ep-config"]')).toBeTruthy();
-        expect(toolSection.querySelector('[data-testid="test-tool-ep-tool"]')).toBeTruthy();
+        expect(calls.some((c) => c.method === 'PATCH' && c.url.endsWith('/components/ep-judge'))).toBe(false);
+        const configCreate = calls.find((c) => c.method === 'POST' && c.url.endsWith('/project/settings/p1'));
+        expect(configCreate!.body).toMatchObject({
+            key: 'ai_assistant', json_value: { type: 'string', value: 'ep-judge' },
+        });
+        expect(components.find((c) => c.pid === 'ep-judge')!.roles).toEqual(['judge']);
+        const judgeRow = document.querySelector('[data-testid="component-role-row-judge-ep-judge"]') as HTMLElement;
+        expect(judgeRow.querySelector('[data-testid="configurator-badge-ep-judge"]')).toBeTruthy();
+        expect(buttonIn(judgeRow, 'Clear configurator')).toBeTruthy();
+
+        // Deleting the current configurator from the list clears ai_assistant.
+        await click(buttonIn(judgeRow, 'Delete'));
+        const confirm = dialog('Delete component');
+        await act(async () => { buttonIn(confirm, 'Delete').click(); });
+        await flush(12);
+        expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/components/ep-judge'))).toBe(true);
+        const cleared = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/project/settings/p1/')).pop();
+        expect(cleared!.body).toEqual({ json_value: { type: 'string', value: '' } });
+        expect(components.some((c) => c.pid === 'ep-judge')).toBe(false);
     });
 
-    it('shows the current configurator (disabled) when it is the only LLM endpoint', async () => {
-        endpoints = endpoints.filter((e) => e.pid === 'ep-config');
-        systemComponents = [];
-        configs[0].json_value = { type: 'string', value: 'ep-config' };
-        await renderPage();
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        const d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')).toBeNull();
-        const row = d.querySelector('[data-testid="project-use-existing-ep-config"]') as HTMLElement;
-        expect(row).toBeTruthy();
-        expect((buttonIn(row, 'Current configurator') as HTMLButtonElement).disabled).toBe(true);
-    });
-
-    it('does not set configurator when the roles PATCH fails', async () => {
-        endpoints = endpoints.filter((e) => e.pid !== 'ep-config' && e.pid !== 'ep-tool');
+    it('does not set configurator when the role PATCH fails', async () => {
         configs = [];
         failRolesPatch = true;
         await renderPage();
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        const d = dialog('Use existing component');
-        const row = d.querySelector('[data-testid="project-use-existing-comp-existing"]') as HTMLElement;
-        await act(async () => { buttonIn(row, 'Use as configurator').click(); });
+        const button = document.querySelector('[data-testid="use-as-configurator-assessed-comp-existing"]') as HTMLButtonElement;
+        await click(button);
         await flush(10);
-        expect(d.querySelector('.guided-components-error[role="alert"]')?.textContent ?? '').toContain('roles exploded');
+        const alert = document.querySelector('.guided-components-error[role="alert"]');
+        expect(alert?.textContent ?? '').toContain('roles exploded');
         expect(calls.some((c) => c.url.includes('/project/settings/p1') && c.method !== 'GET')).toBe(false);
-        expect(cfgSection.querySelector('[data-testid="configurator-empty"]')).toBeTruthy();
-    });
-
-    it('shows the use-existing empty state only when no LLM components exist anywhere', async () => {
-        endpoints = [];
-        configs = [];
-        systemComponents = [];
-        await renderPage();
-        const cfgSection = document.querySelector('[data-testid="guided-components-configurator"]') as HTMLElement;
-        await click(buttonIn(cfgSection, 'Use existing component'));
-        const d = dialog('Use existing component');
-        expect(d.querySelector('[data-testid="project-use-existing-empty"]')?.textContent ?? '').toContain(
-            'No existing LLM components yet',
-        );
-        await click(buttonIn(d, 'Cancel'));
-        const toolSection = document.querySelector('[data-testid="guided-components-test-tools"]') as HTMLElement;
-        await click(buttonIn(toolSection, 'Use existing component'));
-        const d2 = dialog('Use existing component');
-        expect(d2.querySelector('[data-testid="project-use-existing-empty"]')).toBeTruthy();
+        expect(document.querySelector('[data-testid="configurator-badge-comp-existing"]')).toBeNull();
     });
 });

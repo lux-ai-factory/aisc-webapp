@@ -1087,9 +1087,10 @@ function ComponentRolesEditor({ value, onChange }: {
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.75 }}>
                 Roles define where the component can be used; multiple are allowed.
-                {" "}<b>assessed</b> = part of the assessed system; <b>tool</b> = configurator,
-                test tools, judges and generators. The <b>tool</b> role requires an
-                OpenAI-compatible LLM endpoint.
+                {" "}<b>assessed</b> = part of the assessed system. The tool-family
+                roles — <b>tool</b>, <b>judge</b>, <b>attacker</b>, <b>grader</b>,
+                {" "}<b>embedder</b>, <b>generator</b> — mark configurator, test-tool,
+                judge or other helper models, and require an OpenAI-compatible LLM endpoint.
             </Typography>
             <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}>
                 {SUGGESTED_COMPONENT_ROLES.map((role) => {
@@ -1915,8 +1916,9 @@ export default function ComponentEditorDialog({
             <AppDialog
                 open={open && mode === "create"}
                 onClose={onClose}
-                maxWidth="md"
+                maxWidth="lg"
                 fullWidth
+                sx={{ "& .MuiDialog-paper": { minHeight: "80vh", maxHeight: "92vh" } }}
                 title={title ?? "Add component"}
                 actions={
                     <>
@@ -2093,8 +2095,9 @@ export default function ComponentEditorDialog({
             <AppDialog
                 open={open && mode === "edit" && editTarget !== null}
                 onClose={onClose}
-                maxWidth="md"
+                maxWidth="lg"
                 fullWidth
+                sx={{ "& .MuiDialog-paper": { minHeight: "80vh", maxHeight: "92vh" } }}
                 title={title ?? "Edit component"}
                 actions={
                     <>

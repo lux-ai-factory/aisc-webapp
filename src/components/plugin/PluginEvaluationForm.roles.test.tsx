@@ -33,6 +33,7 @@ const components = [
     component('ep-assessed', 'Assessed Endpoint', ['assessed']),
     component('ep-tool', 'Tool Endpoint', ['tool']),
     component('ep-both', 'Both Endpoint', ['assessed', 'tool']),
+    component('ep-judge', 'Judge Endpoint', ['judge']),
 ];
 
 let definitions: Record<string, unknown>[] = [];
@@ -123,7 +124,34 @@ it('filters to tool-role components when the slot requires tool', async () => {
     const names = optionTexts();
     expect(names.some((n) => n.startsWith('Tool Endpoint'))).toBe(true);
     expect(names.some((n) => n.startsWith('Both Endpoint'))).toBe(true);
+    // A helper role effectively carries `tool` for matching.
+    expect(names.some((n) => n.startsWith('Judge Endpoint'))).toBe(true);
     expect(names.some((n) => n.startsWith('Assessed Endpoint'))).toBe(false);
+});
+
+it('requires the helper role itself: tool alone does not satisfy required judge', async () => {
+    definitions = [{ name: 'judge', label: 'Judge', input_type: 'llm', required: true, accepts: ['openai-chat'], roles: ['judge'] }];
+    mockFetch();
+    await renderForm();
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionTexts();
+    expect(names.some((n) => n.startsWith('Judge Endpoint'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Both Endpoint'))).toBe(false);
+    expect(names.some((n) => n.startsWith('Tool Endpoint'))).toBe(false);
+    expect(names.some((n) => n.startsWith('Assessed Endpoint'))).toBe(false);
+});
+
+it('matches a component helper role for required tool + that helper role', async () => {
+    definitions = [{ name: 'judge', label: 'Judge', input_type: 'llm', required: true, accepts: ['openai-chat'], roles: ['tool', 'judge'] }];
+    mockFetch();
+    await renderForm();
+    await act(async () => { openSlotSelect(); });
+    await act(async () => {});
+    const names = optionTexts();
+    expect(names.some((n) => n.startsWith('Judge Endpoint'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Both Endpoint'))).toBe(false);
+    expect(names.some((n) => n.startsWith('Tool Endpoint'))).toBe(false);
 });
 
 it('offers every compatible component when the slot requires no roles', async () => {
@@ -134,7 +162,7 @@ it('offers every compatible component when the slot requires no roles', async ()
     await act(async () => { openSlotSelect(); });
     await act(async () => {});
     const names = optionTexts();
-    for (const name of ['Assessed Endpoint', 'Tool Endpoint', 'Both Endpoint']) {
+    for (const name of ['Assessed Endpoint', 'Tool Endpoint', 'Both Endpoint', 'Judge Endpoint']) {
         expect(names.some((n) => n.startsWith(name))).toBe(true);
     }
 });

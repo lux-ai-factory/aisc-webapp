@@ -221,3 +221,19 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+.guided-components-role-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.guided-components-role-group-head h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guided-components-role-group-head .guided-components-meta {
+  margin-left: 0;
+}

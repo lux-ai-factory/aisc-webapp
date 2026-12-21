@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { AdapterOption, FaceManifest, getAdapters, getPluginInputDefinitions, getProject, getProjectEndpoints, getComponentModels, getComponentModelsStatus, pollModelListing, getFaces, getEvaluationInputsTemplate } from "../../api/api.tsx";
-import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, componentRoleLabel, isReferenceComponent } from "../../models/models.tsx";
+import { Plugin, PluginConfig, PluginInputDefinition, AIComponent, PluginInputValue, componentRoleLabel, effectiveComponentRoles, isReferenceComponent } from "../../models/models.tsx";
 import { Box, Button, Icon, IconButton, CircularProgress, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Card, CardContent, Chip, Typography, Tooltip } from "@mui/material";
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
@@ -39,7 +39,7 @@ function matchesSlot(def: PluginInputDefinition, c: AIComponent, adapters: Adapt
     // Role fit (ADR 0024): every role the slot requires must be present on the
     // component; empty/omitted required roles match any compatible component.
     const requiredRoles = def.roles ?? [];
-    const haveRoles = c.roles ?? [];
+    const haveRoles = effectiveComponentRoles(c);
     if (requiredRoles.some(role => !haveRoles.includes(role))) return false;
     if (def.input_type === 'llm') {
         // Older serialised slots omit `accepts`; an LLM slot is openai-chat.

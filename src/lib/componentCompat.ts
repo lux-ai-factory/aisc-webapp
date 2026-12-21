@@ -16,7 +16,7 @@
  * say *which* plugins can use it and *why*.
  */
 import { AdapterOption, DataAdapterOption } from '../api/api.tsx';
-import { AIComponent, Plugin, PluginInputDefinition } from '../models/models.tsx';
+import { AIComponent, Plugin, PluginInputDefinition, effectiveComponentRoles } from '../models/models.tsx';
 
 /** The slot's accepted value types / face protocols (an LLM slot defaults to
  *  `openai-chat` for an older serialised definition that omits `accepts`). */
@@ -48,7 +48,7 @@ function dataReaderFor(c: AIComponent, accepts: string[], dataAdapters: DataAdap
 function slotReason(c: AIComponent, def: PluginInputDefinition, adapters: AdapterOption[], dataAdapters: DataAdapterOption[]): string | null {
     const requiredRoles = def.roles ?? [];
     if (requiredRoles.length > 0) {
-        const haveRoles = c.roles ?? [];
+        const haveRoles = effectiveComponentRoles(c);
         if (requiredRoles.some((role) => !haveRoles.includes(role))) return null;
     }
     const accepts = acceptsOf(def);

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppDialog from '../../../components/AppDialog';
-import AISystemSettings from '../../../components/AISystemSettings';
 import ComponentEditorDialog, {
     type ComponentEditorInfo,
     type ComponentKind,
@@ -10,9 +9,8 @@ import {
     createProjectConfig,
     deleteComponent,
     getAdapters,
-    getAISystem,
+    getProject,
     getProjectConfigs,
-    getProjectEndpoints,
     updateComponent,
     updateProjectConfig,
     type AdapterOption,
@@ -27,7 +25,10 @@ import {
 import {
     componentRoleLabel,
     componentRoles,
+    effectiveComponentRoles,
+    ROLE_ASSESSED,
     ROLE_TOOL,
+    SUGGESTED_COMPONENT_ROLES,
     withComponentRole,
     type AIComponent,
     type ProjectConfig,
@@ -52,8 +53,6 @@ const ADAPTER_LABELS: Record<string, string> = {
     rest: 'REST',
 };
 
-type ConnectionScope = 'configurator' | 'test_tool';
-
 interface AssessedEditorState {
     mode: 'create' | 'edit';
     key: string;
@@ -64,18 +63,15 @@ interface AssessedEditorState {
     component?: AIComponent;
 }
 
-interface ProjectEndpointEditorState {
-    scope: ConnectionScope;
-    mode: 'create' | 'edit';
-    key: string;
-    title: string;
-    component?: AIComponent;
-}
-
 interface PendingDelete {
-    scope: 'assessed' | ConnectionScope;
     component: AIComponent;
     linkKey?: string;
+}
+
+interface RoleGroup {
+    role: string;
+    label: string;
+    components: AIComponent[];
 }
 
 function isLlmComponent(c: AIComponent): boolean {
@@ -110,7 +106,7 @@ function defaultShortcutForCard(link: CardComponentLink): ComponentKind {
     return 'dataset';
 }
 
-/** Guided Components & connections page (pilot-style assessed / configurator / test tools). */
+/** Guided Components page: AI-card connections plus the role-grouped inventory. */
 export default function GuidedComponentsPage() {
     const { projectUUID: pid } = useProject();
     const [loading, setLoading] = useState(true);
@@ -118,21 +114,18 @@ export default function GuidedComponentsPage() {
     const [notice, setNotice] = useState<string | null>(null);
     const [qualification, setQualification] = useState<Qualification | null>(null);
     const [links, setLinks] = useState<CardComponentLink[]>([]);
-    const [systemComponents, setSystemComponents] = useState<AIComponent[]>([]);
-    const [endpoints, setEndpoints] = useState<AIComponent[]>([]);
+    const [components, setComponents] = useState<AIComponent[]>([]);
     const [configs, setConfigs] = useState<ProjectConfig[]>([]);
     const [adapters, setAdapters] = useState<AdapterOption[]>(FALLBACK_ADAPTERS);
-    const [refreshToken, setRefreshToken] = useState(0);
     const [assessedEditor, setAssessedEditor] = useState<AssessedEditorState | null>(null);
-    const [endpointEditor, setEndpointEditor] = useState<ProjectEndpointEditorState | null>(null);
+    const [addOpen, setAddOpen] = useState(false);
+    const [editComponent, setEditComponent] = useState<AIComponent | null>(null);
     const [linkExistingTarget, setLinkExistingTarget] = useState<CardComponentLink | null>(null);
     const [linkingExisting, setLinkingExisting] = useState(false);
     const [linkExistingError, setLinkExistingError] = useState<string | null>(null);
-    const [useExistingScope, setUseExistingScope] = useState<ConnectionScope | null>(null);
-    const [movingExisting, setMovingExisting] = useState(false);
-    const [useExistingError, setUseExistingError] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [busyConfigPid, setBusyConfigPid] = useState<string | null>(null);
 
     const adapterList = adapters.length > 0 ? adapters : FALLBACK_ADAPTERS;
 
@@ -143,10 +136,9 @@ export default function GuidedComponentsPage() {
             setError(null);
         }
         try {
-            const [quals, system, eps, cfgs, adapterCatalogue] = await Promise.all([
+            const [quals, project, cfgs, adapterCatalogue] = await Promise.all([
                 listQualifications(pid),
-                getAISystem(pid),
-                getProjectEndpoints(pid),
+                getProject(pid),
                 getProjectConfigs(pid),
                 getAdapters().catch(() => [] as AdapterOption[]),
             ]);
@@ -164,8 +156,7 @@ export default function GuidedComponentsPage() {
             }
             setQualification(latest);
             setLinks(Array.isArray(cardLinks) ? cardLinks : []);
-            setSystemComponents(Array.isArray(system.components) ? system.components : []);
-            setEndpoints(Array.isArray(eps) ? eps : []);
+            setComponents(Array.isArray(project?.components) ? project.components : []);
             setConfigs(Array.isArray(cfgs) ? cfgs : []);
             setAdapters(
                 Array.isArray(adapterCatalogue) && adapterCatalogue.length > 0
@@ -190,29 +181,55 @@ export default function GuidedComponentsPage() {
         typeof settingRow?.json_value?.value === 'string'
             ? (settingRow.json_value.value as string)
             : '';
-    const configurator =
-        endpoints.find((c) => c.pid === configuratorPid && isLlmComponent(c)) ?? null;
-    const projectLlmEndpoints = endpoints.filter(isLlmComponent);
-    // Tool-role LLM endpoints (including the current configurator): one component
-    // with both roles can be both the configurator and a test tool (ADR 0024).
-    const testTools = projectLlmEndpoints;
-    const systemLlmEndpoints = systemComponents.filter(isLlmComponent);
-    const allLlmEndpoints = useMemo(() => {
-        const seen = new Set<string>();
-        const out: AIComponent[] = [];
-        for (const c of [...systemLlmEndpoints, ...projectLlmEndpoints]) {
-            if (seen.has(c.pid)) continue;
-            seen.add(c.pid);
-            out.push(c);
-        }
-        return out;
-    }, [systemLlmEndpoints, projectLlmEndpoints]);
+
+    const assessedComponents = useMemo(
+        () => components.filter((c) => componentRoles(c).includes(ROLE_ASSESSED)),
+        [components],
+    );
 
     const linkedPids = useMemo(
         () => new Set(links.map((l) => l.engine_component_pid).filter(Boolean)),
         [links],
     );
-    const unlinkedSystemComponents = systemComponents.filter((c) => !linkedPids.has(c.pid));
+    const unlinkedAssessedComponents = assessedComponents.filter((c) => !linkedPids.has(c.pid));
+
+    const roleGroups = useMemo<RoleGroup[]>(() => {
+        const byRole = new Map<string, AIComponent[]>();
+        const customRoles = new Set<string>();
+        const add = (role: string, component: AIComponent) => {
+            const rows = byRole.get(role);
+            if (rows) rows.push(component);
+            else byRole.set(role, [component]);
+        };
+        for (const component of components) {
+            const roles = componentRoles(component);
+            if (roles.length === 0) {
+                add('none', component);
+                continue;
+            }
+            for (const role of roles) {
+                add(role, component);
+                if (!(SUGGESTED_COMPONENT_ROLES as readonly string[]).includes(role)) {
+                    customRoles.add(role);
+                }
+            }
+        }
+        const groups: RoleGroup[] = [];
+        for (const role of SUGGESTED_COMPONENT_ROLES) {
+            const rows = byRole.get(role);
+            if (rows && rows.length > 0) {
+                groups.push({ role, label: componentRoleLabel(role), components: rows });
+            }
+        }
+        for (const role of Array.from(customRoles).sort()) {
+            groups.push({ role, label: componentRoleLabel(role), components: byRole.get(role) ?? [] });
+        }
+        const unassigned = byRole.get('none');
+        if (unassigned && unassigned.length > 0) {
+            groups.push({ role: 'none', label: 'Unassigned', components: unassigned });
+        }
+        return groups;
+    }, [components]);
 
     const adapterLabel = (id: string | undefined) => {
         const found = adapterList.find((a) => a.id === id);
@@ -238,7 +255,7 @@ export default function GuidedComponentsPage() {
         }
         if (c.component_type === 'datashape') {
             const source = c.source_dataset_pid
-                ? systemComponents.find((d) => d.pid === c.source_dataset_pid)?.name ||
+                ? components.find((d) => d.pid === c.source_dataset_pid)?.name ||
                   c.source_dataset_pid
                 : 'no dataset';
             return [name, 'DataShape', `from ${source}`].filter(Boolean).join(' · ');
@@ -299,8 +316,7 @@ export default function GuidedComponentsPage() {
         setLinkExistingTarget(link);
     };
 
-    const handleAssessedChanged = () => {
-        setRefreshToken((token) => token + 1);
+    const handleListChanged = () => {
         void load({ silent: true });
     };
 
@@ -321,117 +337,46 @@ export default function GuidedComponentsPage() {
             setError(e instanceof Error ? e.message : 'could not link the card component');
         }
         setAssessedEditor(null);
-        setRefreshToken((token) => token + 1);
         await load({ silent: true });
     };
 
     const handleAssessedUploadError = async (component: AIComponent) => {
         setError(
-            `Connection “${component.name}” was created, but the file upload failed. Open the advanced component editor to retry the upload.`,
+            `Connection “${component.name}” was created, but the file upload failed. Edit the component to retry the upload.`,
         );
         setAssessedEditor(null);
-        setRefreshToken((token) => token + 1);
         await load({ silent: true });
     };
 
-    const openCreateProjectEndpoint = (scope: ConnectionScope) => {
+    const openAddComponent = () => {
         setError(null);
-        setEndpointEditor({
-            scope,
-            mode: 'create',
-            key: `create:${scope}`,
-            title: scope === 'configurator' ? 'Add configurator LLM' : 'Add test tool LLM',
-        });
+        setAddOpen(true);
     };
 
-    const openEditProjectEndpoint = (component: AIComponent, scope: ConnectionScope) => {
-        setError(null);
-        setEndpointEditor({
-            scope,
-            mode: 'edit',
-            key: `edit:${component.pid}:${scope}`,
-            title: `Edit ${scope === 'configurator' ? 'configurator LLM' : 'test tool LLM'}`,
-            component,
-        });
-    };
-
-    const handleProjectEndpointSaved = async (
-        component: AIComponent,
-        info: ComponentEditorInfo,
-        editor: ProjectEndpointEditorState | null,
-    ) => {
-        if (!pid || !editor) return;
-        try {
-            if (editor.scope === 'configurator' && info.mode === 'create') {
-                await writeConfigurator(component.pid);
-                setNotice('Configurator LLM added.');
-            } else if (editor.scope === 'configurator') {
-                setNotice('Connection updated.');
-            } else {
-                setNotice(info.mode === 'create' ? 'Test tool LLM added.' : 'Connection updated.');
-            }
-        } catch (e) {
-            setError(e instanceof Error ? e.message : 'could not save the connection');
-        }
-        setEndpointEditor(null);
+    const handleAddSaved = async (component: AIComponent, info: ComponentEditorInfo) => {
+        setNotice(info.mode === 'create' ? `Component “${component.name}” added.` : 'Component updated.');
+        setAddOpen(false);
         await load({ silent: true });
     };
 
-    const handleProjectEndpointError = async (component: AIComponent) => {
+    const openEditComponent = (component: AIComponent) => {
+        setError(null);
+        setEditComponent(component);
+    };
+
+    const handleEditSaved = async (component: AIComponent, info: ComponentEditorInfo) => {
+        setNotice(
+            info.mode === 'create' ? `Component “${component.name}” added.` : `Component “${component.name}” updated.`,
+        );
+        setEditComponent(null);
+        await load({ silent: true });
+    };
+
+    const handleEditorError = async (component: AIComponent) => {
         setError(`Could not finish saving “${component.name}”.`);
-        setEndpointEditor(null);
+        setAddOpen(false);
+        setEditComponent(null);
         await load({ silent: true });
-    };
-
-    const openUseExisting = (scope: ConnectionScope) => {
-        setUseExistingError(null);
-        setError(null);
-        setUseExistingScope(scope);
-    };
-
-    const ensureToolRole = async (component: AIComponent): Promise<AIComponent> => {
-        if (componentRoles(component).includes(ROLE_TOOL)) return component;
-        const roles = withComponentRole(componentRoles(component), ROLE_TOOL);
-        return await updateComponent(component.pid, { roles });
-    };
-
-    const useExistingAsConfigurator = async (component: AIComponent) => {
-        if (!pid || !useExistingScope) return;
-        setMovingExisting(true);
-        setUseExistingError(null);
-        try {
-            // Configurator resolution only accepts tool-role endpoints; promote a
-            // component (e.g. an assessed-only LLM) by adding the role in place.
-            await ensureToolRole(component);
-            await writeConfigurator(component.pid);
-            setNotice(`${component.name} is now the configurator LLM.`);
-            setUseExistingScope(null);
-            await load({ silent: true });
-        } catch (e) {
-            setUseExistingError(
-                e instanceof Error ? e.message : 'could not update the configurator',
-            );
-        } finally {
-            setMovingExisting(false);
-        }
-    };
-
-    const useExistingAsTestTool = async (component: AIComponent) => {
-        if (!pid || !useExistingScope) return;
-        setMovingExisting(true);
-        setUseExistingError(null);
-        try {
-            await ensureToolRole(component);
-            setNotice(`${component.name} is now available as a test tool.`);
-            setUseExistingScope(null);
-            await load({ silent: true });
-        } catch (e) {
-            setUseExistingError(
-                e instanceof Error ? e.message : 'could not add the tool role',
-            );
-        } finally {
-            setMovingExisting(false);
-        }
     };
 
     const linkExisting = async (component: AIComponent) => {
@@ -465,15 +410,14 @@ export default function GuidedComponentsPage() {
             const component = pendingDelete.component;
             const wasConfigurator = component.pid === configuratorPid;
             await deleteComponent(component.pid);
-            if (pendingDelete.scope === 'configurator' || wasConfigurator) {
+            if (wasConfigurator) {
                 await writeConfigurator('');
             }
             setPendingDelete(null);
-            setNotice('Connection deleted.');
-            setRefreshToken((token) => token + 1);
+            setNotice('Component deleted.');
             await load({ silent: true });
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'could not delete the connection');
+            setError(e instanceof Error ? e.message : 'could not delete the component');
         } finally {
             setDeleting(false);
         }
@@ -482,24 +426,38 @@ export default function GuidedComponentsPage() {
     const useAsConfigurator = async (component: AIComponent) => {
         if (!pid) return;
         setError(null);
+        setBusyConfigPid(component.pid);
         try {
+            // Configurator resolution accepts any tool-family endpoint; promote an
+            // assessed-only LLM in place by adding generic `tool` (preserving its
+            // existing roles). Helper-role endpoints already satisfy the family.
+            if (!effectiveComponentRoles(component).includes(ROLE_TOOL)) {
+                await updateComponent(component.pid, {
+                    roles: withComponentRole(componentRoles(component), ROLE_TOOL),
+                });
+            }
             await writeConfigurator(component.pid);
             setNotice(`${component.name} is now the configurator LLM.`);
             await load({ silent: true });
         } catch (e) {
             setError(e instanceof Error ? e.message : 'could not update the configurator');
+        } finally {
+            setBusyConfigPid(null);
         }
     };
 
-    const clearConfigurator = async () => {
+    const clearConfigurator = async (component?: AIComponent) => {
         if (!pid) return;
         setError(null);
+        if (component) setBusyConfigPid(component.pid);
         try {
             await writeConfigurator('');
             setNotice('Configurator LLM cleared.');
             await load({ silent: true });
         } catch (e) {
             setError(e instanceof Error ? e.message : 'could not clear the configurator');
+        } finally {
+            if (component) setBusyConfigPid(null);
         }
     };
 
@@ -518,18 +476,29 @@ export default function GuidedComponentsPage() {
                     <span className="guided-components-kicker">Components &amp; connections</span>
                     <h2>Components and connections</h2>
                     <p>
-                        Connect the assessed AI card components (role <b>assessed</b>), the
-                        configurator&apos;s own LLM, and the LLM endpoints plugins use as test
-                        tools (role <b>tool</b>).
+                        Connect the assessed AI card components and manage every project component.
+                        Roles define where a component can be used: <b>assessed</b> marks the
+                        assessed system, while tool-family roles (<b>tool</b>, <b>judge</b>,
+                        {" "}<b>attacker</b>, <b>grader</b>, <b>embedder</b>, <b>generator</b>)
+                        mark configurator, test-tool and helper models.
                     </p>
                 </div>
-                <button
-                    type="button"
-                    className="guided-components-btn guided-components-btn--ghost"
-                    onClick={() => void load()}
-                >
-                    Refresh
-                </button>
+                <div className="guided-components-row-actions">
+                    <button
+                        type="button"
+                        className="guided-components-btn guided-components-btn--ghost"
+                        onClick={() => void load()}
+                    >
+                        Refresh
+                    </button>
+                    <button
+                        type="button"
+                        className="guided-components-btn guided-components-btn--primary"
+                        onClick={openAddComponent}
+                    >
+                        Add component
+                    </button>
+                </div>
             </div>
 
             {error && <p className="guided-components-error" role="alert">{error}</p>}
@@ -566,7 +535,7 @@ export default function GuidedComponentsPage() {
                     <div className="guided-components-list">
                         {links.map((link) => {
                             const component = link.engine_component_pid
-                                ? systemComponents.find((c) => c.pid === link.engine_component_pid)
+                                ? components.find((c) => c.pid === link.engine_component_pid)
                                 : undefined;
                             return (
                                 <article
@@ -626,7 +595,6 @@ export default function GuidedComponentsPage() {
                                                         className="guided-components-btn guided-components-btn--danger"
                                                         onClick={() =>
                                                             setPendingDelete({
-                                                                scope: 'assessed',
                                                                 component,
                                                                 linkKey: link.component_key,
                                                             })
@@ -665,197 +633,122 @@ export default function GuidedComponentsPage() {
                         })}
                     </div>
                 )}
-
             </section>
 
-            <section className="guided-components-section" data-testid="guided-components-configurator">
+            <section className="guided-components-section" data-testid="guided-components-list">
                 <div className="guided-components-section-head">
                     <div>
-                        <h3>Configurator</h3>
+                        <h3>All components</h3>
                         <p>
-                            The AI assistant model used by the configurator itself for its AI
-                            calls (risk mapper, card agent). Only OpenAI-compatible LLM
-                            endpoints carrying the <b>tool</b> role qualify.
+                            Every project component, grouped by role. A component with several roles
+                            appears under each role; use a tool-family LLM as the configurator here.
                         </p>
                     </div>
-                    <div className="guided-components-row-actions">
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--ghost"
-                            onClick={() => openUseExisting('configurator')}
-                        >
-                            Use existing component
-                        </button>
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--primary"
-                            onClick={() => openCreateProjectEndpoint('configurator')}
-                        >
-                            Add configurator LLM
-                        </button>
-                    </div>
                 </div>
-                {configurator ? (
-                    <article
-                        className="guided-components-row"
-                        data-testid={`configurator-${configurator.pid}`}
-                    >
-                        <div className="guided-components-row-main">
-                            <div className="guided-components-row-title">
-                                <strong>{configurator.name}</strong>
-                                <span className="guided-components-badge guided-components-badge--configurator">
-                                    Configurator
-                                </span>
-                                <RoleBadges component={configurator} />
-                            </div>
-                            <p
-                                className="guided-components-connection-text"
-                                data-testid="configurator-summary"
-                            >
-                                {summary(configurator)}
-                            </p>
-                        </div>
-                        <div className="guided-components-row-actions">
-                            <button
-                                type="button"
-                                className="guided-components-btn guided-components-btn--ghost"
-                                onClick={() => openEditProjectEndpoint(configurator, 'configurator')}
-                            >
-                                Edit connection
-                            </button>
-                            <button
-                                type="button"
-                                className="guided-components-btn guided-components-btn--ghost"
-                                onClick={() => void clearConfigurator()}
-                            >
-                                Clear configurator
-                            </button>
-                            <button
-                                type="button"
-                                className="guided-components-btn guided-components-btn--danger"
-                                onClick={() =>
-                                    setPendingDelete({
-                                        scope: 'configurator',
-                                        component: configurator,
-                                    })
-                                }
-                            >
-                                Delete
-                            </button>
-                        </div>
-                    </article>
-                ) : (
-                    <p className="guided-components-hint" data-testid="configurator-empty">
-                        No configurator LLM yet. Add one to power the risk mapper and card agent.
-                    </p>
-                )}
-            </section>
-
-            <section className="guided-components-section" data-testid="guided-components-test-tools">
-                <div className="guided-components-section-head">
-                    <div>
-                        <h3>Test tools</h3>
-                        <p>
-                            OpenAI-compatible LLM endpoints carrying the <b>tool</b> role
-                            (helpers, judges, generators and test tools). The current
-                            configurator is included when it has the tool role.
-                        </p>
-                    </div>
-                    <div className="guided-components-row-actions">
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--ghost"
-                            onClick={() => openUseExisting('test_tool')}
-                        >
-                            Use existing component
-                        </button>
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--primary"
-                            onClick={() => openCreateProjectEndpoint('test_tool')}
-                        >
-                            Add test tool LLM
-                        </button>
-                    </div>
-                </div>
-                {testTools.length === 0 ? (
-                    <p className="guided-components-hint" data-testid="test-tools-empty">
-                        No test tool LLMs yet.
+                {components.length === 0 ? (
+                    <p className="guided-components-hint" data-testid="all-components-empty">
+                        No components yet. Add one to get started.
                     </p>
                 ) : (
-                    <div className="guided-components-list">
-                        {testTools.map((c) => (
-                            <article
-                                key={c.pid}
-                                className="guided-components-row"
-                                data-testid={`test-tool-${c.pid}`}
+                    <div className="guided-components-role-groups">
+                        {roleGroups.map((group) => (
+                            <div
+                                key={group.role}
+                                className="guided-components-role-group"
+                                data-testid={`component-role-group-${group.role}`}
                             >
-                                <div className="guided-components-row-main">
-                                    <div className="guided-components-row-title">
-                                        <strong>{c.name}</strong>
-                                        <span className="guided-components-badge guided-components-badge--test-tool">
-                                            Test tool
+                                <div className="guided-components-role-group-head">
+                                    <h4>
+                                        {group.label}{' '}
+                                        <span className="guided-components-meta">
+                                            {group.components.length}
                                         </span>
-                                        {c.pid === configuratorPid && (
-                                            <span className="guided-components-badge guided-components-badge--configurator">
-                                                Configurator
-                                            </span>
-                                        )}
-                                        <RoleBadges component={c} />
-                                    </div>
-                                    <p className="guided-components-connection-text">{summary(c)}</p>
+                                    </h4>
                                 </div>
-                                <div className="guided-components-row-actions">
-                                    <button
-                                        type="button"
-                                        className="guided-components-btn guided-components-btn--ghost"
-                                        onClick={() => openEditProjectEndpoint(c, 'test_tool')}
-                                    >
-                                        Edit connection
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="guided-components-btn guided-components-btn--ghost"
-                                        onClick={() => void useAsConfigurator(c)}
-                                    >
-                                        Use as configurator
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="guided-components-btn guided-components-btn--danger"
-                                        onClick={() =>
-                                            setPendingDelete({ scope: 'test_tool', component: c })
-                                        }
-                                    >
-                                        Delete
-                                    </button>
+                                <div className="guided-components-list">
+                                    {group.components.map((c) => {
+                                        const isConfigurator = c.pid === configuratorPid;
+                                        const busy = busyConfigPid === c.pid;
+                                        return (
+                                            <article
+                                                key={`${group.role}:${c.pid}`}
+                                                className="guided-components-row"
+                                                data-testid={`component-role-row-${group.role}-${c.pid}`}
+                                            >
+                                                <div className="guided-components-row-main">
+                                                    <div className="guided-components-row-title">
+                                                        <strong>{c.name}</strong>
+                                                        <RoleBadges component={c} />
+                                                        {isConfigurator && (
+                                                            <span
+                                                                className="guided-components-badge guided-components-badge--configurator"
+                                                                data-testid={`configurator-badge-${c.pid}`}
+                                                            >
+                                                                Configurator
+                                                            </span>
+                                                        )}
+                                                        <span className="guided-components-meta">
+                                                            {c.component_type}
+                                                        </span>
+                                                    </div>
+                                                    <p className="guided-components-connection-text">
+                                                        {summary(c)}
+                                                    </p>
+                                                </div>
+                                                <div className="guided-components-row-actions">
+                                                    {isLlmComponent(c) && (
+                                                        isConfigurator ? (
+                                                            <button
+                                                                type="button"
+                                                                className="guided-components-btn guided-components-btn--ghost"
+                                                                disabled={busy}
+                                                                onClick={() => void clearConfigurator(c)}
+                                                            >
+                                                                {busy ? 'Updating…' : 'Clear configurator'}
+                                                            </button>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                className="guided-components-btn guided-components-btn--primary"
+                                                                disabled={busy}
+                                                                data-testid={`use-as-configurator-${group.role}-${c.pid}`}
+                                                                onClick={() => void useAsConfigurator(c)}
+                                                            >
+                                                                {busy ? 'Updating…' : 'Use as configurator'}
+                                                            </button>
+                                                        )
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="guided-components-btn guided-components-btn--ghost"
+                                                        onClick={() => openEditComponent(c)}
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="guided-components-btn guided-components-btn--danger"
+                                                        onClick={() => setPendingDelete({ component: c })}
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </article>
+                                        );
+                                    })}
                                 </div>
-                            </article>
+                            </div>
                         ))}
                     </div>
                 )}
             </section>
-
-            <details className="guided-components-advanced" data-testid="guided-components-advanced">
-                <summary>Advanced component editor</summary>
-                <p className="guided-components-hint">
-                    Datasets, file-backed models, datashapes and custom adapters.
-                </p>
-                <AISystemSettings
-                    presentation="assessment"
-                    refreshToken={refreshToken}
-                    onChanged={() => {
-                        void load({ silent: true });
-                    }}
-                />
-            </details>
 
             {assessedEditor && (
                 <ComponentEditorDialog
                     open
                     mode={assessedEditor.mode}
                     projectPid={pid ?? ''}
-                    components={systemComponents}
+                    components={components}
                     editTarget={assessedEditor.component ?? null}
                     initialName={assessedEditor.mode === 'create' ? assessedEditor.name : undefined}
                     initialShortcut={
@@ -867,7 +760,7 @@ export default function GuidedComponentsPage() {
                     submitLabel="Create connection"
                     saveLabel="Save changes"
                     onClose={() => setAssessedEditor(null)}
-                    onChanged={handleAssessedChanged}
+                    onChanged={handleListChanged}
                     onSaved={(component, info) =>
                         void handleAssessedSaved(component, info, assessedEditor)
                     }
@@ -875,138 +768,38 @@ export default function GuidedComponentsPage() {
                 />
             )}
 
-            {endpointEditor && (
+            {addOpen && (
                 <ComponentEditorDialog
                     open
-                    mode={endpointEditor.mode}
+                    mode="create"
                     projectPid={pid ?? ''}
-                    components={systemComponents}
-                    editTarget={endpointEditor.component ?? null}
-                    initialName=""
-                    initialShortcut="llm"
-                    allowedShortcuts={['llm']}
-                    initialRoles={endpointEditor.mode === 'create' ? ['tool'] : undefined}
-                    title={endpointEditor.title}
-                    submitLabel={
-                        endpointEditor.scope === 'configurator'
-                            ? 'Add configurator LLM'
-                            : 'Add test tool LLM'
-                    }
-                    saveLabel="Save changes"
-                    onClose={() => setEndpointEditor(null)}
-                    onSaved={(component, info) =>
-                        void handleProjectEndpointSaved(component, info, endpointEditor)
-                    }
-                    onUploadError={(component) => void handleProjectEndpointError(component)}
+                    components={components}
+                    enableModelApi
+                    initialRoles={['assessed']}
+                    title="Add component"
+                    submitLabel="Add component"
+                    onClose={() => setAddOpen(false)}
+                    onChanged={handleListChanged}
+                    onSaved={(component, info) => void handleAddSaved(component, info)}
+                    onUploadError={(component) => void handleEditorError(component)}
                 />
             )}
 
-            <AppDialog
-                open={useExistingScope !== null}
-                onClose={() => {
-                    if (!movingExisting) setUseExistingScope(null);
-                }}
-                maxWidth="sm"
-                fullWidth
-                title="Use existing component"
-                actions={
-                    <>
-                        <button
-                            type="button"
-                            className="guided-components-btn guided-components-btn--ghost"
-                            disabled={movingExisting}
-                            onClick={() => setUseExistingScope(null)}
-                        >
-                            Cancel
-                        </button>
-                    </>
-                }
-            >
-                <div className="guided-components-form" data-testid="project-use-existing-dialog">
-                    {useExistingError && (
-                        <p className="guided-components-error" role="alert">
-                            {useExistingError}
-                        </p>
-                    )}
-                    {allLlmEndpoints.length === 0 ? (
-                        <p
-                            className="guided-components-hint"
-                            data-testid="project-use-existing-empty"
-                        >
-                            No existing LLM components yet — add a connection or create an
-                            LLM component first.
-                        </p>
-                    ) : (
-                        <div>
-                            <h4 className="guided-components-subhead">
-                                LLM components
-                            </h4>
-                            <div className="guided-components-list">
-                                {allLlmEndpoints.map((c) => {
-                                    const roles = componentRoles(c);
-                                    const hasTool = roles.includes(ROLE_TOOL);
-                                    const isCurrentConfigurator = c.pid === configuratorPid;
-                                    let label: string;
-                                    let disabled: boolean;
-                                    let action: (component: AIComponent) => Promise<void>;
-                                    if (useExistingScope === 'configurator') {
-                                        if (isCurrentConfigurator) {
-                                            label = 'Current configurator';
-                                            disabled = true;
-                                            action = useExistingAsConfigurator;
-                                        } else {
-                                            label = movingExisting ? 'Updating…' : 'Use as configurator';
-                                            disabled = movingExisting;
-                                            action = useExistingAsConfigurator;
-                                        }
-                                    } else if (hasTool) {
-                                        label = 'Already a test tool';
-                                        disabled = true;
-                                        action = useExistingAsTestTool;
-                                    } else {
-                                        label = movingExisting ? 'Updating…' : 'Use as test tool';
-                                        disabled = movingExisting;
-                                        action = useExistingAsTestTool;
-                                    }
-                                    return (
-                                        <article
-                                            key={c.pid}
-                                            className="guided-components-row"
-                                            data-testid={`project-use-existing-${c.pid}`}
-                                        >
-                                            <div className="guided-components-row-main">
-                                                <div className="guided-components-row-title">
-                                                    <strong>{c.name}</strong>
-                                                    <RoleBadges component={c} />
-                                                    {isCurrentConfigurator && (
-                                                        <span className="guided-components-badge guided-components-badge--configurator">
-                                                            Configurator
-                                                        </span>
-                                                    )}
-                                                    <span className="guided-components-meta">
-                                                        {c.component_type}
-                                                    </span>
-                                                </div>
-                                                <p className="guided-components-connection-text">
-                                                    {summary(c)}
-                                                </p>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="guided-components-btn guided-components-btn--primary"
-                                                disabled={disabled}
-                                                onClick={() => void action(c)}
-                                            >
-                                                {label}
-                                            </button>
-                                        </article>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            </AppDialog>
+            {editComponent && (
+                <ComponentEditorDialog
+                    open
+                    mode="edit"
+                    projectPid={pid ?? ''}
+                    components={components}
+                    editTarget={editComponent}
+                    title={`Edit component · ${editComponent.name}`}
+                    saveLabel="Save changes"
+                    onClose={() => setEditComponent(null)}
+                    onChanged={handleListChanged}
+                    onSaved={(component, info) => void handleEditSaved(component, info)}
+                    onUploadError={(component) => void handleEditorError(component)}
+                />
+            )}
 
             <AppDialog
                 open={linkExistingTarget !== null}
@@ -1035,17 +828,17 @@ export default function GuidedComponentsPage() {
                             {linkExistingError}
                         </p>
                     )}
-                    {unlinkedSystemComponents.length === 0 ? (
+                    {unlinkedAssessedComponents.length === 0 ? (
                         <p
                             className="guided-components-hint"
                             data-testid="link-existing-empty"
                         >
-                            No unlinked system components are available. Create a connection
+                            No unlinked assessed components are available. Create a connection
                             first, then link it here.
                         </p>
                     ) : (
                         <div className="guided-components-list">
-                            {unlinkedSystemComponents.map((c) => (
+                            {unlinkedAssessedComponents.map((c) => (
                                 <article
                                     key={c.pid}
                                     className="guided-components-row"
@@ -1085,7 +878,7 @@ export default function GuidedComponentsPage() {
                 }}
                 maxWidth="xs"
                 fullWidth
-                title="Delete connection"
+                title="Delete component"
                 actions={
                     <>
                         <button
@@ -1108,7 +901,7 @@ export default function GuidedComponentsPage() {
                 }
             >
                 <p>
-                    Delete the connection “{pendingDelete?.component.name}”? This cannot be undone.
+                    Delete the component “{pendingDelete?.component.name}”? This cannot be undone.
                 </p>
             </AppDialog>
         </div>

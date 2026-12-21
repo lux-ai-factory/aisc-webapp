@@ -2,17 +2,26 @@ export type AIComponentType = 'dataset' | 'model' | 'datashape' | 'endpoint';
 
 /** Core component role slugs (ADR 0024). Roles are multi-valued and orthogonal
  * to the component's source+facet type. `assessed` = part of the assessed AI
- * system; `tool` = platform tooling (configurator/assistant, test tools,
- * judges/generators), valid only on OpenAI-compatible LLM endpoints. */
+ * system; `tool` and the pilot helper roles (`judge`, `attacker`, `grader`,
+ * `embedder`, `generator`) form the tool family, valid only on OpenAI-compatible
+ * LLM endpoints. Helper roles effectively grant `tool` for matching/eligibility,
+ * while stored/API roles stay exactly as submitted. */
 export const ROLE_ASSESSED = 'assessed';
 export const ROLE_TOOL = 'tool';
-export const SUGGESTED_COMPONENT_ROLES = ['assessed', 'tool', 'judge', 'generator'] as const;
+export const HELPER_COMPONENT_ROLES = ['judge', 'attacker', 'grader', 'embedder', 'generator'] as const;
+export const TOOL_FAMILY_ROLES = ['tool', ...HELPER_COMPONENT_ROLES] as const;
+export const SUGGESTED_COMPONENT_ROLES = [
+    'assessed', 'tool', 'judge', 'attacker', 'grader', 'embedder', 'generator',
+] as const;
 export const COMPONENT_ROLE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 const COMPONENT_ROLE_LABELS: Record<string, string> = {
     assessed: 'Assessed',
     tool: 'Tool',
     judge: 'Judge',
+    attacker: 'Attacker',
+    grader: 'Grader',
+    embedder: 'Embedder',
     generator: 'Generator',
 };
 
@@ -36,6 +45,36 @@ export function componentRoles(c: Pick<AIComponent, 'roles'> | null | undefined)
 export function withComponentRole(roles: string[] | undefined, role: string): string[] {
     const current = roles ?? [];
     return current.includes(role) ? [...current] : [...current, role];
+}
+
+/** Whether a role slug belongs to the tool family (generic `tool` or helper). */
+export function isToolFamilyRole(role: string): boolean {
+    return (TOOL_FAMILY_ROLES as readonly string[]).includes(role);
+}
+
+/** Whether a role slug is a pilot helper role (judge/attacker/grader/embedder/generator). */
+export function isHelperComponentRole(role: string): boolean {
+    return (HELPER_COMPONENT_ROLES as readonly string[]).includes(role);
+}
+
+/** Effective component roles for matching/eligibility: raw stored roles plus
+ * `tool` when any helper role is present. Does not mutate or expand display roles. */
+export function effectiveComponentRoles(
+    input: string[] | Pick<AIComponent, 'roles'> | null | undefined,
+): string[] {
+    const roles = Array.isArray(input) ? input : (input?.roles ?? []);
+    if (roles.some(isHelperComponentRole) && !roles.includes(ROLE_TOOL)) {
+        return [...roles, ROLE_TOOL];
+    }
+    return [...roles];
+}
+
+/** Whether the component effectively carries a role (helper → effective tool). */
+export function componentHasEffectiveRole(
+    component: Pick<AIComponent, 'roles'> | null | undefined,
+    role: string,
+): boolean {
+    return effectiveComponentRoles(component).includes(role);
 }
 
 export interface AIComponent {
