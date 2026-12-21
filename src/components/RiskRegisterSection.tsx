@@ -299,13 +299,10 @@ export default function RiskRegisterSection({
                                 <AppCard
                                     active
                                     onClick={() => openEdit(risk)}
-                                    header={
-                                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ gap: 1 }}>
-                                            <Tooltip title={risk.name || `Risk ${risk.position}`} placement="top">
-                                                <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flexGrow: 1, minWidth: 0 }}>
-                                                    {risk.name || `Risk ${risk.position}`}
-                                                </Typography>
-                                            </Tooltip>
+                                    title={risk.name || `Risk ${risk.position}`}
+                                    titleTooltip={risk.name || `Risk ${risk.position}`}
+                                    actions={
+                                        <>
                                             <Tooltip title="Delete risk" placement="top">
                                                 <span>
                                                     <IconButton
@@ -323,7 +320,7 @@ export default function RiskRegisterSection({
                                                     </IconButton>
                                                 </span>
                                             </Tooltip>
-                                        </Stack>
+                                        </>
                                     }
                                 >
                                         <Typography
@@ -482,13 +479,15 @@ export default function RiskRegisterSection({
                                             <AppCard
                                                 active={selected}
                                                 onClick={() => toggleMap(c.id)}
-                                                header={
-                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                                    <Chip label={c.id} size="small" color="primary" variant={selected ? 'filled' : 'outlined'} />
-                                                    <Typography variant="subtitle2" fontWeight={600}>
-                                                        {c.text || c.macro_requirement || c.id}
-                                                    </Typography>
-                                                </Box>
+                                                title={c.text || c.macro_requirement || c.id}
+                                                truncateTitle={false}
+                                                footer={
+                                                    <Chip
+                                                        label={c.id}
+                                                        size="small"
+                                                        color={selected ? 'primary' : 'default'}
+                                                        variant={selected ? 'filled' : 'outlined'}
+                                                    />
                                                 }
                                             >
                                                 {c.macro_requirement && (
