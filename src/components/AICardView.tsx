@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Collapse from '@mui/material/Collapse';
@@ -24,18 +24,23 @@ function CardSection({
     const [open, setOpen] = useState(defaultOpen);
     return (
         <Box>
-            <Box
-                onClick={() => setOpen((o) => !o)}
-                sx={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 0.5 }}
-            >
-                <Icon fontSize="small" color="primary">
-                    {open ? 'expand_less' : 'expand_more'}
-                </Icon>
-                <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-                    {title}
+            <Box className="ai-card-section-header">
+                <Typography
+                    component="button"
+                    type="button"
+                    variant="subtitle1"
+                    fontWeight={600}
+                    className="ai-card-section-toggle"
+                    aria-expanded={open}
+                    onClick={() => setOpen((o) => !o)}
+                >
+                    <Icon fontSize="small" color="primary">
+                        {open ? 'expand_less' : 'expand_more'}
+                    </Icon>
+                    <span>{title}</span>
                 </Typography>
                 {action && (
-                    <Box onClick={(e) => e.stopPropagation()} sx={{ display: 'flex' }}>
+                    <Box className="ai-card-section-actions" onClick={(e) => e.stopPropagation()}>
                         {action}
                     </Box>
                 )}
@@ -118,23 +123,17 @@ function nodeType(n: Record<string, Json>): string {
 
 /** rdflib serialises the graph as a top-level array; older payloads wrap it in
  *  `@graph` or inline a single node. Accept all three. */
-function parseGraphNodes(raw: string | null): Record<string, Json>[] {
-    if (!raw) return [];
-    try {
-        const parsed = JSON.parse(raw) as unknown;
-        const list: unknown[] = Array.isArray(parsed)
-            ? parsed
-            : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>)['@graph'])
-              ? ((parsed as Record<string, unknown>)['@graph'] as unknown[])
-              : parsed && typeof parsed === 'object' && typeof (parsed as Record<string, unknown>)['@id'] === 'string'
-                ? [parsed]
-                : [];
-        return list.filter(
-            (n): n is Record<string, Json> => typeof n === 'object' && n !== null && !Array.isArray(n),
-        );
-    } catch {
-        return [];
-    }
+function extractGraphNodes(parsed: unknown): Record<string, Json>[] {
+    const list: unknown[] = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>)['@graph'])
+          ? ((parsed as Record<string, unknown>)['@graph'] as unknown[])
+          : parsed && typeof parsed === 'object' && typeof (parsed as Record<string, unknown>)['@id'] === 'string'
+            ? [parsed]
+            : [];
+    return list.filter(
+        (n): n is Record<string, Json> => typeof n === 'object' && n !== null && !Array.isArray(n),
+    );
 }
 
 /** The AI card, rendered as a readable document from the headless payload. */
@@ -144,17 +143,46 @@ export default function AICardView({
     vocab,
     onPatchNode,
     staged,
+    action,
 }: {
     card: AICardSource | null;
     editable?: boolean;
     vocab?: Record<string, string[]>;
     onPatchNode?: (nodeId: string, change: Record<string, Json>) => Promise<void>;
     staged?: Record<string, Record<string, Json>>;
+    /** extra controls rendered in the "Card graph" section header (e.g. Full screen) */
+    action?: ReactNode;
 }) {
     const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
     const [patchBusy, setPatchBusy] = useState(false);
     const [patchError, setPatchError] = useState<string | null>(null);
     const sc = (card?.system_card ?? null) as Record<string, Json> | null;
+    const jsonldRaw =
+        typeof sc?.['jsonld'] === 'string'
+            ? sc['jsonld']
+            : typeof card?.system_card_jsonld === 'string'
+              ? card.system_card_jsonld
+              : null;
+    const jsonldUse = useMemo(() => {
+        if (!jsonldRaw) return null;
+        let parsed: unknown = null;
+        try {
+            parsed = JSON.parse(jsonldRaw);
+        } catch {
+            /* keep the raw text for the preview */
+        }
+        const valid = parsed !== null;
+        let payloadDigest: string | null = null;
+        if (valid && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const d = (parsed as Record<string, Json>)['digest'];
+            if (typeof d === 'string') payloadDigest = d;
+        }
+        return {
+            nodes: valid ? extractGraphNodes(parsed) : [],
+            pretty: valid ? JSON.stringify(parsed, null, 2) : jsonldRaw,
+            payloadDigest,
+        };
+    }, [jsonldRaw]);
     if (!sc || Object.keys(sc).length === 0) {
         return (
             <Typography color="text.secondary">
@@ -184,39 +212,14 @@ export default function AICardView({
         (typeof summary['questionnaire_id'] === 'string' && summary['questionnaire_id']) ||
         (typeof form['name'] === 'string' && form['name'] ? String(form['name']) : null);
 
-    const jsonldRaw =
-        typeof sc['jsonld'] === 'string'
-            ? sc['jsonld']
-            : typeof card?.system_card_jsonld === 'string'
-              ? card.system_card_jsonld
-              : null;
     const turtle = typeof sc['turtle'] === 'string' ? sc['turtle'] : null;
 
-    let digest = typeof sc['digest'] === 'string' ? sc['digest'] : null;
-    if (!digest && jsonldRaw) {
-        try {
-            const parsed = JSON.parse(jsonldRaw) as unknown;
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                const d = (parsed as Record<string, Json>)['digest'];
-                if (typeof d === 'string') digest = d;
-            }
-        } catch {
-            /* keep raw jsonld below */
-        }
-    }
-    const graphNodes = parseGraphNodes(jsonldRaw);
+    const digest = (typeof sc['digest'] === 'string' ? sc['digest'] : null) ?? jsonldUse?.payloadDigest ?? null;
+    const graphNodes = jsonldUse?.nodes ?? [];
     const rows = Array.isArray(view['rows']) ? (view['rows'] as Json[]) : [];
     const chains = Array.isArray(view['chains']) ? (view['chains'] as Json[]) : [];
     const annexAnswers = Array.isArray(view['answers']) ? (view['answers'] as Json[]) : [];
-    const prettyJsonld = jsonldRaw
-        ? (() => {
-              try {
-                  return JSON.stringify(JSON.parse(jsonldRaw), null, 2);
-              } catch {
-                  return jsonldRaw;
-              }
-          })()
-        : null;
+    const prettyJsonld = jsonldUse?.pretty ?? null;
 
     const canEdit = Boolean(editable && onPatchNode);
     const editingNode =
@@ -276,14 +279,17 @@ export default function AICardView({
 
             {jsonldRaw && (
                 <Box>
-                    <Typography variant="subtitle2">
-                        Card graph
-                        {canEdit && (
-                            <Typography component="span" variant="caption" color="text.secondary">
-                                {' '}· click a node to correct it
-                            </Typography>
-                        )}
-                    </Typography>
+                    <Box className="ai-card-graph-header">
+                        <Typography variant="subtitle1" fontWeight={600}>
+                            Card graph
+                            {canEdit && (
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                    {' '}· click a node to correct it
+                                </Typography>
+                            )}
+                        </Typography>
+                        {action}
+                    </Box>
                     <Box sx={{ mt: 0.5 }}>
                         <CardGraph
                             view={view}
@@ -314,7 +320,7 @@ export default function AICardView({
 
             {problems.length > 0 && (
                 <Box>
-                    <Typography variant="subtitle2">Problems</Typography>
+                    <Typography variant="subtitle1" fontWeight={600}>Problems</Typography>
                     {problems.map((p, i) => (
                         <Typography key={i} variant="body2" color="error">
                             {String(p)}
@@ -325,7 +331,7 @@ export default function AICardView({
 
             {rows.length > 0 && (
                 <Box>
-                    <Typography variant="subtitle2">About the system</Typography>
+                    <Typography variant="subtitle1" fontWeight={600}>About the system</Typography>
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.5 }}>
                         {rows.map((r) => {
                             const row = r as Record<string, Json>;
@@ -335,36 +341,35 @@ export default function AICardView({
                                           typeof n === 'object' && n !== null,
                                   )
                                 : [];
+                            const tags = Array.from(
+                                new Set(nodes.map((n) => {
+                                    const vair = typeof n['vair'] === 'string' && n['vair'] ? String(n['vair']) : null;
+                                    const cls = typeof n['cls'] === 'string' && n['cls'] ? String(n['cls']) : null;
+                                    const tag = vair ?? cls;
+                                    return tag ?? '';
+                                }).filter((t): t is string => t !== '')),
+                            );
                             return (
                                 <Box
                                     key={String(row['label'] ?? row['property'])}
-                                    sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}
+                                    className="ai-card-block"
                                 >
-                                    <Typography
-                                        variant="body2"
-                                        fontWeight={600}
-                                        sx={{ minWidth: 160 }}
-                                    >
-                                        {String(row['label'] ?? row['property'])}
-                                    </Typography>
-                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                                        {nodes.map((n, i) => {
-                                            const vair = typeof n['vair'] === 'string' && n['vair'] ? String(n['vair']) : null;
-                                            const cls = typeof n['cls'] === 'string' && n['cls'] ? String(n['cls']) : null;
-                                            const tag = vair ?? cls;
-                                            const full = typeof n['fullText'] === 'string' && n['fullText'] ? String(n['fullText']) : nodeLabel(n);
-                                            return (
-                                                <Chip
-                                                    key={i}
-                                                    size="small"
-                                                    variant="outlined"
-                                                    className="wrap-chip"
-                                                    title={full}
-                                                    label={`${full}${tag ? ` · ${tag}` : ''}`}
-                                                />
-                                            );
-                                        })}
+                                    <Box className="ai-card-block-header">
+                                        <Typography variant="body2" fontWeight={600}>
+                                            {String(row['label'] ?? row['property'])}
+                                        </Typography>
+                                        {tags.map((t) => (
+                                            <Chip key={t} label={t} size="small" variant="outlined" color="primary" />
+                                        ))}
                                     </Box>
+                                    {nodes.map((n, i) => {
+                                        const full = typeof n['fullText'] === 'string' && n['fullText'] ? String(n['fullText']) : nodeLabel(n);
+                                        return (
+                                            <Typography key={i} variant="body2" className="ai-card-block-answer">
+                                                {full}
+                                            </Typography>
+                                        );
+                                    })}
                                 </Box>
                             );
                         })}
@@ -373,8 +378,7 @@ export default function AICardView({
             )}
 
             {chains.length > 0 && (
-                <Box>
-                    <Typography variant="subtitle2">Risks</Typography>
+                <CardSection title="Risks">
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.5 }}>
                         {chains.map((c, idx) => {
                             const chain = c as Record<string, Json>;
@@ -388,79 +392,62 @@ export default function AICardView({
                                 ['controlled by', 'control'],
                                 ['then', 'followUp'],
                             ];
+                            const field = (label: string, node: Json, key: string) => {
+                                if (typeof node !== 'object' || node === null || Array.isArray(node)) return null;
+                                const n = node as Record<string, Json>;
+                                const vair = typeof n['vair'] === 'string' && n['vair'] ? String(n['vair']) : null;
+                                const full = typeof n['fullText'] === 'string' && n['fullText'] ? String(n['fullText']) : String(n['label'] ?? n['id'] ?? '');
+                                return (
+                                    <Box key={key} className="ai-card-block-step">
+                                        <Box className="ai-card-block-step-header">
+                                            <Typography variant="body2" fontWeight={600}>
+                                                {label}
+                                            </Typography>
+                                            {vair && <Chip label={vair} size="small" variant="outlined" color="primary" />}
+                                        </Box>
+                                        <Typography variant="body2" className="ai-card-block-answer">
+                                            {full}
+                                        </Typography>
+                                    </Box>
+                                );
+                            };
                             return (
-                                <Box
-                                    key={idx}
-                                    sx={{
-                                        p: 1,
-                                        border: '1px solid #e5e7eb',
-                                        borderRadius: 1,
-                                    }}
-                                >
+                                <Box key={idx} className="ai-card-block">
                                     <Typography variant="body2" fontWeight={600}>
                                         Risk {idx + 1}: {String(risk['fullText'] ?? risk['label'] ?? risk['id'] ?? '')}
                                     </Typography>
-                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
-                                        {steps.map(([label, key]) => {
-                                            const n = chain[key];
-                                            if (typeof n !== 'object' || n === null || Array.isArray(n)) return null;
-                                            const nn = n as Record<string, Json>;
-                                            const vair = typeof nn['vair'] === 'string' && nn['vair'] ? ` · ${String(nn['vair'])}` : '';
-                                            const full = typeof nn['fullText'] === 'string' && nn['fullText'] ? String(nn['fullText']) : String(nn['label'] ?? nn['id'] ?? '');
-                                            return (
-                                                <Chip
-                                                    key={key}
-                                                    size="small"
-                                                    variant="outlined"
-                                                    className="wrap-chip"
-                                                    title={full}
-                                                    label={`${label}: ${full}${vair}`}
-                                                />
-                                            );
-                                        })}
-                                        {Array.isArray(chain['areas'])
-                                            ? (chain['areas'] as Json[]).map((a, i) => {
-                                                  if (typeof a !== 'object' || a === null) return null;
-                                                  const aa = a as Record<string, Json>;
-                                                  const full = typeof aa['fullText'] === 'string' && aa['fullText'] ? String(aa['fullText']) : String(aa['label'] ?? aa['id']);
-                                                  return (
-                                                      <Chip
-                                                          key={`area-${i}`}
-                                                          size="small"
-                                                          variant="outlined"
-                                                          className="wrap-chip"
-                                                          title={full}
-                                                          label={`areas: ${full}`}
-                                                      />
-                                                  );
-                                              })
-                                            : null}
-                                    </Box>
+                                    {steps.map(([label, key]) => field(label, chain[key], key))}
+                                    {Array.isArray(chain['areas'])
+                                        ? (chain['areas'] as Json[]).map((a, i) => field('area', a, `area-${i}`))
+                                        : null}
                                 </Box>
                             );
                         })}
                     </Box>
-                </Box>
+                </CardSection>
             )}
 
             {graphNodes.length > 0 && (
-                <Box>
-                    <Typography variant="subtitle2">
-                        Card graph ({graphNodes.length} nodes)
-                    </Typography>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+                <CardSection
+                    title="Card graph"
+                    defaultOpen={false}
+                    action={
+                        <Chip label={`${graphNodes.length} nodes`} size="small" variant="outlined" />
+                    }
+                >
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 0.5 }}>
                         {graphNodes.slice(0, 24).map((n, i) => (
-                            <Chip
-                                key={i}
-                                label={`${nodeLabel(n)} · ${nodeType(n)}`}
-                                size="small"
-                                variant="outlined"
-                                className="wrap-chip"
-                                title={nodeLabel(n)}
-                            />
+                            <Box key={i} className="ai-card-block ai-card-node-block">
+                                <Box className="ai-card-block-header">
+                                    <Typography variant="body2" fontWeight={600}>
+                                        {nodeLabel(n)}
+                                    </Typography>
+                                    <Chip label={nodeType(n)} size="small" variant="outlined" color="primary" />
+                                </Box>
+                            </Box>
                         ))}
                     </Box>
-                </Box>
+                </CardSection>
             )}
 
             {annexAnswers.length > 0 && (

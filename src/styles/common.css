@@ -122,6 +122,93 @@
     text-align: left;
 }
 
+/* One "About the system" row, as a bordered block like the risk chains:
+ * title + tag chip(s) on top, the answer(s) as text below. */
+.ai-card-block {
+    padding: 8px;
+    border: 1px solid #e5e7eb;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.ai-card-block-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-card-block-header .MuiTypography-root:first-child {
+    flex: 1;
+}
+.ai-card-block-answer {
+    color: #4a5265;
+}
+
+
+/* One node in the collapsible "Card graph" list, styled like a card block:
+   label with its node-type chip in the header. */
+.ai-card-node-block .ai-card-block-header {
+    flex-wrap: wrap;
+}
+.ai-card-node-block .ai-card-block-header .MuiTypography-root {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* One field of a risk/areas list, as in "About the system": a header line
+   (label + tag chip) with the answer text right below it. */
+.ai-card-block-step + .ai-card-block-step {
+    margin-top: 8px;
+}
+.ai-card-block-step-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-card-block-step-header .MuiTypography-root:first-child {
+    flex: 1;
+}
+.ai-card-block-step .ai-card-block-answer {
+    margin-top: 2px;
+}
+
+/* Collapsible card section header: the native toggle button (chevron + title)
+   grows, and any action (e.g. a JSON-LD download) sits alongside it. */
+.ai-card-section-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-card-section-toggle {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+}
+.ai-card-section-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* The AI card's "Card graph" section header: title on the left, action
+   controls (e.g. the Full screen button) pushed to the right. */
+.ai-card-graph-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-card-graph-header .MuiTypography-root:first-child {
+    flex: 1;
+}
+
 .graph-node {
     width: 230px;
     padding: 8px 10px;
