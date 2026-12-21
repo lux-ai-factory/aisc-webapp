@@ -281,11 +281,9 @@ export default function ReportPage() {
                                             }
                                             : undefined
                                     }
-                                    header={
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                            <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flexGrow: 1, minWidth: 0 }}>
-                                                {report.period || 'Report'}
-                                            </Typography>
+                                    title={report.period || 'Report'}
+                                    actions={
+                                        <>
                                             {pending && <CircularProgress size={18} />}
                                             {!pending && (
                                                 <Tooltip title="Download">
@@ -324,7 +322,7 @@ export default function ReportPage() {
                                                     <Icon fontSize="small">{pending ? 'stop' : 'delete'}</Icon>
                                                 </IconButton>
                                             </Tooltip>
-                                        </Box>
+                                        </>
                                     }
                                     footer={
                                         <>
@@ -491,16 +489,9 @@ export default function ReportPage() {
                                                         theme="catalogue"
                                                         active={pickedEval}
                                                         onClick={() => toggle(run.pid)}
-                                                        header={
-                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                                                                <Icon sx={{ color: 'primary.main', flexShrink: 0 }}>science</Icon>
-                                                                <Tooltip title={run.pid} placement="top">
-                                                                    <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ minWidth: 0 }}>
-                                                                        {evalTitle(run)}
-                                                                    </Typography>
-                                                                </Tooltip>
-                                                            </Box>
-                                                        }
+                                                        icon={<Icon sx={{ color: 'primary.main', flexShrink: 0 }}>science</Icon>}
+                                                        title={evalTitle(run)}
+                                                        titleTooltip={run.pid}
                                                         footer={
                                                             <>
                                                                 <Chip
