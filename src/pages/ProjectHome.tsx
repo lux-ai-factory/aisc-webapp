@@ -1,18 +1,9 @@
-import { Typography, Box, Button, Icon, CircularProgress } from "@mui/material";
-import AppCard from "../components/AppCard";
-import Grid from "@mui/material/Grid2";
+import { Typography, Box, CircularProgress } from "@mui/material";
 import { Link } from "react-router-dom";
 import { useProject } from "../context/ProjectContext";
 import { useProjectOverview } from "../hooks/useProjectOverview";
+import ProjectStatusCards from "../components/ProjectStatusCards";
 import "../styles/common.css";
-
-interface Section {
-    label: string;
-    value: string;
-    to: string | null;
-    icon: string;
-    tone: string;
-}
 
 /** Classic project overview (interfaces may override the `project-overview` route). */
 const ProjectHome = () => {
@@ -24,62 +15,6 @@ const ProjectHome = () => {
     }
 
     const base = projectName ? `/projects/${projectName}` : null;
-    const link = (to: string) => (base ? `${base}/${to}` : null);
-
-    const ai = (overview?.aiCard ?? null) as Record<string, unknown> | null;
-    const aiView = (ai?.view ?? {}) as Record<string, unknown>;
-    const aiSummary = (aiView.summary ?? {}) as Record<string, unknown>;
-    const aiLabel = typeof aiSummary.label === 'string' ? aiSummary.label : null;
-
-    const sections: Section[] = overview
-        ? [
-              {
-                  label: 'AI card',
-                  value:
-                      overview.latestCardVersion === null
-                          ? (aiLabel ?? 'not configured')
-                          : `${aiLabel ? `${aiLabel} · ` : ''}v${overview.latestCardVersion} built`,
-                  to: link('qualification'),
-                  icon: 'badge',
-                  tone: overview.latestCardVersion === null ? '#9ca3af' : '#0a56c7',
-              },
-              {
-                  label: 'Qualification',
-                  value: overview.qualificationDone ? 'done' : 'not done',
-                  to: link('qualification'),
-                  icon: 'fact_check',
-                  tone: overview.qualificationDone ? '#16a34a' : '#9ca3af',
-              },
-              {
-                  label: 'Control objectives',
-                  value: `${overview.objectives.keyCovered}/${overview.objectives.key} key covered · ${overview.objectives.total} objectives`,
-                  to: link('control-objectives'),
-                  icon: 'track_changes',
-                  tone: '#7c3aed',
-              },
-              {
-                  label: 'Checklists',
-                  value: `${overview.checklists.configured}/${overview.checklists.installed} configured · ${overview.checklists.questions} questions`,
-                  to: link('checklists'),
-                  icon: 'checklist',
-                  tone: '#0ea5e9',
-              },
-              {
-                  label: 'Plugins',
-                  value: `${overview.plugins.configured}/${overview.plugins.enabled} configured`,
-                  to: link('plugins'),
-                  icon: 'extension',
-                  tone: '#f59e0b',
-              },
-              {
-                  label: 'Sandbox',
-                  value: overview.sandboxReady ? `ready (${overview.sandboxDetail})` : overview.sandboxDetail,
-                  to: link('sandbox'),
-                  icon: 'science',
-                  tone: overview.sandboxReady ? '#16a34a' : '#9ca3af',
-              },
-          ]
-        : [];
 
     const steps = base
         ? [
@@ -142,64 +77,7 @@ const ProjectHome = () => {
             </Box>
             {error && <Typography color="error">{error}</Typography>}
             {overview === null && !error && <CircularProgress />}
-            <Grid container spacing={2}>
-                {sections.map((section) => (
-                    <Grid key={section.label} size={{ xs: 12, sm: 6, md: 4 }}>
-                        <AppCard
-                            active
-                            header={
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <Box
-                                        sx={{
-                                            width: 34,
-                                            height: 34,
-                                            borderRadius: '50%',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            bgcolor: `${section.tone}1f`,
-                                            color: section.tone,
-                                            flexShrink: 0,
-                                        }}
-                                    >
-                                        <Icon fontSize="small">{section.icon}</Icon>
-                                    </Box>
-                                    <Typography
-                                        variant="caption"
-                                        color="text.secondary"
-                                        sx={{
-                                            fontWeight: 600,
-                                            textTransform: 'uppercase',
-                                            letterSpacing: '0.05em',
-                                        }}
-                                    >
-                                        {section.label}
-                                    </Typography>
-                                </Box>
-                            }
-                            footer={
-                                section.to ? (
-                                    <Box sx={{ ml: 'auto' }}>
-                                        <Button
-                                            component={Link}
-                                            to={section.to}
-                                            size="small"
-                                            variant="outlined"
-                                            sx={{ textTransform: 'none', borderRadius: '8px' }}
-                                        >
-                                            Open
-                                        </Button>
-                                    </Box>
-                                ) : undefined
-                            }
-                        >
-                            <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
-                                {section.value}
-                            </Typography>
-                        </AppCard>
-                    </Grid>
-                ))}
-            </Grid>
+            <ProjectStatusCards overview={overview} base={base} presentation="app" />
         </Box>
     );
 };

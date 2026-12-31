@@ -9,6 +9,7 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
+import { useLocation } from 'react-router-dom';
 import { useProject } from '../context/ProjectContext';
 import toast from 'react-hot-toast';
 import '../styles/common.css';
@@ -46,6 +47,8 @@ function objectiveTagsOf(c: ObjectiveCatalogueItem): string[] {
  *  a stale score. */
 export default function ControlObjectivesPage() {
     const { projectUUID: pid } = useProject();
+    const location = useLocation();
+    const subroute = location.pathname.split('/control-objectives')[1]?.replace(/^\//, '').split('/')[0] ?? '';
     const [objectives, setObjectives] = useState<ObjectivePriority[] | null>(null);
     const [objectiveSel, setObjectiveSel] = useState<ObjectivePriority | null>(null);
     const [objectiveDetail, setObjectiveDetail] = useState<ObjectiveCatalogueItem | null>(null);
@@ -106,6 +109,16 @@ export default function ControlObjectivesPage() {
         setObjectives(null);
         void refresh();
     }, [refresh]);
+
+    useEffect(() => {
+        if (subroute === 'catalogue') setObjectiveExploreOpen(true);
+        if (subroute === 'sets' || subroute === 'profiles') {
+            document.getElementById('objective-profile-section')?.scrollIntoView?.({
+                behavior: 'smooth',
+                block: 'start',
+            });
+        }
+    }, [subroute]);
 
     if (!pid) {
         return <Typography color="text.secondary">Select a project to open control objectives.</Typography>;
@@ -363,11 +376,13 @@ export default function ControlObjectivesPage() {
 
             <RiskRegisterSection pid={pid} onChanged={() => void refresh()} />
 
-            <ObjectiveProfileSection
-                pid={pid}
-                catalogue={objectiveCatalogueList}
-                onChanged={() => void refresh()}
-            />
+            <Box id="objective-profile-section">
+                <ObjectiveProfileSection
+                    pid={pid}
+                    catalogue={objectiveCatalogueList}
+                    onChanged={() => void refresh()}
+                />
+            </Box>
 
             {error && <Typography color="error">{error}</Typography>}
             {loading && <CircularProgress size={24} />}

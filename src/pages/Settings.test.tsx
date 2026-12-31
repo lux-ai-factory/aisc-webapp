@@ -145,7 +145,6 @@ describe('SettingsPage — tabs + hash deep links', () => {
             'Project',
             'AI system',
             'Connections',
-            'Assistant models',
             'Configuration',
             'Members',
             'Interface',
@@ -181,17 +180,20 @@ describe('SettingsPage — tabs + hash deep links', () => {
         expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(true);
     });
 
-    it('deep links select the matching tab/panel for components, assistant models and danger', async () => {
+    it('deep links select the matching tab/panel for components, danger and interface', async () => {
         await renderAt('/projects/demo/settings#components');
         expect(selectedTab()).toBe('AI system');
         expect(document.querySelector('#components')).toBeTruthy();
         expect(document.querySelector('#members')).toBeNull();
         expect(urls.some((u) => u.includes('/projects/p1/members'))).toBe(false);
 
+        // The old standalone Assistant models hash now lands on the shared
+        // Components view (configurator selection lives there in both looks).
         await renderAt('/projects/demo/settings#assistant-models');
-        expect(selectedTab()).toBe('Assistant models');
-        expect(document.querySelector('#assistant-models')).toBeTruthy();
-        expect(document.querySelector('#components')).toBeNull();
+        expect(selectedTab()).toBe('AI system');
+        expect(document.querySelector('#components')).toBeTruthy();
+        expect(document.querySelector('#assistant-models')).toBeNull();
+        expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe('#components');
 
         await renderAt('/projects/demo/settings#delete-project');
         expect(selectedTab()).toBe('Danger');
@@ -236,30 +238,34 @@ describe('SettingsPage — tabs + hash deep links', () => {
         expect(document.querySelector('[data-testid="ai-settings-prop"]')).toBeNull();
     });
 
-    it('hides interface-supplied tabs (guided merges Assistant models) and falls back its hash to components', async () => {
-        await renderAt('/projects/demo/settings#components', 'assessment', ['assistant-models']);
-        expect(tabLabels()).toEqual([
-            'Project',
-            'AI system',
-            'Connections',
-            'Configuration',
-            'Members',
-            'Interface',
-            'Danger',
-        ]);
-        expect(selectedTab()).toBe('AI system');
+    it('both looks omit the standalone Assistant models tab and fall back its old hash to components', async () => {
+        for (const presentation of ['assessment', 'app'] as const) {
+            await renderAt('/projects/demo/settings#components', presentation);
+            expect(tabLabels()).toEqual([
+                'Project',
+                'AI system',
+                'Connections',
+                'Configuration',
+                'Members',
+                'Interface',
+                'Danger',
+            ]);
+            expect(tabLabels()).not.toContain('Assistant models');
+            expect(selectedTab()).toBe('AI system');
 
-        await renderAt('/projects/demo/settings#assistant-models', 'assessment', ['assistant-models']);
-        expect(selectedTab()).toBe('AI system');
-        expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe('#components');
-        expect(document.querySelector('#assistant-models')).toBeNull();
-        expect(document.querySelector('#components')).toBeTruthy();
+            await renderAt('/projects/demo/settings#assistant-models', presentation);
+            expect(selectedTab()).toBe('AI system');
+            expect(document.querySelector('[data-testid="location-hash"]')?.textContent).toBe('#components');
+            expect(document.querySelector('#assistant-models')).toBeNull();
+            expect(document.querySelector('#components')).toBeTruthy();
+        }
+    });
 
-        // Classic still shows and deep-links the Assistant models tab.
-        await renderAt('/projects/demo/settings#assistant-models', 'app');
-        expect(tabLabels()).toContain('Assistant models');
-        expect(selectedTab()).toBe('Assistant models');
-        expect(document.querySelector('#assistant-models')).toBeTruthy();
+    it('still honors interface-supplied hidden tabs with a safe fallback', async () => {
+        await renderAt('/projects/demo/settings#connections', 'assessment', ['connections']);
+        expect(tabLabels()).not.toContain('Connections');
+        expect(selectedTab()).toBe('Project');
+        expect(document.querySelector('#connections')).toBeNull();
     });
 
     it('shows the masked secret snippet in Configuration cards and hints it on edit', async () => {

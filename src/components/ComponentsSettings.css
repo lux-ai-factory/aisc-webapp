@@ -237,3 +237,34 @@
 .guided-components-role-group-head .guided-components-meta {
   margin-left: 0;
 }
+
+.guided-components-system-card {
+  border: 1px solid var(--border, #d8dde5);
+  background: var(--panel-2, #f2f3fd);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.guided-components-usable {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.guided-components-usable-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #4a4f6a);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.guided-components-usable-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.guided-components-badge--usable {
+  color: #1d4ed8;
+}

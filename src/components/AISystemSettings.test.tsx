@@ -173,9 +173,12 @@ function mockFetch(options: MockOptions = {}) {
             const pid = url.split('/').slice(-2)[0];
             return json((options.inputDefinitions ?? {})[pid] ?? []);
         }
-        // The project (its plugins, for the component card's "usable by").
+        // The project (all components with roles + plugins, for the shared components view).
         if (/\/projects\/[^/]+$/.test(url) && !url.includes('/aisystem')) {
-            return json({ pid: 'p1', name: 'P', plugins: options.plugins ?? [], components: [] });
+            return json({
+                pid: 'p1', name: 'P', plugins: options.plugins ?? [],
+                components: deleted.value ? [] : (options.components ?? components),
+            });
         }
         if (url.includes('/adapters')) {
             return json(options.catalogue ?? DEFAULT_CATALOGUE);
@@ -213,7 +216,9 @@ async function renderSettings(props: {
 }
 
 function buttonByText(text: string): HTMLButtonElement {
-    const button = Array.from(document.body.querySelectorAll('button')).find(
+    const dialog = document.querySelector('[role="dialog"]');
+    const scope: ParentNode = dialog ?? document.body;
+    const button = Array.from(scope.querySelectorAll('button')).find(
         (b) => (b.textContent ?? '').trim() === text,
     );
     if (!button) throw new Error(`button not found: ${text}`);
@@ -343,7 +348,8 @@ describe('AISystemSettings component cards', () => {
         expect(document.body.textContent ?? '').toContain('cannot be undone');
         expect(deleted.value).toBe(false);
 
-        const confirm = Array.from(document.body.querySelectorAll('button')).find(
+        const dialog = document.querySelector('[role="dialog"]') as HTMLElement | null;
+        const confirm = Array.from((dialog ?? document.body).querySelectorAll('button')).find(
             (b) => (b.textContent ?? '').trim() === 'Delete',
         );
         expect(confirm).toBeTruthy();
@@ -580,7 +586,7 @@ describe('AISystemSettings LLM endpoint form', () => {
             setInputValue(modelInput, 'custom-model');
         });
         await act(async () => {
-            buttonByText('Add').click();
+            buttonByText('Add component').click();
         });
         await act(async () => {});
 
@@ -697,7 +703,7 @@ describe('AISystemSettings shared endpoint secret picker', () => {
 
         // Adding the component references the saved secret by key.
         await act(async () => {
-            buttonByText('Add').click();
+            buttonByText('Add component').click();
         });
         await act(async () => {});
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -833,7 +839,7 @@ describe('AISystemSettings source reachability + guardrails (ADR 0019)', () => {
         await act(async () => { buttonByText('Test').click(); });
         await act(async () => {});
         expect(document.body.textContent ?? '').toContain('translator expects a live service');
-        expect(buttonByText('Add').disabled).toBe(true);
+        expect(buttonByText('Add component').disabled).toBe(true);
     });
 
     it('blocks a format reader whose address looks like a live endpoint', async () => {
@@ -854,7 +860,7 @@ describe('AISystemSettings source reachability + guardrails (ADR 0019)', () => {
         await act(async () => { buttonByText('Test').click(); });
         await act(async () => {});
         expect(document.body.textContent ?? '').toContain('did you mean an endpoint');
-        expect(buttonByText('Add').disabled).toBe(true);
+        expect(buttonByText('Add component').disabled).toBe(true);
     });
 
     it('has an explicit Test button for a URL source, but not for the upload source', async () => {
@@ -878,7 +884,7 @@ describe('AISystemSettings source reachability + guardrails (ADR 0019)', () => {
         await act(async () => { setInputValue(inputByLabel('URL'), 'api.test/v1'); });
         await act(async () => {});
         expect(document.body.textContent ?? '').toContain('Enter a full http(s):// URL');
-        expect(buttonByText('Add').disabled).toBe(true);
+        expect(buttonByText('Add component').disabled).toBe(true);
     });
 });
 
@@ -906,7 +912,7 @@ describe('AISystemSettings data origins', () => {
         expect(() => comboboxByLabel('Format')).toThrow();
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('ONNX');
         expect(document.body.textContent ?? '').toContain('Format: onnx');
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -940,7 +946,7 @@ describe('AISystemSettings data origins', () => {
         // fits, so the control is not shown and Add is blocked.
         expect(document.body.textContent ?? '').toContain('No adapter exists for this filetype');
         expect(() => comboboxByLabel('Data adapter')).toThrow();
-        expect(buttonByText('Add').disabled).toBe(true);
+        expect(buttonByText('Add component').disabled).toBe(true);
     });
 
     it('checks a remote source on blur and shows the result (generic form)', async () => {
@@ -976,7 +982,7 @@ describe('AISystemSettings data origins', () => {
         // The format is derived from the file suffix; the reader is auto-picked.
         expect(document.body.textContent ?? '').toContain('Format: csv');
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1078,7 +1084,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         // url/secret/config controls only appear once an adapter is chosen.
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://custom.test'); });
         await act(async () => { setInputValue(inputByLabel('JSON-RPC path'), '/rpc'); });
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1103,7 +1109,7 @@ describe('AISystemSettings custom endpoint adapter config', () => {
         await act(async () => { setInputValue(inputByLabel('URL'), 'https://custom.test'); });
         // The declared model input writes adapter_config.model (ADR 0010).
         await act(async () => { setInputValue(inputByLabel('Model'), 'deepseek-v4-flash-vllm'); });
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1337,7 +1343,7 @@ describe('AISystemSettings data adapters (ADR 0009/0010)', () => {
         await act(async () => {});
         await openAdvanced();
         await act(async () => { setInputValue(inputByLabel('Id column'), 'record_id'); });
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1368,7 +1374,7 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         // The Reader column shows the derived reader; the type is derived from it.
         expect(document.body.textContent ?? '').toContain('Component type: dataset');
         expect((comboboxByLabel('Data adapter').textContent ?? '')).toContain('CSV');
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1391,7 +1397,7 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         await act(async () => {});
 
         expect(document.body.textContent ?? '').toContain('Component type: model');
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1416,7 +1422,7 @@ describe('AISystemSettings two-column model (ADR 0016)', () => {
         // The Translator column is the facet; the type is the endpoint.
         expect(document.body.textContent ?? '').toContain('Translator');
         expect(document.body.textContent ?? '').toContain('Component type: endpoint');
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(
@@ -1542,7 +1548,7 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
             setInputValue(inputByLabel('Name'), 'Role LLM');
             setInputValue(inputByLabel('URL'), 'https://roles.example/v1');
         });
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
         const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
         const call = (fetchMock.mock.calls as [string, RequestInit?][]).find(
@@ -1668,7 +1674,7 @@ describe('AISystemSettings add-form (ADR 0016)', () => {
         await act(async () => {});
         await act(async () => { optionByText('LLM eval predictions (llm-eval-predictions)').click(); });
         await act(async () => {});
-        await act(async () => { buttonByText('Add').click(); });
+        await act(async () => { buttonByText('Add component').click(); });
         await act(async () => {});
 
         const call = (fetch.mock.calls as [string, RequestInit?][]).find(

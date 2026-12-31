@@ -21,7 +21,6 @@ import { API_VERSION_PREFIX } from "../config";
 import { useProject } from "../context/ProjectContext";
 import AISystemSettings from '../components/AISystemSettings';
 import AdaptersSection from '../components/AdaptersSection';
-import AssistantModelsSection from '../components/AssistantModelsSection';
 import AllowedHostsSection from '../components/AllowedHostsSection';
 import ViewInterfaceSection from '../components/ViewInterfaceSection';
 import MembersSection from '../components/MembersSection';
@@ -463,12 +462,17 @@ const SETTINGS_TABS = [
     { key: 'project', label: 'Project' },
     { key: 'components', label: 'AI system' },
     { key: 'connections', label: 'Connections' },
-    { key: 'assistant-models', label: 'Assistant models' },
     { key: 'configuration', label: 'Configuration' },
     { key: 'members', label: 'Members' },
     { key: 'view-interface', label: 'Interface' },
     { key: 'delete-project', label: 'Danger' },
 ] as const;
+
+/** Old standalone Assistant models tab: the feature now lives in the shared
+ *  Components view's Use as configurator / Clear configurator actions. */
+const LEGACY_TAB_HASHES: Record<string, SettingsTabKey> = {
+    'assistant-models': 'components',
+};
 
 export type SettingsTabKey = (typeof SETTINGS_TABS)[number]['key'];
 
@@ -478,7 +482,7 @@ export default function SettingsPage({
     hiddenTabs,
 }: {
     presentation?: 'app' | 'assessment';
-    /** Interface-supplied components view (defaults to the shared AISystemSettings). */
+    /** Interface-supplied components view (defaults to the shared ComponentsSettings). */
     componentsView?: ReactNode;
     /** Tabs an interface hides/merges elsewhere (prop-driven; default classic tabs). */
     hiddenTabs?: SettingsTabKey[];
@@ -486,7 +490,9 @@ export default function SettingsPage({
     const { projectUUID } = useProject();
     const location = useLocation();
     const navigate = useNavigate();
-    const hash = location.hash.replace(/^#/, '');
+    const rawHash = location.hash.replace(/^#/, '');
+    const hash = LEGACY_TAB_HASHES[rawHash] ?? rawHash;
+    const legacyHash = rawHash !== hash;
     const visibleTabs = useMemo(
         () => SETTINGS_TABS.filter((tab) => !(hiddenTabs ?? []).includes(tab.key)),
         [hiddenTabs],
@@ -496,18 +502,18 @@ export default function SettingsPage({
     const requestedHidden = Boolean(requested && !tabs.some((tab) => tab.key === requested.key));
     const active =
         tabs.find((tab) => tab.key === hash) ??
-        (requestedHidden && requested?.key === 'assistant-models'
+        (requestedHidden && rawHash === 'assistant-models'
             ? tabs.find((tab) => tab.key === 'components')
             : undefined) ??
         tabs[0];
 
     useEffect(() => {
-        if (!requestedHidden) return;
+        if (!requestedHidden && !legacyHash) return;
         navigate(
             { pathname: location.pathname, search: location.search, hash: `#${active.key}` },
             { replace: true },
         );
-    }, [requestedHidden, active.key, location.pathname, location.search, navigate]);
+    }, [requestedHidden, legacyHash, active.key, location.pathname, location.search, navigate]);
 
     const selectTab = (key: string) => {
         const tab = tabs.find((t) => t.key === key);
@@ -537,12 +543,6 @@ export default function SettingsPage({
                     <Box id="connections">
                         <AdaptersSection />
                         {projectUUID && <AllowedHostsSection projectPid={projectUUID} />}
-                    </Box>
-                );
-            case 'assistant-models':
-                return (
-                    <Box id="assistant-models">
-                        <AssistantModelsSection />
                     </Box>
                 );
             case 'configuration':

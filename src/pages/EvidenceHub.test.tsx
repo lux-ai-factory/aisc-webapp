@@ -115,6 +115,9 @@ async function renderPage() {
         );
     });
     await act(async () => {});
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 }
 
 async function renderAssessmentPage() {
@@ -283,15 +286,41 @@ describe('EvidenceHub — guided Step 4 Results opens Superset', () => {
     });
 });
 
-describe('EvidenceHub — classic mode Results stays internal', () => {
-    it('links Results to /dashboard and does not fetch results', async () => {
+describe('EvidenceHub — classic Results uses the same Superset link as guided', () => {
+    const superset = 'https://superset.example/dashboard?project=p1&version=1&sig=x';
+
+    it('opens the Superset dashboard in a new tab when results provides a link', async () => {
+        installFetch(reports, {
+            payload: {
+                dashboards_url: superset,
+                dashboard: {
+                    url: superset,
+                    authenticated: true,
+                    bridge_configured: true,
+                    scope: { project: 'p1', version: '1' },
+                },
+            },
+        });
         await renderPage();
-        const steps = Array.from(document.querySelectorAll('.brand-step'));
-        const results = steps.find((b) => b.textContent?.includes('Results'));
-        expect(results?.getAttribute('href')).toBe('/projects/demo/dashboard');
-        expect(results?.getAttribute('target')).toBeNull();
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.tagName).toBe('A');
+        expect(results?.getAttribute('href')).toBe(superset);
+        expect(results?.getAttribute('target')).toBe('_blank');
+        expect(results?.getAttribute('rel')).toContain('noopener');
+        expect(results?.textContent).toContain('Open ↗');
         const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
         const urls = fetchMock.mock.calls.map((call) => String(call[0]));
-        expect(urls.some((u) => u.includes('/projects/p1/results'))).toBe(false);
+        expect(urls.some((u) => u.includes('/projects/p1/results'))).toBe(true);
+        // Other classic boxes keep their internal routes.
+        const checklists = document.querySelector('[data-testid="evidence-box-checklists"]');
+        expect(checklists?.getAttribute('href')).toBe('/projects/demo/checklists');
+    });
+
+    it('falls back to the internal dashboard when no Superset URL is available', async () => {
+        await renderPage();
+        const results = document.querySelector('[data-testid="evidence-box-results"]');
+        expect(results?.getAttribute('href')).toBe('/projects/demo/dashboard');
+        expect(results?.getAttribute('target')).toBeNull();
+        expect(results?.textContent).toContain('Open →');
     });
 });

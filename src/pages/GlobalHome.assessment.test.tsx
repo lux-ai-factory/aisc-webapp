@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
+import GlobalHome from './GlobalHome';
 import GuidedGlobalHome from '../interfaces/guided/pages/GuidedGlobalHome';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,6 +63,17 @@ async function render() {
     await act(async () => {});
 }
 
+async function renderClassic() {
+    await act(async () => {
+        root.render(
+            <MemoryRouter initialEntries={['/']}>
+                <GlobalHome />
+            </MemoryRouter>,
+        );
+    });
+    await act(async () => {});
+}
+
 describe('GlobalHome — assessment project list', () => {
     it('shows centred project cards and a Create project affordance', async () => {
         await render();
@@ -77,5 +89,23 @@ describe('GlobalHome — assessment project list', () => {
         expect(create).toBeTruthy();
         const first = document.querySelector('.assessment-project') as HTMLAnchorElement;
         expect(first.getAttribute('href')).toContain('/projects/');
+    });
+});
+
+
+describe('GlobalHome — classic project list parity', () => {
+    it('shows the Create project action and project description, slug and created date', async () => {
+        await renderClassic();
+        expect(document.body.textContent).toContain('Projects');
+        expect(document.body.textContent).toContain('Noa demo');
+        expect(document.body.textContent).toContain('Demo project');
+        expect(document.body.textContent).toContain('noa-demo');
+        expect(document.body.textContent).toContain('2026-11-20');
+        const create = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('Create project'),
+        );
+        expect(create).toBeTruthy();
+        const first = document.querySelector('.brand-project') as HTMLElement;
+        expect(first).toBeTruthy();
     });
 });

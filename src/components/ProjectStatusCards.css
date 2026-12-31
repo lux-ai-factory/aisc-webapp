@@ -1,0 +1,45 @@
+.assessment-status-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.assessment-status-card {
+  border: 1px solid var(--border, #d8dde5);
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.assessment-status-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.assessment-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.assessment-status-label {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted, #4a4f6a);
+}
+.assessment-status-value {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.assessment-status-open {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: var(--primary, #000fdf);
+  text-decoration: none;
+  margin-top: auto;
+}
