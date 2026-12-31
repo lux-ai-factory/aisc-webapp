@@ -136,7 +136,8 @@ it('prefills empty slots from the last run (component and remembered model)', as
 });
 
 it('offers a reference model (no file) for a model slot', async () => {
-    // A reference model has no uploaded file: its descriptor is in `json_value`.
+    // A reference model has no uploaded file: its origin is a non-upload source
+    // (`source`) and its descriptor is in `json_value`/`source_config` (ADR 0014/0018).
     // It must still be offered for (and prefilled into) a model slot (ADR 0009).
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -179,6 +180,8 @@ it('offers a reference model (no file) for a model slot', async () => {
                             name: 'HF model',
                             component_type: 'model',
                             data: '',
+                            source: 'huggingface',
+                            source_config: { repo_id: 'acme/onnx', filename: 'model.onnx' },
                             json_value: { repo_id: 'acme/onnx', filename: 'model.onnx' },
                         },
                     ],

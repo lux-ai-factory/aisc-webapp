@@ -63,9 +63,12 @@ describe('the catalogue surface', () => {
     });
 
     it('implements the exploration UI in exactly one component', () => {
-        // the dialog itself: one component, given the catalogue as a prop
+        // the dialog itself: one component, given the catalogue as a prop.
+        // The control-objectives catalogue under components/assessment/ is a
+        // deliberately separate catalogue and is not counted here (see header).
         const implementers = files.filter(
-            (f) => f.path.startsWith('components/') && /Catalogue/.test(f.path),
+            (f) => f.path.startsWith('components/') && /Catalogue/.test(f.path)
+                && !f.path.startsWith('components/assessment/'),
         );
         expect(paths(implementers)).toEqual(['components/CatalogueExploreDialog.tsx']);
         expect(files.find((f) => f.path === 'components/CatalogueExploreDialog.tsx')?.body)
