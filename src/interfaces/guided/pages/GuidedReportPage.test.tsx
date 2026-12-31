@@ -136,7 +136,7 @@ function jsonBody(init?: RequestInit): Record<string, unknown> {
         : {};
 }
 
-function installFetch() {
+function installFetch(settingsOverride: Record<string, unknown> = {}) {
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -234,6 +234,7 @@ function installFetch() {
                     marking: 'none',
                     show_document_id: false,
                     logo: null,
+                    ...settingsOverride,
                 });
             }
             if (url.endsWith('/report-layouts')) return ok(layouts);
@@ -540,11 +541,20 @@ describe('GuidedReportPage', () => {
         );
         await click(generateBtn);
         await flush(5);
-        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
+        // The project's report settings are saved from the shared customisation form
+        // before generating, and the report uses those saved defaults.
+        const putIndex = calls.findIndex((c) => c.method === 'PUT' && c.url.includes('/report-settings'));
         const genIndex = calls.findIndex((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
-        expect(genIndex).toBeGreaterThan(-1);
+        expect(putIndex).toBeGreaterThan(-1);
+        expect(genIndex).toBeGreaterThan(putIndex);
+        expect(calls[putIndex]!.body).toMatchObject({
+            default_format: 'pdf',
+            default_sections: ['system'],
+            report_title: 'Assess',
+        });
         expect(calls[genIndex]!.body).toMatchObject({
             format: 'pdf',
+            sections: ['system'],
             layout_id: 'builtin-summary',
             look_id: '',
             version_pid: 'v1',
@@ -565,7 +575,7 @@ describe('GuidedReportPage', () => {
         expect(calls.filter((c) => c.url.endsWith('/reports/r1/pdf')).length).toBeGreaterThanOrEqual(2);
     });
 
-    it('shows a Look dropdown instead of the inline look form, follows/resets with layout, and posts platform or selected look', async () => {
+    it('shows a Look dropdown alongside the shared ReportSettings customisation, follows/resets with layout, and posts platform or selected look', async () => {
         await renderPage();
         const row = document.querySelector('[data-testid="layout-L1"]')!;
         await click(buttonIn(row, 'Open'));
@@ -579,11 +589,14 @@ describe('GuidedReportPage', () => {
         expect(dialogText).toContain('Period & look');
         expect(dialogText).toContain('Platform look');
         expect(dialogText).toContain('Brand look');
-        expect(dialogText).not.toContain('Customisation');
-        expect(dialogText).not.toContain('Format and sections');
-        expect(dialogText).not.toContain('Report title');
-        expect(dialogText).not.toContain('Primary colour');
-        expect(dialogText).not.toContain('Show document id');
+        // Guided exposes the same project ReportSettings form as classic: title,
+        // colours, logo/marking, default format and sections, saved on generate.
+        expect(dialogText).toContain('Customisation');
+        expect(dialogText).toContain('Format and sections');
+        expect(dialogText).toContain('Report title');
+        expect(dialogText).toContain('Primary colour');
+        expect(dialogText).toContain('Show document id');
+        expect(dialog.querySelector('input[value="Assess"]')).toBeTruthy();
 
         const layoutSelect = fieldSelect(dialog, 'Layout');
         const lookSelect = fieldSelect(dialog, 'Look');
@@ -604,7 +617,7 @@ describe('GuidedReportPage', () => {
         await flush(2);
         expect(fieldSelect(dialog, 'Look').value).toBe('lk1');
 
-        // Explicit Platform look sends look_id: "" and does not PUT settings.
+        // Explicit Platform look sends look_id: "" and saves the settings before generating.
         setInputValue(fieldSelect(dialog, 'Look'), '');
         await flush(2);
         const generateBtn = Array.from(dialog.querySelectorAll('button')).find(
@@ -615,7 +628,7 @@ describe('GuidedReportPage', () => {
         let gens = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
         expect(gens.length).toBe(1);
         expect(gens[0]!.body).toMatchObject({ layout_id: 'L1', look_id: '' });
-        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
+        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(true);
 
         // Reopen: default follows L1's look; switch to built-in then choose a look.
         await click(buttonWithText('Generate report'));
@@ -639,6 +652,50 @@ describe('GuidedReportPage', () => {
             layout_id: 'builtin-summary',
             look_id: 'lk1',
         });
-        expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/report-settings'))).toBe(false);
+        expect(calls.filter((c) => c.method === 'PUT' && c.url.includes('/report-settings')).length).toBe(2);
+    });
+
+    it('exposes and saves the project ReportSettings, default format and sections on generate', async () => {
+        installFetch({
+            default_format: 'docx',
+            default_sections: ['system', 'evaluations'],
+            report_title: 'Guided title',
+        });
+        await renderPage();
+        await click(buttonWithText('Generate report'));
+        await flush(3);
+
+        const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog).toBeTruthy();
+        const title = dialog.querySelector('input[value="Guided title"]') as HTMLInputElement | null;
+        expect(title).toBeTruthy();
+        expect(dialog.textContent ?? '').toContain('Format and sections');
+        // the saved default sections are reflected as checked boxes in the shared form
+        const evaluationsBox = Array.from(dialog.querySelectorAll('label')).find((l) =>
+            (l.textContent ?? '').trim() === 'evaluations',
+        )?.querySelector('input') as HTMLInputElement | null;
+        expect(evaluationsBox?.checked).toBe(true);
+
+        await act(async () => {
+            setInputValue(title!, 'Changed guided title');
+        });
+        const generateBtn = Array.from(dialog.querySelectorAll('button')).find(
+            (b) => (b.textContent ?? '').trim() === 'Generate',
+        );
+        await click(generateBtn);
+        await flush(5);
+        const put = calls.find((c) => c.method === 'PUT' && c.url.includes('/report-settings'));
+        expect(put).toBeTruthy();
+        expect(put!.body).toMatchObject({
+            report_title: 'Changed guided title',
+            default_format: 'docx',
+            default_sections: ['system', 'evaluations'],
+        });
+        const gen = calls.find((c) => c.method === 'POST' && c.url.endsWith('/reports/generate'));
+        expect(gen).toBeTruthy();
+        expect(gen!.body).toMatchObject({
+            format: 'docx',
+            sections: ['system', 'evaluations'],
+        });
     });
 });
