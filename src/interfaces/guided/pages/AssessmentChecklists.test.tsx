@@ -204,14 +204,6 @@ function handleFetch(url: string, init?: RequestInit): Promise<unknown> {
     if (method === 'GET' && url.endsWith('/projects/p1/controls')) {
         return Promise.resolve(jsonResponse(library));
     }
-    if (method === 'POST' && url.includes('/catalogue/installs')) {
-        return Promise.resolve(jsonResponse({ ok: true }));
-    }
-    if (method === 'DELETE' && /\/projects\/p1\/controls\/[^/]+$/.test(url)) {
-        const pid = url.split('/controls/')[1];
-        library = library.filter((c) => c.pid !== pid);
-        return Promise.resolve({ ok: true, status: 204, json: async () => undefined });
-    }
     if (method === 'GET' && url.endsWith('/catalogue')) {
         return Promise.resolve(jsonResponse({ plugins: [], controls: [] }));
     }
@@ -226,7 +218,6 @@ let root: Root;
 
 beforeEach(() => {
     resetState();
-    window.sessionStorage.clear();
     vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation((url: string, init?: RequestInit) => handleFetch(url, init)),
@@ -643,133 +634,5 @@ describe('Guided Checklists — answer form', () => {
         await waitFor(() => bodyText().includes('request failed: 500'));
         expect(bodyText()).toContain('request failed: 500');
         expect((aria('Question 1') as HTMLTextAreaElement).value).toBe('changed answer');
-    });
-});
-
-
-describe('Guided Checklists — classic actions on the shared page', () => {
-    it('exposes view checklist, update, remove and explore catalogue actions', async () => {
-        library = [
-            {
-                pid: 'cl1',
-                template: template(),
-                question_count: 3,
-            },
-            {
-                pid: 'cl2',
-                template: template({ title: 'Fire Safety', catalogue_id: 'fire-safety' }),
-                question_count: 4,
-            },
-        ];
-        await renderAt('/projects/demo/checklists');
-        await waitFor(() => bodyText().includes('Risk Management'));
-
-        // View checklist link targets the inline routed detail.
-        const view = document.querySelector<HTMLAnchorElement>('a[aria-label="View Risk Management"]');
-        expect(view).toBeTruthy();
-        expect(view!.getAttribute('href')).toBe('/projects/demo/checklists/cl1');
-        expect(view!.textContent).toContain('View checklist');
-
-        // Update re-installs the catalogue checklist.
-        await click(aria('Update Risk Management'));
-        expect(
-            calls.some(
-                (c) =>
-                    c.method === 'POST' &&
-                    c.url.includes('/projects/p1/catalogue/installs') &&
-                    c.url.includes('catalogue_id=risk-management-checklist') &&
-                    c.url.includes('kind=control'),
-            ),
-        ).toBe(true);
-
-        // Explore catalogue opens the shared catalogue dialog.
-        await click(button('Explore catalogue'));
-        await waitFor(() => bodyText().includes('Catalogue — checklists'));
-        expect(bodyText()).toContain('Catalogue — checklists');
-
-        // Remove calls DELETE and refreshes the installed library.
-        await click(aria('Remove Fire Safety'));
-        await waitFor(() => calls.some((c) => c.method === 'DELETE'));
-        expect(
-            calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/projects/p1/controls/cl2')),
-        ).toBe(true);
-    });
-
-    it('closes an open draft version without saving and reopens the last picked version', async () => {
-        const draft: Submission = {
-            pid: 's1',
-            checklist_pid: 'cl1',
-            label: 'Draft one',
-            status: 'Draft',
-            version: 1,
-            coverage: {},
-            readiness: null,
-        };
-        const baseline: Submission = {
-            pid: 's0',
-            checklist_pid: 'cl1',
-            label: 'Baseline',
-            status: 'Closed',
-            version: 0,
-            coverage: {},
-            readiness: 80,
-        };
-        submissions = [draft, baseline];
-        details = {
-            s1: { ...draft, answers: [{ question_order: 1, answer: 'draft answer', score: 2 }] },
-            s0: { ...baseline, answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }] },
-        };
-        library = [
-            {
-                pid: 'cl1',
-                template: template(),
-                question_count: 3,
-                submission_count: 2,
-                latest_version: 1,
-                latest_status: 'draft',
-                latest_readiness: null,
-            },
-        ];
-        await renderAt('/projects/demo/checklists');
-        await waitFor(() => bodyText().includes('Risk Management'));
-        expect(bodyText()).toContain('Continue draft');
-
-        await click(document.querySelector('a.assessment-checklist-action')!);
-        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'draft answer');
-
-        // Pick the earlier closed version.
-        const versionButtons = Array.from(
-            document.querySelectorAll<HTMLButtonElement>(
-                'nav[aria-label="Checklist sections"] .assessment-qual-nav-card button',
-            ),
-        );
-        await click(versionButtons[1]);
-        await waitFor(() => bodyText().includes('baseline answer'));
-        expect(bodyText()).toContain('baseline answer');
-
-        // Close version on a draft closes via closeSubmission and does not save edits.
-        await click(versionButtons[0]);
-        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'draft answer');
-        await typeInto(aria('Question 1'), 'unsaved edit');
-        await click(button('Close version'));
-        await waitFor(() => bodyText().includes('Submission version closed.'));
-        expect(postCalls().some((c) => c.url.endsWith('/submissions/s1/close'))).toBe(true);
-        expect(postCalls().some((c) => c.url.endsWith('/answers'))).toBe(false);
-        expect(bodyText()).toContain('v1 · Final');
-        expect(document.querySelector('textarea[aria-label="Question 1"]')).toBeNull();
-
-        // Back to the library: the last picked version (v1) and chip are remembered.
-        await click(document.querySelector('a.assessment-qual-back')!);
-        await waitFor(() => document.querySelector('a.assessment-checklist-action') !== null);
-        const chipLabels = Array.from(
-            document.querySelectorAll('.assessment-checklist-chip'),
-        ).map((el) => (el.textContent ?? '').trim());
-        expect(chipLabels).toContain('v1');
-
-        // Reopening the detail restores the remembered version (v1 final).
-        await click(document.querySelector('a.assessment-checklist-action')!);
-        await waitFor(() => document.querySelector('[data-testid="guided-checklist-detail"]') !== null);
-        await waitFor(() => bodyText().includes('v1 · Final'));
-        expect(document.querySelector('textarea[aria-label="Question 1"]')).toBeNull();
     });
 });

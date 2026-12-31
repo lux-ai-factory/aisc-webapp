@@ -1,28 +1,30 @@
-/**
- * Guided Checklists / answer-checklist experience (Step 4).
- *
- * Replaces the classic right-side drawer only in the assessment shell:
- * - `/checklists` is the installed-checklist library in assessment look;
- * - `/checklists/:checklist_pid` is the inline answer form (draft save,
- *   finalise, versions and amend) built from the shared AssessmentForm
- *   primitives. The classic ChecklistsPage + SideDrawer stays unchanged for
- *   the standard app profile.
- */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import CircularProgress from '@mui/material/CircularProgress';
+import Icon from '@mui/material/Icon';
+import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import Grid from '@mui/material/Grid2';
+import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useProject } from '../context/ProjectContext';
 import CatalogueExploreDialog from '../components/CatalogueExploreDialog';
+import AppCard from '../components/AppCard';
+import SideDrawer from '../components/SideDrawer';
+import { useCatalogue, useInstalledChecklists, useProjectDimensions } from '../lib/cache';
+import '../styles/common.css';
 import {
-    CHECKLIST_LIBRARY_QUERY_KEY,
-    useCatalogue,
-    useInstalledChecklists,
-    useProjectDimensions,
-} from '../lib/cache';
-import {
-    SCORE_LABELS,
-    checklistChipColor,
+    ChecklistDetail,
+    ChecklistQuestion,
+    ChecklistSubmission,
+    InstalledChecklist,
     checklistChips,
+    checklistChipColor,
     closeSubmission,
     createSubmission,
     getChecklist,
@@ -31,62 +33,11 @@ import {
     reinstallChecklist,
     reopenSubmission,
     saveSubmissionAnswers,
+    SCORE_LABELS,
     uninstallChecklist,
-    type ChecklistDetail,
-    type ChecklistQuestion,
-    type ChecklistSubmission,
-    type InstalledChecklist,
 } from '../lib/checklists';
-import {
-    AssessmentButton,
-    AssessmentCarouselNav,
-    AssessmentField,
-    AssessmentFieldTags,
-    AssessmentFormActions,
-    AssessmentFormSection,
-    AssessmentMaturityScale,
-    AssessmentTextArea,
-    AssessmentTextInput,
-} from '../components/assessment/AssessmentForm';
 
-function isDraftSubmission(sub: ChecklistSubmission | null | undefined): boolean {
-    return Boolean(sub && (sub.status ?? '').toLowerCase() === 'draft');
-}
-
-function submissionStatusLabel(sub: ChecklistSubmission): string {
-    return isDraftSubmission(sub) ? 'Draft' : 'Final';
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-    return error instanceof Error && error.message ? error.message : fallback;
-}
-
-/** Last submission version picked/viewed per checklist (a client-side UI
- *  preference): drives the library version chip and reopens that version. */
-function pickedVersionKey(pid: string, checklistPid: string): string {
-    return `aisc.checklistPickedVersion.${pid}.${checklistPid}`;
-}
-
-function rememberedVersion(pid: string, checklistPid: string): number | null {
-    try {
-        const raw = window.sessionStorage.getItem(pickedVersionKey(pid, checklistPid));
-        if (raw === null) return null;
-        const n = Number(raw);
-        return Number.isFinite(n) ? n : null;
-    } catch {
-        return null;
-    }
-}
-
-function rememberVersion(pid: string, checklistPid: string, version: number): void {
-    try {
-        window.sessionStorage.setItem(pickedVersionKey(pid, checklistPid), String(version));
-    } catch {
-        /* storage is a convenience only */
-    }
-}
-
-function groupQuestions(questions: ChecklistQuestion[]): Map<string, ChecklistQuestion[]> {
+function groupByCategory(questions: ChecklistQuestion[]): Map<string, ChecklistQuestion[]> {
     const groups = new Map<string, ChecklistQuestion[]>();
     for (const q of questions) {
         const key = q.category || 'General';
@@ -95,66 +46,189 @@ function groupQuestions(questions: ChecklistQuestion[]): Map<string, ChecklistQu
     return groups;
 }
 
-function emptyAnswerState(questions: ChecklistQuestion[]): {
-    answers: Record<string, string>;
-    scores: Record<string, number | null>;
-} {
-    const answers: Record<string, string> = {};
-    const scores: Record<string, number | null> = {};
-    for (const q of questions) {
-        answers[String(q.order)] = '';
-        scores[String(q.order)] = null;
-    }
-    return { answers, scores };
-}
-
-function actionLabelFor(checklist: InstalledChecklist): string {
-    if (isDraftSubmission({ status: checklist.latest_status ?? '' } as ChecklistSubmission)) {
-        return 'Continue draft';
-    }
-    if ((checklist.submission_count ?? 0) > 0) return 'View submission';
-    return 'Start submission';
-}
-
-function ChecklistLibraryView({ presentation }: { presentation: 'app' | 'assessment' }) {
-    const { projectUUID, projectName } = useProject();
-    const { project_name } = useParams<{ project_name: string }>();
-    const pid = projectUUID ?? '';
-    const base = `/projects/${project_name ?? projectName ?? ''}/checklists`;
-    const assessment = presentation === 'assessment';
+function ClassicChecklistsPage() {
+    const { projectUUID: pid } = useProject();
     const queryClient = useQueryClient();
     const [exploreOpen, setExploreOpen] = useState(false);
-    const [busy, setBusy] = useState<string | null>(null);
+    const [detail, setDetail] = useState<ChecklistDetail | null>(null);
+    const [submissions, setSubmissions] = useState<ChecklistSubmission[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [notice, setNotice] = useState<string | null>(null);
-    const [search, setSearch] = useState('');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [answerMode, setAnswerMode] = useState(false);
+    const [answersDraft, setAnswersDraft] = useState<Record<string, string>>({});
+    const [scoresDraft, setScoresDraft] = useState<Record<string, number | null>>({});
+    const [saving, setSaving] = useState(false);
+    const [answerError, setAnswerError] = useState<string | null>(null);
+    const [submissionVersionSel, setSubmissionVersionSel] = useState<string | null>(null);
+    /** last submission version picked in the drawer, per checklist, driving the card chip */
+    const [pickedVersion, setPickedVersion] = useState<Record<string, number>>({});
     const { catalogue, loading: catalogueLoading } = useCatalogue();
-    const { projectDimensions } = useProjectDimensions(pid || null);
-    const installed = useInstalledChecklists(pid || null);
+    const { projectDimensions } = useProjectDimensions(pid);
+    const installed = useInstalledChecklists(pid);
     const library = installed.library;
 
     const refresh = useCallback(async () => {
         if (!pid) return;
-        await queryClient.invalidateQueries({ queryKey: [...CHECKLIST_LIBRARY_QUERY_KEY, pid] });
+        await queryClient.invalidateQueries({ queryKey: ['checklists', pid] });
     }, [queryClient, pid]);
 
-    const run = async (key: string, fn: () => Promise<unknown>, doneNotice?: string) => {
+    if (!pid) {
+        return <Typography color="text.secondary">Select a project to open checklists.</Typography>;
+    }
+
+    const run = async (key: string, fn: () => Promise<unknown>) => {
         setBusy(key);
         setError(null);
-        setNotice(null);
         try {
             await fn();
             await refresh();
-            if (doneNotice) setNotice(doneNotice);
         } catch (e) {
-            setError(errorMessage(e, 'request failed'));
+            setError(e instanceof Error ? e.message : 'request failed');
         } finally {
             setBusy(null);
         }
     };
 
-    const uninstallByCatalogue = async (catalogueId: string) => {
-        if (!pid) return;
+    const openDetail = async (checklist: InstalledChecklist) => {
+        try {
+            const [full, subs] = await Promise.all([
+                getChecklist(pid, checklist.pid),
+                listSubmissions(pid, checklist.pid),
+            ]);
+            setDetail(full);
+            setSubmissions(subs);
+            setAnswerMode(false);
+            setAnswerError(null);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'failed to load checklist');
+        }
+    };
+
+    const answerChecklist = async (checklist: InstalledChecklist) => {
+        try {
+            const [subs, full] = await Promise.all([
+                listSubmissions(pid, checklist.pid),
+                getChecklist(pid, checklist.pid),
+            ]);
+            setDetail(full);
+            setSubmissions(subs);
+            setAnswerError(null);
+            setAnswerMode(true);
+            // Reopen on the submission version last picked in the drawer,
+            // falling back to the active draft, then the latest submitted
+            // version: a reopened drawer shows that version's answers, not a
+            // fresh blank form.
+            const remembered = subs.find((s) => s.pid === submissionVersionSel) ?? null;
+            const active = subs.find((s) => s.status?.toLowerCase() === 'draft') ?? null;
+            const latest = [...subs].sort((a, b) => b.version - a.version)[0] ?? null;
+            await showSubmissionVersion(
+                remembered?.pid ?? active?.pid ?? latest?.pid,
+                full.questions,
+            );
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'failed to load checklist');
+        }
+    };
+
+    const showSubmissionVersion = async (
+        submissionPid: string | undefined,
+        questions: ChecklistQuestion[],
+    ) => {
+        const draft: Record<string, string> = {};
+        const scores: Record<string, number | null> = {};
+        for (const q of questions) {
+            draft[String(q.order)] = '';
+            scores[String(q.order)] = null;
+        }
+        setSubmissionVersionSel(submissionPid ?? null);
+        setAnswerError(null);
+        if (!submissionPid) {
+            setAnswersDraft(draft);
+            setScoresDraft(scores);
+            return;
+        }
+        try {
+            const saved = await getSubmission(pid, submissionPid);
+            for (const a of saved.answers) {
+                draft[String(a.question_order)] = a.answer;
+                scores[String(a.question_order)] = a.score;
+            }
+            setPickedVersion((prev) => ({ ...prev, [saved.checklist_pid]: saved.version }));
+        } catch (e) {
+            setAnswerError(e instanceof Error ? e.message : 'failed to load this version');
+        }
+        setAnswersDraft(draft);
+        setScoresDraft(scores);
+    };
+
+    const saveAnswers = async () => {
+        if (!detail) return;
+        setSaving(true);
+        setAnswerError(null);
+        try {
+            const entries = detail.questions.flatMap((q) => {
+                const answer = (answersDraft[String(q.order)] ?? '').trim();
+                const score = scoresDraft[String(q.order)] ?? null;
+                if (!answer && score === null) return [];
+                return [{ question_order: q.order, answer, score }];
+            });
+            if (entries.length === 0) {
+                setAnswerError('nothing to save: fill in at least one answer or score');
+                return;
+            }
+            const subs = await listSubmissions(pid, detail.pid);
+            const draft = subs.find((s) => s.status?.toLowerCase() === 'draft') ?? null;
+            const latest = [...subs].sort((a, b) => b.version - a.version)[0] ?? null;
+            const selected = subs.find((s) => s.pid === submissionVersionSel) ?? null;
+            let target: ChecklistSubmission | null = draft;
+            if (selected && selected.status?.toLowerCase() !== 'draft') {
+                if (draft) {
+                    throw new Error('An open draft exists. Close it before saving a new version.');
+                }
+                if (latest) {
+                    await reopenSubmission(pid, latest.pid);
+                    const after = await listSubmissions(pid, detail.pid);
+                    target = after.find((s) => s.status?.toLowerCase() === 'draft') ?? null;
+                }
+            } else if (!target && latest) {
+                await reopenSubmission(pid, latest.pid);
+                const after = await listSubmissions(pid, detail.pid);
+                target = after.find((s) => s.status?.toLowerCase() === 'draft') ?? null;
+            }
+            if (!target) target = await createSubmission(pid, detail.pid, '');
+            const saved = target;
+            await saveSubmissionAnswers(pid, saved.pid, entries);
+            setSubmissionVersionSel(saved.pid);
+            setSubmissions(await listSubmissions(pid, detail.pid));
+            // Refresh the installed-library summary so the card chips (versions,
+            // status, readiness) reflect the saved submission without a reload.
+            await refresh();
+            toast.success('Answers saved.', { position: 'bottom-right' });
+        } catch (e) {
+            setAnswerError(e instanceof Error ? e.message : 'failed to save answers');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const closeDraft = async () => {
+        if (!detail) return;
+        const draft = submissions.find((s) => s.status?.toLowerCase() === 'draft') ?? null;
+        if (!draft) return;
+        setSaving(true);
+        try {
+            await closeSubmission(pid, draft.pid);
+            setSubmissions(await listSubmissions(pid, detail.pid));
+            await refresh();
+            toast.success('Submission version closed.', { position: 'bottom-right' });
+        } catch (e) {
+            setAnswerError(e instanceof Error ? e.message : 'failed to close submission');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const uninstallChecklistByCatalogue = async (catalogueId: string) => {
         const target = (library ?? []).find(
             (cl) => cl.template?.catalogue_id === catalogueId,
         );
@@ -163,218 +237,124 @@ function ChecklistLibraryView({ presentation }: { presentation: 'app' | 'assessm
         await refresh();
     };
 
-    if (!pid) {
-        return <p className="assessment-qual-hint">Select a project to open checklists.</p>;
-    }
-
     const loading = library === null;
+
     const displayError =
         error ??
         (installed.error
-            ? errorMessage(installed.error, 'Could not load checklists.')
+            ? installed.error instanceof Error
+                ? installed.error.message
+                : String(installed.error)
             : null);
-    const query = search.trim().toLowerCase();
-    const items = (library ?? []).filter((cl) => {
-        if (!query) return true;
-        const haystack = [
-            cl.template?.title,
-            cl.template?.source,
-            cl.template?.control_topic,
-            ...(cl.template?.regulation_ids ?? []),
-        ]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-        return haystack.includes(query);
-    });
 
     return (
-        <div
-            className={`assessment-qual-page assessment-checklist-page checklists-page checklists-page--${presentation}`}
-            data-testid={assessment ? 'guided-checklists-page' : 'checklists-page'}
-        >
-            <div className="assessment-qual-top">
-                <div>
-                    <span className="assessment-qual-kicker">
-                        {assessment ? 'Step 4 · Answer checklists' : 'Checklists'}
-                    </span>
-                    <h2 className="assessment-qual-title">Checklists</h2>
-                    <p className="assessment-qual-sub">
-                        {library === null
-                            ? 'Installed checklists for this project'
-                            : `${library.length} installed ${library.length === 1 ? 'checklist' : 'checklists'}`}
-                    </p>
-                </div>
-                <div
-                    className="assessment-qual-actions"
-                    role="toolbar"
-                    aria-label="Checklists actions"
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>
+            <Box className="page-header">
+                <Typography variant="h4" className="page-header-title">
+                    Checklists
+                </Typography>
+                <Button
+                    variant="contained"
+                    className="gradient-btn"
+                    startIcon={<Icon>storefront</Icon>}
+                    onClick={() => setExploreOpen(true)}
+                    sx={{ textTransform: 'none' }}
                 >
-                    <AssessmentButton variant="primary" onClick={() => setExploreOpen(true)}>
-                        Explore catalogue
-                    </AssessmentButton>
-                </div>
-            </div>
+                    Explore catalogue
+                </Button>
+            </Box>
 
-            {displayError && (
-                <p className="assessment-qual-error" role="alert">
-                    {displayError}
-                </p>
-            )}
-            {notice && (
-                <p className="assessment-qual-notice" role="status">
-                    {notice}
-                </p>
+            {displayError && <Typography color="error">{displayError}</Typography>}
+            {loading && <CircularProgress size={24} />}
+
+            {!loading && (library ?? []).length === 0 && (
+                <Typography color="text.secondary">
+                    No checklists installed. Explore the catalogue to add one.
+                </Typography>
             )}
 
-            {loading ? (
-                <section className="assessment-qual-panel assessment-co-panel">
-                    <p className="assessment-qual-hint">Loading installed checklists…</p>
-                </section>
-            ) : (library ?? []).length === 0 ? (
-                <section className="assessment-qual-panel assessment-co-panel">
-                    <h3 className="assessment-qual-section-heading">No checklists installed</h3>
-                    <p className="assessment-qual-lead">
-                        Install a checklist from the public catalogue to start answering it.
-                    </p>
-                    <div className="assessment-qual-form-actions">
-                        <AssessmentButton variant="primary" onClick={() => setExploreOpen(true)}>
-                            Explore catalogue
-                        </AssessmentButton>
-                    </div>
-                </section>
-            ) : (
-                <>
-                    <div className="assessment-checklist-toolbar">
-                        <div className="assessment-co-field assessment-co-search">
-                            <label className="assessment-qual-label" htmlFor="checklist-search">
-                                Search installed checklists
-                            </label>
-                            <AssessmentTextInput
-                                id="checklist-search"
-                                type="search"
-                                ariaLabel="Search checklists"
-                                placeholder="Title, source, topic or regulation…"
-                                value={search}
-                                onChange={setSearch}
-                            />
-                        </div>
-                        <span className="assessment-qual-caption" aria-live="polite">
-                            {query
-                                ? `Showing ${items.length} of ${(library ?? []).length} checklists`
-                                : `Showing all ${(library ?? []).length} checklists`}
-                        </span>
-                    </div>
-                    {items.length === 0 ? (
-                        <section className="assessment-qual-panel assessment-co-panel">
-                            <p className="assessment-qual-hint">
-                                No installed checklist matches that search.
-                            </p>
-                        </section>
-                    ) : (
-                        <div className="assessment-checklist-list">
-                            {items.map((cl) => {
-                                const title = cl.template?.title ?? 'Checklist';
-                                const picked = rememberedVersion(pid, cl.pid);
-                                const chips = checklistChips(cl).map((chip) =>
-                                    picked !== null && /^v\d+$/.test(chip) ? `v${picked}` : chip,
-                                );
-                                return (
-                                    <article key={cl.pid} className="assessment-checklist-card">
-                                        <div className="assessment-checklist-card-head">
-                                            <div className="assessment-checklist-card-title">
-                                                <span className="assessment-checklist-meta">
-                                                    {[
-                                                        cl.template?.source,
-                                                        cl.template?.control_topic,
-                                                    ]
-                                                        .filter(Boolean)
-                                                        .join(' · ') || 'Checklist'}
-                                                </span>
-                                                <h3>
-                                                    <Link
-                                                        className="assessment-checklist-title-link"
-                                                        to={`${base}/${cl.pid}`}
-                                                    >
-                                                        {title}
-                                                    </Link>
-                                                </h3>
-                                            </div>
-                                            <Link
-                                                className="assessment-qual-btn primary assessment-checklist-action"
-                                                to={`${base}/${cl.pid}`}
-                                            >
-                                                {actionLabelFor(cl)}
-                                            </Link>
-                                        </div>
-                                        <div className="assessment-checklist-chips">
-                                            {chips.map((chip) => (
-                                                <span
-                                                    key={chip}
-                                                    className={`assessment-checklist-chip assessment-checklist-chip--${checklistChipColor(chip)}`}
-                                                >
-                                                    {chip}
-                                                </span>
-                                            ))}
-                                        </div>
-                                        <p className="assessment-qual-caption">
-                                            {cl.question_count} questions ·{' '}
-                                            {cl.submission_count ?? 0}{' '}
-                                            {(cl.submission_count ?? 0) === 1
-                                                ? 'submission'
-                                                : 'submissions'}
-                                            {cl.latest_version
-                                                ? ` · latest v${cl.latest_version}`
-                                                : ''}
-                                        </p>
-                                        <div className="assessment-checklist-card-actions">
-                                            <Link
-                                                className="assessment-qual-btn ghost assessment-checklist-view"
-                                                aria-label={`View ${title}`}
-                                                to={`${base}/${cl.pid}`}
-                                            >
-                                                View checklist
-                                            </Link>
-                                            {cl.template && (
-                                                <AssessmentButton
-                                                    ariaLabel={`Update ${title}`}
-                                                    disabled={busy !== null}
-                                                    onClick={() =>
-                                                        void run(
-                                                            `update-${cl.pid}`,
-                                                            () =>
-                                                                reinstallChecklist(
-                                                                    pid,
-                                                                    cl.template!.catalogue_id,
-                                                                ),
-                                                            'Checklist updated.',
-                                                        )
-                                                    }
-                                                >
-                                                    Update
-                                                </AssessmentButton>
+            {!loading && (library ?? []).length > 0 && (
+                <Grid container spacing={2} className="plugins-grid">
+                    {(library ?? []).map((cl) => (
+                        <Grid key={cl.pid} size={{ xs: 12, sm: 12, md: 6, lg: 4 }}>
+                                <AppCard
+                                    active
+                                    onClick={() => void answerChecklist(cl)}
+                                    header={
+                                        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }} onClick={(e) => e.stopPropagation()}>
+                                            <Typography variant="subtitle1" fontWeight={600} sx={{ flexGrow: 1, minWidth: 0 }}>
+                                                {cl.template?.title ?? 'Checklist'}
+                                            </Typography>
+                                            <Box sx={{ display: 'flex', gap: 0, flexShrink: 0 }}>
+                                                <Tooltip title="View checklist">
+                                                    <IconButton size="small" aria-label={`View ${cl.template?.title ?? 'checklist'}`} onClick={() => void openDetail(cl)}>
+                                                        <Icon fontSize="small">visibility</Icon>
+                                                    </IconButton>
+                                                </Tooltip>
+                                                {cl.template && (
+                                                <Tooltip title="Update checklist">
+                                                    <span>
+                                                        <IconButton
+                                                            size="small"
+                                                            aria-label={`Update ${cl.template?.title ?? 'checklist'}`}
+                                                            disabled={busy !== null}
+                                                            onClick={() =>
+                                                                run(`update-${cl.pid}`, async () =>
+                                                                    reinstallChecklist(pid, cl.template!.catalogue_id),
+                                                                )
+                                                            }
+                                                        >
+                                                            <Icon fontSize="small">refresh</Icon>
+                                                        </IconButton>
+                                                    </span>
+                                                </Tooltip>
                                             )}
-                                            <AssessmentButton
-                                                variant="ghost"
-                                                ariaLabel={`Remove ${title}`}
-                                                disabled={busy !== null}
-                                                onClick={() =>
-                                                    void run(
-                                                        `remove-${cl.pid}`,
-                                                        () => uninstallChecklist(pid, cl.pid),
-                                                        `Checklist ${title} removed.`,
-                                                    )
-                                                }
-                                            >
-                                                Remove
-                                            </AssessmentButton>
-                                        </div>
-                                    </article>
-                                );
-                            })}
-                        </div>
-                    )}
-                </>
+                                            <Tooltip title="Remove checklist">
+                                                <span>
+                                                    <IconButton
+                                                        size="small"
+                                                        aria-label={`Remove ${cl.template?.title ?? 'checklist'}`}
+                                                        color="error"
+                                                        disabled={busy !== null}
+                                                        onClick={() => {
+                                                            if (detail?.pid === cl.pid) setDetail(null);
+                                                            void run(`remove-${cl.pid}`, async () => {
+                                                                await uninstallChecklist(pid, cl.pid);
+                                                                await refresh();  // drop it from the installed set so the catalogue no longer highlights it
+                                                            });
+                                                        }}
+                                                    >
+                                                        <Icon fontSize="small">delete</Icon>
+                                                    </IconButton>
+                                                </span>
+                                            </Tooltip>
+                                        </Box>
+                                    </Box>
+                                    }
+                                    footer={
+                                    <>
+                                        {checklistChips(cl).map((chip) => {
+                                            const picked = pickedVersion[cl.pid];
+                                            const label =
+                                                picked != null && /^v\d+$/.test(chip)
+                                                    ? `v${picked}`
+                                                    : chip;
+                                            return (
+                                                <Chip
+                                                    key={label}
+                                                    label={label}
+                                                    size="small"
+                                                    variant="outlined"
+                                                    color={checklistChipColor(label)}
+                                                />
+                                            );
+                                        })}
+                                    </>
+                                    }
+                                />
+                        </Grid>
+                    ))}
+                </Grid>
             )}
 
             <CatalogueExploreDialog
@@ -395,658 +375,197 @@ function ChecklistLibraryView({ presentation }: { presentation: 'app' | 'assessm
                 onInstalled={() => {
                     void refresh();
                 }}
-                onUninstall={(id) => uninstallByCatalogue(String(id))}
+                onUninstall={(id) => uninstallChecklistByCatalogue(String(id))}
             />
-        </div>
-    );
-}
 
-function ChecklistDetailView({
-    checklistPid,
-    presentation,
-}: {
-    checklistPid: string;
-    presentation: 'app' | 'assessment';
-}) {
-    const { projectUUID, projectName } = useProject();
-    const { project_name } = useParams<{ project_name: string }>();
-    const pid = projectUUID ?? '';
-    const base = `/projects/${project_name ?? projectName ?? ''}/checklists`;
-    const assessment = presentation === 'assessment';
-    const queryClient = useQueryClient();
-
-    const [detail, setDetail] = useState<ChecklistDetail | null>(null);
-    const [submissions, setSubmissions] = useState<ChecklistSubmission[] | null>(null);
-    const [selectedPid, setSelectedPid] = useState<string | null>(null);
-    const [answersDraft, setAnswersDraft] = useState<Record<string, string>>({});
-    const [scoresDraft, setScoresDraft] = useState<Record<string, number | null>>({});
-    const [label, setLabel] = useState('');
-    const [activeCategory, setActiveCategory] = useState<string | null>(null);
-    const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
-    const [loading, setLoading] = useState(true);
-    const [loadingVersion, setLoadingVersion] = useState(false);
-    const [saving, setSaving] = useState(false);
-    const [loadError, setLoadError] = useState<string | null>(null);
-    const [answerError, setAnswerError] = useState<string | null>(null);
-    const [notice, setNotice] = useState<string | null>(null);
-
-    const refreshLibrary = useCallback(async () => {
-        if (!pid) return;
-        await queryClient.invalidateQueries({ queryKey: [...CHECKLIST_LIBRARY_QUERY_KEY, pid] });
-    }, [queryClient, pid]);
-
-    const applySubmission = useCallback(
-        (
-            sub: ChecklistSubmission,
-            questionList: ChecklistQuestion[],
-            answers: { question_order: number; answer: string; score: number | null }[],
-            rememberForPid: string,
-        ) => {
-            const empty = emptyAnswerState(questionList);
-            for (const a of answers) {
-                empty.answers[String(a.question_order)] = a.answer;
-                empty.scores[String(a.question_order)] = a.score;
-            }
-            setAnswersDraft(empty.answers);
-            setScoresDraft(empty.scores);
-            setSelectedPid(sub.pid);
-            setLabel(sub.label ?? '');
-            setAnswerError(null);
-            if (rememberForPid) rememberVersion(rememberForPid, sub.checklist_pid, sub.version);
-        },
-        [],
-    );
-
-    useEffect(() => {
-        let cancelled = false;
-        setLoading(true);
-        setLoadError(null);
-        setAnswerError(null);
-        setNotice(null);
-        setDetail(null);
-        setSubmissions(null);
-        setSelectedPid(null);
-        setAnswersDraft({});
-        setScoresDraft({});
-        setLabel('');
-        setActiveCategory(null);
-        setSectionPages({});
-        if (!pid || !checklistPid) {
-            setLoading(false);
-            return;
-        }
-        (async () => {
-            try {
-                const [full, subs] = await Promise.all([
-                    getChecklist(pid, checklistPid),
-                    listSubmissions(pid, checklistPid),
-                ]);
-                if (cancelled) return;
-                const sorted = [...subs].sort((a, b) => b.version - a.version);
-                setDetail(full);
-                setSubmissions(sorted);
-                const groups = groupQuestions(full.questions);
-                setActiveCategory(groups.keys().next().value ?? null);
-                const remembered = rememberedVersion(pid, full.pid);
-                const picked =
-                    remembered !== null
-                        ? (sorted.find((s) => s.version === remembered) ?? null)
-                        : null;
-                const active = picked ?? sorted.find(isDraftSubmission) ?? sorted[0] ?? null;
-                if (active) {
-                    const saved = await getSubmission(pid, active.pid);
-                    if (cancelled) return;
-                    applySubmission(active, full.questions, saved.answers, pid);
-                } else {
-                    const empty = emptyAnswerState(full.questions);
-                    setAnswersDraft(empty.answers);
-                    setScoresDraft(empty.scores);
-                    setLabel('');
-                    setSelectedPid(null);
+            <SideDrawer
+                open={detail !== null}
+                onClose={() => {
+                    setDetail(null);
+                    setAnswerMode(false);
+                    setAnswerError(null);
+                }}
+                title={detail?.template?.title ?? 'Checklist'}
+                mode={answerMode ? 'edit' : 'view'}
+                versions={submissions.map((s) => ({
+                    id: s.pid,
+                    label: `v${s.version}`,
+                }))}
+                selectedVersionId={submissionVersionSel ?? undefined}
+                onSelectVersion={(v) => void showSubmissionVersion(v.id, detail?.questions ?? [])}
+                onPreviewVersion={(v) => void showSubmissionVersion(v.id, detail?.questions ?? [])}
+                onSave={() => void saveAnswers()}
+                onCancel={() => setAnswerMode(false)}
+                footerActions={
+                    answerMode ? (
+                        <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            disabled={
+                                saving ||
+                                !submissions.some((s) => s.status?.toLowerCase() === 'draft')
+                            }
+                            onClick={() => void closeDraft()}
+                        >
+                            Close version
+                        </Button>
+                    ) : undefined
                 }
-                setLoading(false);
-            } catch (e) {
-                if (!cancelled) {
-                    setLoadError(errorMessage(e, 'Could not load the checklist.'));
-                    setLoading(false);
-                }
-            }
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, [pid, checklistPid, applySubmission]);
-
-    const selectedSubmission = useMemo(
-        () => (submissions ?? []).find((s) => s.pid === selectedPid) ?? null,
-        [submissions, selectedPid],
-    );
-    const editable = selectedSubmission === null || isDraftSubmission(selectedSubmission);
-    const groups = useMemo(
-        () => (detail ? groupQuestions(detail.questions) : new Map<string, ChecklistQuestion[]>()),
-        [detail],
-    );
-    const groupKeys = Array.from(groups.keys());
-    const currentCategory =
-        activeCategory && groups.has(activeCategory)
-            ? activeCategory
-            : (groupKeys[0] ?? 'General');
-    const categoryQuestions = groups.get(currentCategory) ?? [];
-    const pages = useMemo(() => {
-        const out: ChecklistQuestion[][] = [];
-        for (let i = 0; i < categoryQuestions.length; i += 5) {
-            out.push(categoryQuestions.slice(i, i + 5));
-        }
-        return out.length > 0 ? out : [[]];
-    }, [categoryQuestions]);
-    const pageIndex = Math.min(
-        sectionPages[currentCategory] ?? 0,
-        Math.max(pages.length - 1, 0),
-    );
-    const pageQuestions = pages[pageIndex] ?? [];
-
-    const latestClosed = useMemo(
-        () =>
-            (submissions ?? [])
-                .filter((s) => !isDraftSubmission(s))
-                .sort((a, b) => b.version - a.version)[0] ?? null,
-        [submissions],
-    );
-    const draftExists = (submissions ?? []).some(isDraftSubmission);
-    const scoredCount = (detail?.questions ?? []).filter(
-        (q) => scoresDraft[String(q.order)] !== null && scoresDraft[String(q.order)] !== undefined,
-    ).length;
-
-    const loadVersion = async (submissionPid: string) => {
-        if (!detail || !pid) return;
-        setLoadingVersion(true);
-        setAnswerError(null);
-        setNotice(null);
-        try {
-            const saved = await getSubmission(pid, submissionPid);
-            const sub =
-                (submissions ?? []).find((s) => s.pid === submissionPid) ??
-                ({
-                    pid: saved.pid,
-                    checklist_pid: saved.checklist_pid,
-                    label: saved.label,
-                    status: saved.status,
-                    version: saved.version,
-                    coverage: saved.coverage,
-                    readiness: saved.readiness,
-                } as ChecklistSubmission);
-            applySubmission(sub, detail.questions, saved.answers, pid);
-        } catch (e) {
-            setAnswerError(errorMessage(e, 'Could not load this version.'));
-        } finally {
-            setLoadingVersion(false);
-        }
-    };
-
-    const persist = async (finalise: boolean) => {
-        if (!detail || !pid) return;
-        setSaving(true);
-        setAnswerError(null);
-        setNotice(null);
-        try {
-            const entries = detail.questions.map((q) => ({
-                question_order: q.order,
-                answer: (answersDraft[String(q.order)] ?? '').trim(),
-                score: scoresDraft[String(q.order)] ?? null,
-            }));
-            const hasContent = entries.some((e) => e.answer !== '' || e.score !== null);
-            if (!hasContent) {
-                setAnswerError('Nothing to save: fill in at least one answer or score.');
-                return;
-            }
-            let target = selectedSubmission;
-            if (!target) {
-                target = await createSubmission(pid, detail.pid, label.trim());
-            } else if (!isDraftSubmission(target)) {
-                setAnswerError('This version is final. Use Amend to create a new draft.');
-                return;
-            }
-            await saveSubmissionAnswers(pid, target.pid, entries);
-            if (finalise) await closeSubmission(pid, target.pid);
-            const after = [...(await listSubmissions(pid, detail.pid))].sort(
-                (a, b) => b.version - a.version,
-            );
-            setSubmissions(after);
-            setSelectedPid(target.pid);
-            const fresh = after.find((s) => s.pid === target!.pid) ?? target;
-            setLabel(fresh.label ?? '');
-            rememberVersion(pid, detail.pid, fresh.version);
-            setAnswersDraft(
-                Object.fromEntries(entries.map((e) => [String(e.question_order), e.answer])),
-            );
-            setScoresDraft(
-                Object.fromEntries(entries.map((e) => [String(e.question_order), e.score])),
-            );
-            await refreshLibrary();
-            setNotice(finalise ? 'Submission finalised.' : 'Draft saved.');
-        } catch (e) {
-            setAnswerError(
-                errorMessage(
-                    e,
-                    finalise
-                        ? 'Could not finalise the submission.'
-                        : 'Could not save the draft.',
-                ),
-            );
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const amendSubmission = async () => {
-        if (!detail || !pid || !latestClosed) return;
-        setSaving(true);
-        setAnswerError(null);
-        setNotice(null);
-        try {
-            await reopenSubmission(pid, latestClosed.pid);
-            const after = [...(await listSubmissions(pid, detail.pid))].sort(
-                (a, b) => b.version - a.version,
-            );
-            setSubmissions(after);
-            const newDraft = after.find(isDraftSubmission);
-            if (newDraft) {
-                const saved = await getSubmission(pid, newDraft.pid);
-                applySubmission(newDraft, detail.questions, saved.answers, pid);
-                setNotice(`Version ${newDraft.version} draft created.`);
-            }
-            await refreshLibrary();
-        } catch (e) {
-            setAnswerError(errorMessage(e, 'Could not amend the submission.'));
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const closeDraft = async () => {
-        if (!detail || !pid) return;
-        const draftTarget =
-            (submissions ?? []).find((s) => s.pid === selectedPid && isDraftSubmission(s)) ??
-            (submissions ?? []).find(isDraftSubmission) ??
-            null;
-        if (!draftTarget) return;
-        setSaving(true);
-        setAnswerError(null);
-        setNotice(null);
-        try {
-            await closeSubmission(pid, draftTarget.pid);
-            const after = [...(await listSubmissions(pid, detail.pid))].sort(
-                (a, b) => b.version - a.version,
-            );
-            setSubmissions(after);
-            setSelectedPid(draftTarget.pid);
-            const fresh = after.find((s) => s.pid === draftTarget.pid) ?? draftTarget;
-            rememberVersion(pid, detail.pid, fresh.version);
-            await refreshLibrary();
-            setNotice('Submission version closed.');
-        } catch (e) {
-            setAnswerError(errorMessage(e, 'Could not close the submission.'));
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className={`assessment-qual-page assessment-checklist-page checklists-page checklists-page--${presentation}`}>
-                <section className="assessment-qual-panel assessment-co-panel">
-                    <p className="assessment-qual-hint">Loading checklist…</p>
-                </section>
-            </div>
-        );
-    }
-
-    if (loadError || !detail) {
-        return (
-            <div className={`assessment-qual-page assessment-checklist-page checklists-page checklists-page--${presentation}`} data-testid={assessment ? 'guided-checklist-detail' : 'checklist-detail'}>
-                <p className="assessment-qual-error" role="alert">
-                    {loadError ?? 'Checklist not found.'}
-                </p>
-                <AssessmentFormActions>
-                    <Link className="assessment-qual-btn" to={`${base}`}>
-                        Back to checklists
-                    </Link>
-                </AssessmentFormActions>
-            </div>
-        );
-    }
-
-    const title = detail.template?.title ?? 'Checklist';
-    const meta = [
-        detail.template?.source,
-        detail.template?.control_topic,
-        `${detail.questions.length} questions`,
-        ...(detail.template?.regulation_ids ?? []),
-    ]
-        .filter(Boolean)
-        .join(' · ');
-    const busy = saving || loadingVersion;
-
-    return (
-        <div
-            className={`assessment-qual-page assessment-checklist-page checklists-page checklists-page--${presentation}`}
-            data-testid={assessment ? 'guided-checklist-detail' : 'checklist-detail'}
-        >
-            <Link className="assessment-qual-back" to={base}>
-                ← Back to checklists
-            </Link>
-            <div className="assessment-qual-top">
-                <div>
-                    <span className="assessment-qual-kicker">
-                        {assessment ? 'Step 4 · Answer checklists' : 'Checklist'}
-                    </span>
-                    <h2 className="assessment-qual-title">{title}</h2>
-                    <p className="assessment-qual-sub">{meta}</p>
-                </div>
-                <div className="assessment-qual-actions">
-                    {selectedSubmission && (
-                        <span className="assessment-qual-field-chip">
-                            v{selectedSubmission.version} ·{' '}
-                            {submissionStatusLabel(selectedSubmission)}
-                        </span>
-                    )}
-                    {selectedSubmission?.readiness != null && (
-                        <span className="assessment-qual-field-chip">
-                            {selectedSubmission.readiness}% ready
-                        </span>
-                    )}
-                    <span className="assessment-qual-field-chip">
-                        {scoredCount} of {detail.questions.length} scored
-                    </span>
-                </div>
-            </div>
-
-            {notice && (
-                <p className="assessment-qual-notice" role="status">
-                    {notice}
-                </p>
-            )}
-
-            <div className="assessment-qual-layout">
-                <nav
-                    className="assessment-section-nav assessment-qual-nav"
-                    aria-label="Checklist sections"
-                >
-                    <span className="assessment-qual-nav-title">Sections</span>
-                    {groupKeys.map((key) => {
-                        const active = key === currentCategory;
-                        return (
-                            <button
-                                key={key}
-                                type="button"
-                                className={active ? 'is-active' : undefined}
-                                aria-current={active ? 'true' : undefined}
-                                onClick={() => setActiveCategory(key)}
-                            >
-                                {key}
-                            </button>
-                        );
-                    })}
-                    <div
-                        className="assessment-qual-nav-divider"
-                        role="separator"
-                        aria-orientation="horizontal"
-                    />
-                    <div className="assessment-qual-nav-card">
-                        <span className="assessment-qual-nav-title">Versions</span>
-                        {(submissions ?? []).length === 0 ? (
-                            <span className="assessment-qual-caption">No saved versions yet.</span>
-                        ) : (
-                            (submissions ?? []).map((sub) => {
-                                const active = sub.pid === selectedPid;
+                headerAction={
+                    detail ? (
+                        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                            {(() => {
+                                const shown = submissions.find((s) => s.pid === submissionVersionSel);
+                                if (!shown) return null;
                                 return (
-                                    <button
-                                        key={sub.pid}
-                                        type="button"
-                                        className={active ? 'is-active' : undefined}
-                                        aria-current={active ? 'true' : undefined}
-                                        disabled={busy}
-                                        onClick={() => void loadVersion(sub.pid)}
-                                    >
-                                        <span className="assessment-checklist-version-line">
-                                            v{sub.version} · {submissionStatusLabel(sub)}
-                                        </span>
-                                        {sub.label && (
-                                            <span className="assessment-checklist-version-label">
-                                                {sub.label}
-                                            </span>
-                                        )}
-                                        {sub.readiness != null && (
-                                            <span className="assessment-checklist-version-readiness">
-                                                {sub.readiness}% ready
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })
-                        )}
-                    </div>
-                </nav>
-
-                <div className="assessment-qual-main">
-                    {loadingVersion ? (
-                        <section className="assessment-qual-section-card">
-                            <p className="assessment-qual-hint">Loading version…</p>
-                        </section>
-                    ) : (
-                        <>
-                            {selectedSubmission && (
-                                <div className="assessment-checklist-summary">
-                                    <span className="assessment-qual-label">Name</span>
-                                    <strong className="assessment-checklist-submission-label">
-                                        {selectedSubmission.label || title || 'Untitled submission'}
-                                    </strong>
-                                    {selectedSubmission.readiness != null && (
-                                        <span className="assessment-qual-caption">
-                                            {selectedSubmission.readiness}% ready
-                                        </span>
-                                    )}
-                                </div>
-                            )}
-                            {editable && !selectedSubmission && (
-                                <AssessmentField
-                                    label="Name"
-                                    htmlFor="checklist-submission-name"
-                                    help="A short name so you can find this submission later."
-                                >
-                                    <AssessmentTextInput
-                                        id="checklist-submission-name"
-                                        ariaLabel="Submission name"
-                                        placeholder="A short name so you can find this submission later"
-                                        value={label}
-                                        onChange={setLabel}
-                                        disabled={saving}
-                                        maxLength={120}
+                                    <Chip
+                                        label={`v${shown.version} · ${shown.status}`}
+                                        size="small"
+                                        variant="outlined"
+                                        color={shown.status?.toLowerCase() === 'draft' ? 'warning' : 'success'}
                                     />
-                                </AssessmentField>
+                                );
+                            })()}
+                            {!answerMode && (
+                                <Button
+                                    size="small"
+                                    variant="contained"
+                                    className="gradient-btn"
+                                    startIcon={<Icon fontSize="small">question_answer</Icon>}
+                                    onClick={() => setAnswerMode(true)}
+                                    sx={{ textTransform: 'none' }}
+                                >
+                                    Answer
+                                </Button>
                             )}
-
-                            {answerError && (
-                                <p className="assessment-qual-error" role="alert">
-                                    {answerError}
-                                </p>
-                            )}
-
-                            <AssessmentFormSection
-                                id={`checklist-section-${currentCategory}`}
-                                title={currentCategory}
-                                help={
-                                    categoryQuestions.length > 0
-                                        ? `${categoryQuestions.length} ${categoryQuestions.length === 1 ? 'question' : 'questions'} in this section`
-                                        : undefined
-                                }
-                            >
-                                <div className="assessment-checklist-questions">
-                                    {pageQuestions.map((q) => {
-                                        const key = String(q.order);
-                                        if (editable) {
-                                            return (
-                                                <article
-                                                    key={q.order}
-                                                    className="assessment-checklist-question"
-                                                >
-                                                    <AssessmentField
-                                                        label={`${q.order}. ${q.text}`}
-                                                        htmlFor={`checklist-q-${q.order}`}
-                                                        citation={q.article}
+                        </Box>
+                    ) : undefined
+                }
+            >
+                {detail && answerMode ? (
+                    <>
+                        {Array.from(groupByCategory(detail.questions).entries()).map(
+                            ([category, questions]) => (
+                                <Box key={category} sx={{ mb: 2 }}>
+                                    <Typography variant="subtitle2" sx={{ mb: 1 }} color="text.secondary">
+                                        {category}
+                                    </Typography>
+                                    {questions.map((q) => (
+                                        <Box key={q.order} sx={{ mb: 2 }}>
+                                            <Typography variant="body2" fontWeight={600}>
+                                                {q.order}. {q.text}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary">
+                                                {[q.article, q.category].filter(Boolean).join(' · ')}
+                                            </Typography>
+                                            <Box
+                                                sx={{
+                                                    display: 'flex',
+                                                    alignItems: 'flex-start',
+                                                    gap: 1,
+                                                    mt: 0.5,
+                                                    flexWrap: 'wrap',
+                                                }}
+                                            >
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <Typography
+                                                        variant="caption"
+                                                        color="text.secondary"
+                                                        sx={{ minWidth: 80 }}
                                                     >
-                                                        <AssessmentTextArea
-                                                            id={`checklist-q-${q.order}`}
-                                                            name={`checklist-question-${q.order}`}
-                                                            ariaLabel={`Question ${q.order}`}
-                                                            rows={3}
-                                                            value={answersDraft[key] ?? ''}
-                                                            onChange={(value) =>
-                                                                setAnswersDraft((prev) => ({
-                                                                    ...prev,
-                                                                    [key]: value,
-                                                                }))
-                                                            }
-                                                            disabled={saving}
-                                                        />
-                                                    </AssessmentField>
-                                                    <div className="assessment-qual-field assessment-checklist-score-field">
-                                                        <span className="assessment-qual-label">
-                                                            Maturity
-                                                        </span>
-                                                        <AssessmentMaturityScale
-                                                            name={`maturity-${q.order}`}
-                                                            value={scoresDraft[key] ?? null}
-                                                            onChange={(score) =>
-                                                                setScoresDraft((prev) => ({
-                                                                    ...prev,
-                                                                    [key]: score,
-                                                                }))
-                                                            }
-                                                            disabled={saving}
-                                                            ariaLabel={`Maturity of question ${q.order}`}
-                                                        />
-                                                    </div>
-                                                </article>
-                                            );
-                                        }
-                                        const answer = (answersDraft[key] ?? '').trim();
-                                        const score = scoresDraft[key] ?? null;
-                                        return (
-                                            <article
-                                                key={q.order}
-                                                className="assessment-checklist-question assessment-checklist-question--readonly"
-                                            >
-                                                <div className="assessment-checklist-question-readonly-head">
-                                                    <span className="assessment-qual-label">
-                                                        {q.order}. {q.text}
-                                                    </span>
-                                                    <AssessmentFieldTags citation={q.article} />
-                                                </div>
-                                                <p className="assessment-checklist-readonly-answer">
-                                                    {answer || 'No answer recorded.'}
-                                                </p>
-                                                <p className="assessment-checklist-score-readonly">
-                                                    Maturity:{' '}
-                                                    {score != null
-                                                        ? `${score} — ${SCORE_LABELS[score] ?? score}`
-                                                        : 'No score'}
-                                                </p>
-                                            </article>
-                                        );
-                                    })}
-                                </div>
-                                <AssessmentCarouselNav
-                                    index={pageIndex}
-                                    total={pages.length}
-                                    onChange={(i) =>
-                                        setSectionPages((prev) => ({
-                                            ...prev,
-                                            [currentCategory]: i,
-                                        }))
-                                    }
-                                    countText={`Page ${pageIndex + 1} of ${pages.length}`}
-                                    itemLabel={(i) => `Page ${i + 1}`}
-                                />
-                            </AssessmentFormSection>
-
-                            {editable ? (
-                                <AssessmentFormActions>
-                                    <Link
-                                        className="assessment-qual-btn ghost"
-                                        to={`${base}`}
-                                    >
-                                        Cancel
-                                    </Link>
-                                    <AssessmentButton
-                                        variant="primary"
-                                        disabled={saving}
-                                        onClick={() => void persist(false)}
-                                    >
-                                        Save draft
-                                    </AssessmentButton>
-                                    <AssessmentButton
-                                        disabled={saving}
-                                        onClick={() => void persist(true)}
-                                    >
-                                        Finalise
-                                    </AssessmentButton>
-                                    <AssessmentButton
-                                        variant="ghost"
-                                        disabled={saving || !draftExists}
-                                        onClick={() => void closeDraft()}
-                                    >
-                                        Close version
-                                    </AssessmentButton>
-                                </AssessmentFormActions>
-                            ) : (
-                                <>
-                                    {draftExists && (
-                                        <p className="assessment-qual-hint">
-                                            A draft version exists; open it in Versions to edit, or
-                                            amend the latest final version.
-                                        </p>
-                                    )}
-                                    <AssessmentFormActions>
-                                        <Link className="assessment-qual-btn ghost" to={`${base}`}>
-                                            Back to checklists
-                                        </Link>
-                                        {!draftExists && latestClosed && (
-                                            <AssessmentButton
-                                                variant="primary"
-                                                disabled={saving}
-                                                onClick={() => void amendSubmission()}
-                                            >
-                                                Amend (creates version{' '}
-                                                {latestClosed.version + 1})
-                                            </AssessmentButton>
-                                        )}
-                                    </AssessmentFormActions>
-                                </>
-                            )}
-                        </>
-                    )}
-                </div>
-            </div>
-        </div>
+                                                        Readiness
+                                                    </Typography>
+                                                    <TextField
+                                                        select
+                                                        size="small"
+                                                        value={String(scoresDraft[String(q.order)] ?? '')}
+                                                        onChange={(e) =>
+                                                            setScoresDraft((prev) => ({
+                                                                ...prev,
+                                                                [String(q.order)]:
+                                                                    e.target.value === ''
+                                                                        ? null
+                                                                        : Number(e.target.value),
+                                                            }))
+                                                        }
+                                                        inputProps={{ 'aria-label': `Score ${q.order}` }}
+                                                        sx={{ minWidth: 200 }}
+                                                    >
+                                                        <MenuItem value="">No score</MenuItem>
+                                                        {[1, 2, 3, 4, 5].map((n) => (
+                                                            <MenuItem key={n} value={n}>
+                                                                {n} — {SCORE_LABELS[n]}
+                                                            </MenuItem>
+                                                        ))}
+                                                    </TextField>
+                                                </Box>
+                                                <TextField
+                                                    multiline
+                                                    minRows={1}
+                                                    size="small"
+                                                    fullWidth
+                                                    value={answersDraft[String(q.order)] ?? ''}
+                                                    onChange={(e) =>
+                                                        setAnswersDraft((prev) => ({
+                                                            ...prev,
+                                                            [String(q.order)]: e.target.value,
+                                                        }))
+                                                    }
+                                                    inputProps={{ 'aria-label': `Question ${q.order}` }}
+                                                    sx={{ flex: 1, minWidth: 220 }}
+                                                />
+                                            </Box>
+                                        </Box>
+                                    ))}
+                                </Box>
+                            ),
+                        )}
+                        {answerError && <Typography color="error">{answerError}</Typography>}
+                        {saving && <CircularProgress size={20} sx={{ mt: 1 }} />}
+                    </>
+                ) : (
+                    <>
+                        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                            Questions ({detail?.questions.length ?? 0})
+                        </Typography>
+                        {detail?.questions.map((q) => (
+                            <Box key={q.order} sx={{ mb: 1.5 }}>
+                                <Typography variant="body2">
+                                    {q.order}. {q.text}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                    {[q.article, q.category].filter(Boolean).join(' · ')}
+                                </Typography>
+                            </Box>
+                        ))}
+                        <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
+                            Submissions ({submissions.length})
+                        </Typography>
+                        {submissions.length === 0 && (
+                            <Typography color="text.secondary" variant="body2">
+                                No submissions yet.
+                            </Typography>
+                        )}
+                        {submissions.map((s) => (
+                            <Box key={s.pid} sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.75 }}>
+                                <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                                    v{s.version}
+                                </Typography>
+                                <Chip label={s.status} size="small" />
+                                {s.readiness !== null && s.readiness !== undefined && (
+                                    <Chip label={`${s.readiness}% ready`} size="small" variant="outlined" />
+                                )}
+                            </Box>
+                        ))}
+                    </>
+                )}
+            </SideDrawer>
+        </Box>
     );
 }
 
-export type ChecklistsPageProps = {
-    presentation?: 'app' | 'assessment';
-};
-
-function ChecklistsFeature({ presentation = 'app' }: ChecklistsPageProps = {}) {
-    const { checklist_pid } = useParams<{ checklist_pid?: string }>();
-    if (checklist_pid) {
-        return <ChecklistDetailView checklistPid={checklist_pid} presentation={presentation} />;
-    }
-    return <ChecklistLibraryView presentation={presentation} />;
+/** Classic checklist library/detail page (interfaces may override this route). */
+export default function ChecklistsPage() {
+    return <ClassicChecklistsPage />;
 }
-
-/** Shared checklist library/detail page (classic default presentation). */
-export default function ChecklistsPage(props: ChecklistsPageProps = {}) {
-    return <ChecklistsFeature {...props} />;
-}
-
-export { ChecklistsFeature };

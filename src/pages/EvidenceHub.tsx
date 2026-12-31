@@ -1,8 +1,6 @@
 import { Box, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useEvidenceHubData } from '../hooks/useEvidenceHubData';
-import { getProjectResults } from '../lib/results';
 import '../styles/common.css';
 
 const COLUMNS = [
@@ -38,28 +36,7 @@ const COLUMNS = [
 
 /** Classic Collect-evidence hub (interfaces may override the `project-evidence` route). */
 const EvidenceHub = () => {
-    const { base, pid, version, reports } = useEvidenceHubData();
-    const [supersetUrl, setSupersetUrl] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (!pid) {
-            setSupersetUrl(null);
-            return;
-        }
-        let cancelled = false;
-        getProjectResults(pid)
-            .then((results) => {
-                if (cancelled) return;
-                const url = results.dashboards_url || results.dashboard?.url || null;
-                setSupersetUrl(url || null);
-            })
-            .catch(() => {
-                if (!cancelled) setSupersetUrl(null);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [pid]);
+    const { base, version, reports } = useEvidenceHubData();
 
     return (
         <Box>
@@ -80,49 +57,18 @@ const EvidenceHub = () => {
             </Box>
             <Box className="brand-steps">
                 {base &&
-                    COLUMNS.map((c) => {
-                        const externalResultsUrl = c.key === 'results' ? supersetUrl : null;
-                        const content = (
-                            <>
-                                <span className="brand-mono brand-step-svc">{c.svc}</span>
-                                <Typography variant="h6" className="brand-step-title">
-                                    {c.title}
-                                </Typography>
-                                <Typography variant="body2" color="text.secondary">
-                                    {c.body}
-                                </Typography>
-                                <span className="brand-step-open">
-                                    {externalResultsUrl ? 'Open ↗' : 'Open →'}
-                                </span>
-                            </>
-                        );
-                        if (externalResultsUrl) {
-                            return (
-                                <Box
-                                    key={c.key}
-                                    component="a"
-                                    href={externalResultsUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="brand-step"
-                                    data-testid={`evidence-box-${c.key}`}
-                                >
-                                    {content}
-                                </Box>
-                            );
-                        }
-                        return (
-                            <Box
-                                key={c.key}
-                                component={Link}
-                                to={`${base}/${c.to}`}
-                                className="brand-step"
-                                data-testid={`evidence-box-${c.key}`}
-                            >
-                                {content}
-                            </Box>
-                        );
-                    })}
+                    COLUMNS.map((c) => (
+                        <Box key={c.key} component={Link} to={`${base}/${c.to}`} className="brand-step">
+                            <span className="brand-mono brand-step-svc">{c.svc}</span>
+                            <Typography variant="h6" className="brand-step-title">
+                                {c.title}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                                {c.body}
+                            </Typography>
+                            <span className="brand-step-open">Open →</span>
+                        </Box>
+                    ))}
             </Box>
             {base && (
                 <Box sx={{ mt: 4 }} data-testid="report-history">

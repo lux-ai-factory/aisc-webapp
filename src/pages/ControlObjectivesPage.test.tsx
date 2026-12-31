@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
 
 import ControlObjectivesPage from './ControlObjectivesPage';
 
@@ -90,13 +89,9 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderPage(path = '/projects/demo/control-objectives') {
+async function renderPage() {
     await act(async () => {
-        root.render(
-            <MemoryRouter initialEntries={[path]}>
-                <ControlObjectivesPage />
-            </MemoryRouter>,
-        );
+        root.render(<ControlObjectivesPage />);
     });
     await act(async () => {});
 }
@@ -358,20 +353,6 @@ describe('ControlObjectivesPage', () => {
         });
         await act(async () => {});
         expect(calls.some((c) => c.startsWith('POST') && c.includes('/control-objectives/catalogue'))).toBe(true);
-    });
-
-    it('classic catalogue subroute opens the catalogue; profile subroutes land on the profile section', async () => {
-        await renderPage('/projects/demo/control-objectives/catalogue');
-        // The explore catalogue dialog opens directly for the classic deep link.
-        expect(bodyText()).toContain('Select control objectives');
-        expect(bodyText()).toContain('Human oversight objective');
-
-        await act(async () => { root.unmount(); });
-        root = createRoot(container);
-        await renderPage('/projects/demo/control-objectives/sets');
-        expect(document.querySelector('#objective-profile-section')).toBeTruthy();
-        expect(bodyText()).toContain('Profile and objective sets');
-        expect(bodyText()).toContain('New set from the catalogue');
     });
 
     it('cannot disable an objective that a risk maps to, from the catalogue', async () => {

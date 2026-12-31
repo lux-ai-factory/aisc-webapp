@@ -5,7 +5,6 @@ import { useProject } from "../../../context/ProjectContext";
 import { useProjectOverview } from "../../../hooks/useProjectOverview";
 import { projectCreatedDate, projectSlug } from "../../../lib/overview";
 import { PUBLIC_CATALOGUE_URL } from "../../../config";
-import ProjectStatusCards from "../../../components/ProjectStatusCards";
 import "../../../styles/common.css";
 
 /** Guided project overview: the assessment header + four-step plan. */
@@ -112,7 +111,6 @@ export default function GuidedProjectHome() {
                     </Link>
                 </div>
             )}
-            <ProjectStatusCards overview={overview} base={base} presentation="assessment" />
             {error && <Typography color="error">{error}</Typography>}
             {overview === null && !error && <CircularProgress />}
         </Box>

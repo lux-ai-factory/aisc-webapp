@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 const SRC = join(__dirname, '..');
 /** where the catalogue is opened today; a new site must be a deliberate change */
 const OPENING_PAGES = [
+    'interfaces/guided/pages/AssessmentChecklists.tsx',
     'pages/CataloguePage.tsx',
     'pages/ChecklistsPage.tsx',
     'pages/Plugins.tsx',

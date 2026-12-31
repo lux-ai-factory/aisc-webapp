@@ -7,6 +7,7 @@ export default function GuidedSettingsPage() {
         <SettingsPage
             presentation="assessment"
             componentsView={<GuidedComponentsPage />}
+            hiddenTabs={['assistant-models']}
         />
     );
 }

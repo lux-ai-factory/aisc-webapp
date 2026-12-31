@@ -143,10 +143,10 @@ async function renderClassicSettings() {
 }
 
 describe('Classic Settings — shared components view', () => {
-    it('offers role inventory, downloads, usable-by, system context and configurator actions without Assistant models tab', async () => {
+    it('offers role inventory, downloads, usable-by, system context and configurator actions while keeping its Assistant models tab', async () => {
         await renderClassicSettings();
         const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((t) => (t.textContent ?? '').trim());
-        expect(tabs).not.toContain('Assistant models');
+        expect(tabs).toContain('Assistant models');
         expect(tabs).toContain('AI system');
 
         const text = document.body.textContent ?? '';
