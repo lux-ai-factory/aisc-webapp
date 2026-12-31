@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
+//
+// Classic Checklists (shared checklist page default app presentation): library,
+// search, inline routed detail, sections/carousel, drafts/finalise/close/amend,
+// remembered versions, explore catalogue, update/remove and error states.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import ChecklistsPage from './ChecklistsPage';
@@ -20,48 +25,220 @@ vi.mock('../context/ProjectContext', () => ({
     }),
 }));
 
-const installed = [
-    {
+type Question = { order: number; text: string; article: string; category: string };
+type Submission = {
+    pid: string;
+    checklist_pid: string;
+    label: string;
+    status: string;
+    version: number;
+    coverage: Record<string, number | string>;
+    readiness: number | null;
+};
+type SubmissionDetail = Submission & {
+    answers: { question_order: number; answer: string; score: number | null }[];
+};
+type Installed = {
+    pid: string;
+    template: {
+        catalogue_id: string;
+        title: string;
+        source: string;
+        control_topic: string;
+        country_ids: string[];
+        regulation_ids: string[];
+        question_count: number;
+        tags: string[];
+    } | null;
+    question_count: number;
+    submission_count?: number;
+    latest_version?: number;
+    latest_status?: string;
+    latest_readiness?: number | null;
+};
+
+let checklist: {
+    pid: string;
+    template: Installed['template'];
+    question_count: number;
+    questions: Question[];
+};
+let library: Installed[];
+let submissions: Submission[];
+let details: Record<string, SubmissionDetail>;
+let calls: { url: string; method: string; body: unknown }[];
+let nextSubmissionNumber: number;
+
+function template(overrides: Partial<NonNullable<Installed['template']>> = {}): NonNullable<Installed['template']> {
+    return {
+        catalogue_id: 'risk-management-checklist',
+        title: 'Risk Management',
+        source: 'AESIA',
+        control_topic: 'Risk Management',
+        country_ids: [],
+        regulation_ids: ['ai-act'],
+        question_count: 1,
+        tags: [],
+        ...overrides,
+    };
+}
+
+function question(order: number, category = 'MG01', article = 'Art. 9'): Question {
+    return { order, text: `Question ${order} text`, article, category };
+}
+
+function resetState() {
+    checklist = {
         pid: 'cl1',
-        template: {
-            catalogue_id: 'risk-management-checklist',
-            title: 'Risk Management',
-            source: 'AESIA',
-            control_topic: 'Risk Management',
-            country_ids: [],
-            regulation_ids: ['ai-act'],
-            question_count: 42,
-            tags: [],
+        template: template(),
+        question_count: 1,
+        questions: [question(1, 'c', 'a')],
+    };
+    library = [
+        {
+            pid: 'cl1',
+            template: template(),
+            question_count: 1,
         },
-        question_count: 42,
-    },
-];
+    ];
+    submissions = [];
+    details = {};
+    calls = [];
+    nextSubmissionNumber = 10;
+}
+
+function jsonResponse(payload: unknown, status = 200) {
+    return { ok: status >= 200 && status < 300, status, json: async () => payload };
+}
+
+function handleFetch(url: string, init?: RequestInit): Promise<unknown> {
+    const method = init?.method ?? 'GET';
+    const body =
+        typeof init?.body === 'string' && init.body !== '' ? JSON.parse(init.body) : undefined;
+    calls.push({ url, method, body });
+
+    if (method === 'POST' && /\/controls\/submissions\/[^/]+\/answers$/.test(url)) {
+        const pid = url.split('/submissions/')[1].split('/')[0];
+        const current = details[pid] ?? (() => {
+            const sub = submissions.find((s) => s.pid === pid)!;
+            return { ...sub, answers: [] as SubmissionDetail['answers'] };
+        })();
+        details[pid] = {
+            ...current,
+            answers: (body as { question_order: number; answer: string; score: number | null }[]).map(
+                (a) => ({ ...a }),
+            ),
+        };
+        return Promise.resolve(jsonResponse(details[pid]));
+    }
+    if (method === 'POST' && /\/controls\/cl1\/submissions$/.test(url)) {
+        const label = (body?.label as string | undefined) ?? '';
+        const version =
+            submissions.length === 0
+                ? 1
+                : Math.max(...submissions.map((s) => s.version)) + 1;
+        const created: Submission = {
+            pid: `s${nextSubmissionNumber}`,
+            checklist_pid: 'cl1',
+            label: label || checklist.template?.title || 'Checklist',
+            status: 'Draft',
+            version,
+            coverage: {},
+            readiness: null,
+        };
+        nextSubmissionNumber += 1;
+        submissions = [created, ...submissions];
+        details[created.pid] = { ...created, answers: [] };
+        return Promise.resolve(jsonResponse(created));
+    }
+    if (method === 'POST' && /\/controls\/submissions\/[^/]+\/close$/.test(url)) {
+        const pid = url.split('/submissions/')[1].split('/')[0];
+        const sub = submissions.find((s) => s.pid === pid);
+        if (!sub) return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+        sub.status = 'Closed';
+        submissions = submissions.map((s) => (s.pid === pid ? { ...sub } : s));
+        if (details[pid]) details[pid] = { ...details[pid], status: 'Closed' };
+        return Promise.resolve(jsonResponse({ ...sub }));
+    }
+    if (method === 'POST' && /\/controls\/submissions\/[^/]+\/reopen$/.test(url)) {
+        const pid = url.split('/submissions/')[1].split('/')[0];
+        const old = submissions.find((s) => s.pid === pid);
+        if (!old) return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+        const next: Submission = {
+            pid: `s${nextSubmissionNumber}`,
+            checklist_pid: 'cl1',
+            label: old.label,
+            status: 'Draft',
+            version: old.version + 1,
+            coverage: {},
+            readiness: null,
+        };
+        nextSubmissionNumber += 1;
+        submissions = [next, ...submissions];
+        details[next.pid] = { ...next, answers: [] };
+        return Promise.resolve(jsonResponse({ ...old }));
+    }
+    if (method === 'GET' && /\/controls\/submissions\/[^/]+$/.test(url)) {
+        const pid = url.split('/submissions/')[1];
+        const detail = details[pid];
+        if (!detail) return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+        return Promise.resolve(jsonResponse(detail));
+    }
+    if (method === 'GET' && url.endsWith('/controls/cl1/submissions')) {
+        return Promise.resolve(jsonResponse(submissions));
+    }
+    if (method === 'GET' && url.endsWith('/controls/cl1')) {
+        return Promise.resolve(jsonResponse(checklist));
+    }
+    if (method === 'POST' && url.endsWith('/projects/p1/controls')) {
+        const created = {
+            pid: 'clx',
+            template: {
+                catalogue_id: 'custom-x',
+                title: String((body as { name?: string })?.name ?? 'My Checklist'),
+                source: '',
+                control_topic: '',
+                country_ids: [],
+                regulation_ids: [],
+                question_count: 1,
+                tags: [],
+            },
+            question_count: 1,
+            questions: [{ order: 1, text: 'First q', article: '', category: '' }],
+        };
+        return Promise.resolve(jsonResponse(created));
+    }
+    if (method === 'GET' && url.endsWith('/projects/p1/controls')) {
+        return Promise.resolve(jsonResponse(library));
+    }
+    if (method === 'DELETE' && /\/projects\/p1\/controls\/[^/]+$/.test(url)) {
+        const pid = url.split('/controls/')[1];
+        library = library.filter((c) => c.pid !== pid);
+        return Promise.resolve({ ok: true, status: 204, json: async () => undefined });
+    }
+    if (method === 'POST' && url.includes('/catalogue/installs')) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    if (method === 'GET' && url.endsWith('/catalogue')) {
+        return Promise.resolve(jsonResponse({ plugins: [], controls: [] }));
+    }
+    if (method === 'GET' && url.endsWith('/projects/p1/control-objectives/dimensions')) {
+        return Promise.resolve(
+            jsonResponse({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
+        );
+    }
+    throw new Error(`unexpected fetch: ${method} ${url}`);
+}
 
 let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+    resetState();
+    window.sessionStorage.clear();
     vi.stubGlobal(
         'fetch',
-        vi.fn().mockImplementation((url: string) => {
-            if (url.endsWith('/projects/p1/controls')) {
-                return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-            }
-            if (url.endsWith('/catalogue')) {
-                return Promise.resolve({
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ plugins: [], controls: [] }),
-                });
-            }
-            if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                return Promise.resolve({
-                    ok: true, status: 200,
-                    json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                });
-            }
-            throw new Error(`unexpected fetch: ${url}`);
-        }),
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => handleFetch(url, init)),
     );
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -75,22 +252,42 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function renderPage() {
+async function flush(rounds = 5) {
+    for (let i = 0; i < rounds; i += 1) {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+    }
+}
+
+async function renderAt(path: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () => {
         root.render(
             <QueryClientProvider client={queryClient}>
-                <ChecklistsPage />
+                <MemoryRouter initialEntries={[path]}>
+                    <Routes>
+                        <Route
+                            path="/projects/:project_name/checklists"
+                            element={<ChecklistsPage />}
+                        />
+                        <Route
+                            path="/projects/:project_name/checklists/:checklist_pid"
+                            element={<ChecklistsPage />}
+                        />
+                    </Routes>
+                </MemoryRouter>
             </QueryClientProvider>,
         );
     });
-    // Let React Query's initial loads resolve and the page re-render before
-    // the test starts interacting.
-    for (let i = 0; i < 30; i++) {
-        const text = document.body.textContent ?? '';
-        if (text.includes('No checklists installed') || text.includes('Risk Management')) return;
+    await flush();
+}
+
+async function waitFor(predicate: () => boolean, rounds = 80) {
+    for (let i = 0; i < rounds; i += 1) {
+        if (predicate()) return;
         await act(async () => {
-            await new Promise((r) => setTimeout(r, 25));
+            await new Promise((resolve) => setTimeout(resolve, 10));
         });
     }
 }
@@ -99,713 +296,370 @@ function bodyText(): string {
     return document.body.textContent ?? '';
 }
 
-describe('ChecklistsPage', () => {
-    it('renders installed checklist cards with chips', async () => {
-        await renderPage();
+function button(label: string): HTMLButtonElement {
+    const found = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        (b.textContent ?? '').trim() === label,
+    );
+    if (!found) throw new Error(`button not found: ${label}`);
+    return found;
+}
+
+function aria(label: string): HTMLElement {
+    const el = document.querySelector(`[aria-label="${label}"]`);
+    if (!el) throw new Error(`aria element not found: ${label}`);
+    return el as HTMLElement;
+}
+
+async function typeInto(el: HTMLElement, value: string) {
+    const proto =
+        el.tagName === 'TEXTAREA'
+            ? window.HTMLTextAreaElement.prototype
+            : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
+    await act(async () => {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+}
+
+async function click(el: Element | undefined | null) {
+    expect(el, 'element to click').toBeTruthy();
+    await act(async () => {
+        (el as HTMLElement).click();
+    });
+    await flush(5);
+}
+
+function postCalls() {
+    return calls.filter((c) => c.method === 'POST');
+}
+
+describe('ChecklistsPage (classic shared implementation)', () => {
+    it('renders installed cards with chips, search, view link, update and remove actions', async () => {
+        library = [
+            library[0],
+            {
+                pid: 'cl2',
+                template: template({
+                    title: 'Fire Safety',
+                    catalogue_id: 'fire-safety',
+                    control_topic: 'Fire',
+                }),
+                question_count: 5,
+            },
+        ];
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('Risk Management'));
+        expect(document.querySelector('[data-testid="checklists-page"]')).toBeTruthy();
         expect(bodyText()).toContain('Checklists');
         expect(bodyText()).toContain('Risk Management');
         expect(bodyText()).toContain('AESIA');
-        expect(bodyText()).toContain('42 questions');
+        expect(bodyText()).toContain('1 questions');
+        expect(bodyText()).toContain('Fire Safety');
+        expect(aria('View Risk Management')).toBeTruthy();
+        expect(aria('Update Risk Management')).toBeTruthy();
+        expect(aria('Remove Risk Management')).toBeTruthy();
+        expect(button('Explore catalogue')).toBeTruthy();
+
+        // Search filters installed checklists.
+        await typeInto(aria('Search checklists'), 'fire');
+        await flush(2);
+        expect(bodyText()).toContain('Fire Safety');
+        expect(bodyText()).not.toContain('Risk Management');
+        await typeInto(aria('Search checklists'), 'no-such-thing');
+        await flush(2);
+        expect(bodyText()).toContain('No installed checklist matches that search.');
     });
 
-    it('lists submission versions with status in the versions menu', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => [
-                            { pid: 's1', checklist_pid: 'cl1', label: 'First pass', status: 'draft', version: 1, readiness: null },
-                            { pid: 's0', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 0, readiness: 80 },
-                        ],
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 0,
-                            questions: [],
-                        }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url}`);
-            }),
-        );
-        await renderPage();
-        const card = Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-            (el.textContent ?? '').includes('Risk Management'),
-        );
-        expect(card).toBeTruthy();
-        await act(async () => {
-            (card as HTMLElement).click();
-        });
-        await act(async () => {});
-        // the answer drawer's version dropdown lists submission versions (v1, v0)
-        const trigger = Array.from(document.body.querySelectorAll('button')).find((b) =>
-            (b.textContent ?? '').includes('v1'),
-        );
-        expect(trigger).toBeTruthy();
-    });
-
-    it('reopens the answer drawer on the submission version picked before', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => [
-                            { pid: 's1', checklist_pid: 'cl1', label: 'First pass', status: 'draft', version: 1, readiness: null },
-                            { pid: 's0', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 0, readiness: 80 },
-                        ],
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 1,
-                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's1',
-                            checklist_pid: 'cl1',
-                            status: 'draft',
-                            version: 1,
-                            answers: [{ question_order: 1, answer: 'draft answer', score: 2 }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s0')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's0',
-                            checklist_pid: 'cl1',
-                            status: 'closed',
-                            version: 0,
-                            answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }],
-                        }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url}`);
-            }),
-        );
-        const openCard = () =>
-            Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-                (el.textContent ?? '').includes('Risk Management'),
-            ) as HTMLElement;
-        const shownAnswer = () => {
-            const field = document.body.querySelector('[aria-label="Question 1"]') as HTMLTextAreaElement | null;
-            return field?.value ?? '';
+    it('opens the inline routed detail via link and shows versions with status', async () => {
+        submissions = [
+            { pid: 's1', checklist_pid: 'cl1', label: 'First pass', status: 'draft', version: 1, coverage: {}, readiness: null },
+            { pid: 's0', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 0, coverage: {}, readiness: 80 },
+        ];
+        details = {
+            s1: { ...submissions[0], answers: [{ question_order: 1, answer: 'draft answer', score: 2 }] },
+            s0: { ...submissions[1], answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }] },
         };
-        // the answer load is async (submissions -> checklist -> version fetches),
-        // so poll a little for the drawer to settle on a value
-        const settleOn = async (expected: string) => {
-            for (let i = 0; i < 40 && shownAnswer() !== expected; i++) {
-                await act(async () => {
-                    await new Promise((r) => setTimeout(r, 10));
-                });
-            }
-            return shownAnswer();
-        };
-        await renderPage();
-        // open the drawer: the active draft's answers are loaded
-        await act(async () => {
-            openCard().click();
-        });
-        expect(await settleOn('draft answer')).toBe('draft answer');
-        // pick the closed baseline version in the dropdown
-        const trigger = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent?.replace(/\s+/g, '').endsWith('arrow_drop_down'),
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('Risk Management'));
+        const action = document.querySelector<HTMLAnchorElement>('a.assessment-checklist-action');
+        expect(action?.getAttribute('href')).toBe('/projects/demo/checklists/cl1');
+        await click(action);
+        await waitFor(() => document.querySelector('[data-testid="checklist-detail"]') !== null);
+        expect(bodyText()).toContain('Risk Management');
+        expect(bodyText()).toContain('Sections');
+        const versions = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+                'nav[aria-label="Checklist sections"] .assessment-qual-nav-card button',
+            ),
         );
-        await act(async () => {
-            trigger!.click();
-        });
-        await act(async () => {});
-        const v0Item = Array.from(document.body.querySelectorAll('.MuiMenuItem-root')).find(
-            (b) => b.textContent?.trim().startsWith('v0'),
-        )!;
-        await act(async () => {
-            (v0Item as HTMLElement).click();
-        });
-        expect(await settleOn('baseline answer')).toBe('baseline answer');
-        // close, then reopen by clicking the card again: the picked version's
-        // answers (not the draft's, not a blank form) must be shown
-        await act(async () => {
-            document.body.querySelector<HTMLButtonElement>('button[aria-label="Close panel"]')!.click();
-        });
-        await act(async () => {});
-        expect(shownAnswer()).toBe('');
-        await act(async () => {
-            openCard().click();
-        });
-        expect(await settleOn('baseline answer')).toBe('baseline answer');
+        expect(versions.map((b) => b.textContent)).toEqual([
+            expect.stringContaining('v1 · Draft'),
+            expect.stringContaining('v0 · Final'),
+        ]);
+        expect(bodyText()).toContain('80% ready');
+        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'draft answer');
+        expect((aria('Question 1') as HTMLTextAreaElement).value).toBe('draft answer');
     });
 
-    it('updates the checklist version chip from the drawer dropdown', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => [
-                            {
-                                ...installed[0],
-                                submission_count: 2,
-                                latest_version: 1,
-                                latest_status: 'draft',
-                            },
-                        ],
-                    });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => [
-                            { pid: 's1', checklist_pid: 'cl1', label: 'First pass', status: 'draft', version: 1, readiness: null },
-                            { pid: 's0', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 0, readiness: 80 },
-                        ],
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 1,
-                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's1', checklist_pid: 'cl1', status: 'draft', version: 1,
-                            answers: [{ question_order: 1, answer: 'draft answer', score: 2 }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s0')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's0', checklist_pid: 'cl1', status: 'closed', version: 0,
-                            answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }],
-                        }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url}`);
-            }),
-        );
-        const card = () =>
-            Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-                (el.textContent ?? '').includes('Risk Management'),
-            ) as HTMLElement;
-        await renderPage();
-        // the card starts with the latest version chip (v1)
-        expect(card().textContent).toContain('v1');
-        // open the drawer and pick the closed baseline version (v0)
-        await act(async () => {
-            card().click();
-        });
-        for (let i = 0; i < 40; i++) {
-            if (document.querySelector('[aria-label="Question 1"]')) break;
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 10));
-            });
-        }
-        const trigger = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent?.replace(/\s+/g, '').endsWith('arrow_drop_down'),
-        );
-        await act(async () => {
-            trigger!.click();
-        });
-        await act(async () => {});
-        const v0Item = Array.from(document.body.querySelectorAll('.MuiMenuItem-root')).find(
-            (b) => b.textContent?.trim().startsWith('v0'),
-        )!;
-        await act(async () => {
-            (v0Item as HTMLElement).click();
-        });
-        for (let i = 0; i < 40; i++) {
-            if ((card().textContent ?? '').includes('v0')) break;
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 10));
-            });
-        }
-        expect(card().textContent).toContain('v0');
+    it('reopens detail on the submission version picked before and updates the card chip', async () => {
+        library = [
+            {
+                ...library[0],
+                submission_count: 2,
+                latest_version: 1,
+                latest_status: 'draft',
+            },
+        ];
+        submissions = [
+            { pid: 's1', checklist_pid: 'cl1', label: 'First pass', status: 'draft', version: 1, coverage: {}, readiness: null },
+            { pid: 's0', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 0, coverage: {}, readiness: 80 },
+        ];
+        details = {
+            s1: { ...submissions[0], answers: [{ question_order: 1, answer: 'draft answer', score: 2 }] },
+            s0: { ...submissions[1], answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }] },
+        };
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('v1'));
+        expect(bodyText()).toContain('v1');
+
+        await click(document.querySelector('a.assessment-checklist-action'));
+        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'draft answer');
+        const versionButtons = () =>
+            Array.from(
+                document.querySelectorAll<HTMLButtonElement>(
+                    'nav[aria-label="Checklist sections"] .assessment-qual-nav-card button',
+                ),
+            );
+        await click(versionButtons()[1]);
+        await waitFor(() => bodyText().includes('baseline answer'));
+        expect(bodyText()).toContain('baseline answer');
+
+        // Back to the library: the picked v0 drives the card chip and reopening
+        // the detail restores that version rather than the draft.
+        await click(document.querySelector('a.assessment-qual-back'));
+        await waitFor(() => document.querySelector('a.assessment-checklist-action') !== null);
+        const chipLabels = Array.from(
+            document.querySelectorAll('.assessment-checklist-chip'),
+        ).map((el) => (el.textContent ?? '').trim());
+        expect(chipLabels).toContain('v0');
+        expect(chipLabels).not.toContain('v1');
+        await click(document.querySelector('a.assessment-checklist-action'));
+        await waitFor(() => bodyText().includes('baseline answer'));
+        expect(bodyText()).toContain('baseline answer');
+        expect(bodyText()).toContain('v0 · Final');
+        expect(document.querySelector('textarea[aria-label="Question 1"]')).toBeNull();
     });
 
     it('does not save an empty checklist form as a draft', async () => {
-        const calls: string[] = [];
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-                calls.push(`${init?.method ?? 'GET'} ${url}`);
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => [] });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 1,
-                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
-                        }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url}`);
-            }),
-        );
-        await renderPage();
-        const cardEl = Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-            (el.textContent ?? '').includes('Risk Management'),
-        ) as HTMLElement;
-        await act(async () => {
-            cardEl.click();
-        });
-        for (let i = 0; i < 40; i++) {
-            if (document.querySelector('[aria-label="Question 1"]')) break;
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 10));
-            });
-        }
-        const save = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent === 'Save',
-        )!;
-        await act(async () => {
-            save.click();
-        });
-        for (let i = 0; i < 40; i++) {
-            if ((document.body.textContent ?? '').includes('nothing to save')) break;
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 10));
-            });
-        }
-        expect(bodyText()).toContain('nothing to save');
-        // nothing was written: no create-submission POST, no answers POST
-        expect(calls.some((c) => c.startsWith('POST '))).toBe(false);
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => bodyText().includes('Question 1 text'));
+        await click(button('Save draft'));
+        await waitFor(() => bodyText().includes('Nothing to save'));
+        expect(bodyText()).toContain('Nothing to save');
+        expect(postCalls().length).toBe(0);
     });
 
-    it('shows the submitted version\'s answers when opening the drawer', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => [
-                            { pid: 's2', checklist_pid: 'cl1', label: 'Submitted', status: 'closed', version: 2, readiness: 80 },
-                            { pid: 's1', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 1, readiness: 60 },
-                        ],
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 1,
-                            questions: [{ order: 1, text: 'First question', article: 'a', category: 'c' }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's1', checklist_pid: 'cl1', status: 'closed', version: 1,
-                            answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/submissions/s2')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 's2', checklist_pid: 'cl1', status: 'closed', version: 2,
-                            answers: [{ question_order: 1, answer: 'submitted answer', score: 4 }],
-                        }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url}`);
-            }),
-        );
-        const shownAnswer = () => {
-            const field = document.body.querySelector('[aria-label="Question 1"]') as HTMLTextAreaElement | null;
-            return field?.value ?? '';
+    it("shows the submitted version's answers read-only when opening detail", async () => {
+        submissions = [
+            { pid: 's2', checklist_pid: 'cl1', label: 'Submitted', status: 'closed', version: 2, coverage: {}, readiness: 80 },
+            { pid: 's1', checklist_pid: 'cl1', label: 'Baseline', status: 'closed', version: 1, coverage: {}, readiness: 60 },
+        ];
+        details = {
+            s1: { ...submissions[1], answers: [{ question_order: 1, answer: 'baseline answer', score: 3 }] },
+            s2: { ...submissions[0], answers: [{ question_order: 1, answer: 'submitted answer', score: 4 }] },
         };
-        const settleOn = async (expected: string) => {
-            for (let i = 0; i < 40 && shownAnswer() !== expected; i++) {
-                await act(async () => {
-                    await new Promise((r) => setTimeout(r, 10));
-                });
-            }
-            return shownAnswer();
-        };
-        await renderPage();
-        const cardEl = Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-            (el.textContent ?? '').includes('Risk Management'),
-        ) as HTMLElement;
-        // no draft exists, only submitted (closed) versions — the latest one's
-        // answers must be loaded, not a blank form
-        await act(async () => {
-            cardEl.click();
-        });
-        expect(await settleOn('submitted answer')).toBe('submitted answer');
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => bodyText().includes('submitted answer'));
+        expect(bodyText()).toContain('submitted answer');
+        expect(document.querySelector('textarea[aria-label="Question 1"]')).toBeNull();
+        expect(bodyText()).toContain('v2 · Final');
+        expect(bodyText()).toContain('Maturity: 4 — Substantially implemented');
     });
 
     it('creates a new checklist from the explore catalogue dialog', async () => {
-        const posts: unknown[] = [];
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    if (init?.method === 'POST') {
-                        posts.push(JSON.parse(String(init.body)));
-                        return Promise.resolve({
-                            ok: true,
-                            status: 200,
-                            json: async () => ({
-                                pid: 'clx',
-                                name: 'My Checklist',
-                                template: { title: 'My Checklist', catalogue_id: 'custom-x' },
-                                question_count: 1,
-                                questions: [{ order: 1, text: 'First q', article: '', category: '' }],
-                            }),
-                        });
-                    }
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                if (url.endsWith('/catalogue')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({ plugins: [], controls: [] }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/control-objectives/dimensions')) {
-                    return Promise.resolve({
-                        ok: true, status: 200,
-                        json: async () => ({ objectives: ['O1'], dimensions: ['human-agency-oversight'] }),
-                    });
-                }
-                throw new Error(`unexpected fetch: ${url} ${init?.method ?? ''}`);
-            }),
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('Risk Management'));
+        await click(button('Explore catalogue'));
+        await waitFor(() => bodyText().includes('Catalogue — checklists'));
+        const newChecklist = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.textContent ?? '').includes('New checklist'),
         );
-        await renderPage();
-        const explore = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent?.includes('Explore catalogue'),
-        )!;
-        await act(async () => {
-            explore.click();
-        });
-        await act(async () => {});
-        expect(bodyText()).toContain('Catalogue — checklists');
-        const newBtn = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent?.includes('New checklist'),
-        )!;
-        await act(async () => {
-            newBtn.click();
-        });
-        await act(async () => {});
-        const setValue = (el: HTMLElement, value: string) => {
-            const proto =
-                el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-            const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
-            setter.call(el, value);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-        };
-        const name = document.body.querySelector('[aria-label="Checklist name"]') as HTMLInputElement;
-        const question = document.body.querySelector('[aria-label="Question text 1"]') as HTMLInputElement;
+        await click(newChecklist);
+        const name = aria('Checklist name') as HTMLInputElement;
+        const questionInput = aria('Question text 1') as HTMLInputElement;
         expect(name).toBeTruthy();
-        expect(question).toBeTruthy();
-        await act(async () => {
-            setValue(name, 'My Checklist');
-            setValue(question, 'First q');
-        });
-        const create = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent === 'Create',
-        )!;
-        await act(async () => {
-            create.click();
-        });
-        for (let i = 0; i < 30 && posts.length === 0; i++) {
-            await act(async () => {
-                await new Promise((r) => setTimeout(r, 10));
-            });
-        }
-        expect(posts.length).toBe(1);
-        expect(posts[0]).toMatchObject({
+        expect(questionInput).toBeTruthy();
+        await typeInto(name, 'My Checklist');
+        await typeInto(questionInput, 'First q');
+        await click(button('Create'));
+        await waitFor(() => postCalls().some((c) => c.url.endsWith('/projects/p1/controls')));
+        const post = postCalls().find((c) => c.url.endsWith('/projects/p1/controls'));
+        expect(post?.body).toMatchObject({
             name: 'My Checklist',
             questions: [{ text: 'First q', article: '', category: '' }],
         });
     });
 
     it('shows an empty state with no installed checklists', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string) => {
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => [] });
-                }
-                return Promise.resolve({
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ plugins: [], controls: [] }),
-                });
-            }),
-        );
-        await renderPage();
+        library = [];
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('No checklists installed'));
         expect(bodyText()).toContain('No checklists installed');
+        expect(button('Explore catalogue')).toBeTruthy();
     });
 
-    it('removes a checklist with DELETE when Remove is clicked', async () => {
-        const calls: string[] = [];
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-                calls.push(`${init?.method ?? 'GET'} ${url}`);
-                if ((init?.method ?? 'GET') === 'DELETE') {
-                    return Promise.resolve({ ok: true, status: 204, json: async () => undefined });
-                }
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
-                }
-                return Promise.resolve({
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ plugins: [], controls: [] }),
-                });
-            }),
-        );
-        await renderPage();
-        const buttons = Array.from(document.body.querySelectorAll('button')).filter(
-            (b) => (b.getAttribute('aria-label') ?? '').startsWith('Remove'),
-        );
-        expect(buttons.length).toBeGreaterThan(0);
-        await act(async () => {
-            buttons[0].click();
-        });
-        await act(async () => {});
-        await act(async () => {});
-        expect(calls.some((c) => c.startsWith('DELETE') && c.includes('/projects/p1/controls/cl1'))).toBe(true);
-        // the library is refetched after removal, so installedKeys drops the
-        // checklist and the catalogue no longer highlights it
-        const libraryGets = calls.filter(
-            (c) => c.startsWith('GET ') && c.endsWith('/projects/p1/controls'),
-        );
-        expect(libraryGets.length).toBeGreaterThanOrEqual(2);
+    it('updates and removes a checklist from the library', async () => {
+        await renderAt('/projects/demo/checklists');
+        await waitFor(() => bodyText().includes('Risk Management'));
+        await click(aria('Update Risk Management'));
+        expect(
+            calls.some(
+                (c) =>
+                    c.method === 'POST' &&
+                    c.url.includes('/projects/p1/catalogue/installs') &&
+                    c.url.includes('catalogue_id=risk-management-checklist') &&
+                    c.url.includes('kind=control'),
+            ),
+        ).toBe(true);
+        const libraryGetsBefore = calls.filter(
+            (c) => c.method === 'GET' && c.url.endsWith('/projects/p1/controls'),
+        ).length;
+        await click(aria('Remove Risk Management'));
+        await waitFor(() => calls.some((c) => c.method === 'DELETE'));
+        expect(
+            calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/projects/p1/controls/cl1')),
+        ).toBe(true);
+        const libraryGetsAfter = calls.filter(
+            (c) => c.method === 'GET' && c.url.endsWith('/projects/p1/controls'),
+        ).length;
+        expect(libraryGetsAfter).toBeGreaterThan(libraryGetsBefore);
     });
 
     it('answers a checklist: creates a draft submission and saves the answers', async () => {
-        const calls: string[] = [];
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => bodyText().includes('Question 1 text'));
+        const field = aria('Question 1') as HTMLTextAreaElement;
+        await typeInto(field, 'my answer');
+        await click(button('Save draft'));
+        await waitFor(() => bodyText().includes('Draft saved.'));
+        const create = postCalls().find((c) => c.url.endsWith('/projects/p1/controls/cl1/submissions'));
+        expect(create).toBeTruthy();
+        const save = postCalls().find((c) => c.url.endsWith('/controls/submissions/s10/answers'));
+        expect(save).toBeTruthy();
+        expect(save?.body).toEqual([{ question_order: 1, answer: 'my answer', score: null }]);
+        expect(bodyText()).toContain('v1 · Draft');
+    });
+
+    it('supports section navigation, carousel paging, Finalise and Amend versions', async () => {
+        checklist = {
+            pid: 'cl1',
+            template: template({ question_count: 7 }),
+            question_count: 7,
+            questions: [
+                question(1, 'MG01', 'Art. 9'),
+                question(2, 'MG01', 'Art. 10'),
+                question(3, 'MG01'),
+                question(4, 'MG01'),
+                question(5, 'MG01'),
+                question(6, 'MG01'),
+                question(7, 'MG02', 'Art. 12'),
+            ],
+        };
+        library = [
+            { pid: 'cl1', template: template({ question_count: 7 }), question_count: 7 },
+        ];
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => bodyText().includes('Question 1 text'));
+        const sectionButtons = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+                'nav[aria-label="Checklist sections"] > button',
+            ),
+        );
+        expect(sectionButtons.map((b) => b.textContent)).toEqual(['MG01', 'MG02']);
+        expect(document.querySelector('.assessment-qual-carousel-count')?.textContent).toBe(
+            'Page 1 of 2',
+        );
+        expect(document.querySelectorAll('textarea[aria-label^="Question "]').length).toBe(5);
+        await click(button('Next ›'));
+        expect(aria('Question 6')).toBeTruthy();
+        await click(sectionButtons[1]);
+        expect(aria('Question 7')).toBeTruthy();
+        expect(bodyText()).toContain('Art. 12');
+
+        // Finalise: saves answers then closes, read-only, Amend creates v2 draft.
+        await typeInto(aria('Question 7'), 'final answer');
+        await click(button('Finalise'));
+        await waitFor(() => bodyText().includes('Submission finalised.'));
+        const postUrls = postCalls().map((c) => c.url);
+        expect(postUrls.some((u) => u.endsWith('/controls/cl1/submissions'))).toBe(true);
+        expect(postUrls.some((u) => u.endsWith('/close'))).toBe(true);
+        expect(bodyText()).toContain('v1 · Final');
+        expect(bodyText()).toContain('final answer');
+        expect(document.querySelector('textarea[aria-label="Question 7"]')).toBeNull();
+
+        await click(button('Amend (creates version 2)'));
+        await waitFor(() => bodyText().includes('Version 2 draft created.'));
+        expect(postCalls().some((c) => c.url.endsWith('/submissions/s10/reopen'))).toBe(true);
+        expect(bodyText()).toContain('v2 · Draft');
+        expect(aria('Question 7')).toBeTruthy();
+    });
+
+    it('closes an open draft version without saving new answers', async () => {
+        const draft: Submission = {
+            pid: 's1',
+            checklist_pid: 'cl1',
+            label: 'Draft one',
+            status: 'Draft',
+            version: 1,
+            coverage: {},
+            readiness: null,
+        };
+        submissions = [draft];
+        details = {
+            s1: { ...draft, answers: [{ question_order: 1, answer: 'saved answer', score: 2 }] },
+        };
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'saved answer');
+        await typeInto(aria('Question 1'), 'unsaved edit');
+        await click(button('Close version'));
+        await waitFor(() => bodyText().includes('Submission version closed.'));
+        expect(postCalls().some((c) => c.url.endsWith('/submissions/s1/close'))).toBe(true);
+        expect(postCalls().some((c) => c.url.endsWith('/answers'))).toBe(false);
+        expect(bodyText()).toContain('v1 · Final');
+        expect(document.querySelector('textarea[aria-label="Question 1"]')).toBeNull();
+    });
+
+    it('shows an inline error when saving answers fails', async () => {
+        const draft: Submission = {
+            pid: 's1',
+            checklist_pid: 'cl1',
+            label: 'Draft one',
+            status: 'Draft',
+            version: 1,
+            coverage: {},
+            readiness: null,
+        };
+        submissions = [draft];
+        details = {
+            s1: { ...draft, answers: [{ question_order: 1, answer: 'old answer', score: 2 }] },
+        };
+        await renderAt('/projects/demo/checklists/cl1');
+        await waitFor(() => (aria('Question 1') as HTMLTextAreaElement).value === 'old answer');
+        // Make the next answers POST fail.
+        const original = handleFetch;
         vi.stubGlobal(
             'fetch',
             vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-                calls.push(`${init?.method ?? 'GET'} ${url}`);
-                if (url.endsWith('/projects/p1/controls')) {
-                    return Promise.resolve({ ok: true, status: 200, json: async () => installed });
+                if ((init?.method ?? 'GET') === 'POST' && url.endsWith('/answers')) {
+                    return Promise.resolve(jsonResponse({ detail: 'boom' }, 500));
                 }
-                if (url.endsWith('/projects/p1/controls/cl1')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'cl1',
-                            template: installed[0].template,
-                            question_count: 1,
-                            questions: [
-                                { order: 1, text: 'First question', article: 'a', category: 'c' },
-                            ],
-                        }),
-                    });
-                }
-                if (url.endsWith('/projects/p1/controls/cl1/submissions')) {
-                    if (init?.method === 'POST') {
-                        return Promise.resolve({
-                            ok: true,
-                            status: 200,
-                            json: async () => ({
-                                pid: 'sub1',
-                                checklist_pid: 'cl1',
-                                label: 'Risk Management',
-                                status: 'draft',
-                                version: 1,
-                                coverage: {},
-                            }),
-                        });
-                    }
-                    return Promise.resolve({ ok: true, status: 200, json: async () => [] });
-                }
-                if (url.includes('/controls/submissions/sub1/answers')) {
-                    return Promise.resolve({
-                        ok: true,
-                        status: 200,
-                        json: async () => ({
-                            pid: 'sub1',
-                            checklist_pid: 'cl1',
-                            label: 'Risk Management',
-                            status: 'draft',
-                            version: 1,
-                            coverage: {},
-                            answers: [{ question_order: 1, answer: 'my answer', score: null }],
-                        }),
-                    });
-                }
-                return Promise.resolve({
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ plugins: [], controls: [] }),
-                });
+                return original(url, init);
             }),
         );
-
-        await renderPage();
-        const card = Array.from(document.body.querySelectorAll('.gradient-card')).find((el) =>
-            (el.textContent ?? '').includes('Risk Management'),
-        );
-        expect(card).toBeTruthy();
-        await act(async () => {
-            (card as HTMLElement).click();
-        });
-        await act(async () => {});
-
-        const field = document.body.querySelector('[aria-label="Question 1"]') as HTMLTextAreaElement;
-        expect(field).toBeTruthy();
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(
-                HTMLTextAreaElement.prototype,
-                'value',
-            )!.set!;
-            setter.call(field, 'my answer');
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-
-        const save = Array.from(document.body.querySelectorAll('button')).find(
-            (b) => b.textContent === 'Save',
-        );
-        await act(async () => {
-            save!.click();
-        });
-        await act(async () => {});
-
-        expect(
-            calls.some((c) => c.startsWith('POST') && c.includes('/projects/p1/controls/cl1/submissions')),
-        ).toBe(true);
-        expect(
-            calls.some((c) => c.startsWith('POST') && c.includes('/controls/submissions/sub1/answers')),
-        ).toBe(true);
+        await typeInto(aria('Question 1'), 'changed answer');
+        await click(button('Save draft'));
+        await waitFor(() => bodyText().includes('request failed: 500'));
+        expect(bodyText()).toContain('request failed: 500');
+        expect((aria('Question 1') as HTMLTextAreaElement).value).toBe('changed answer');
     });
 });
